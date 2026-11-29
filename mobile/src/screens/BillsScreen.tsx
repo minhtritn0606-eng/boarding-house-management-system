@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import {
   View,
   Text,
@@ -43,7 +43,13 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     refreshBills,
   } = useBills()
   const { tenants } = useTenants()
-  const { rooms, getRoomsByOwner } = useRooms()
+  const { rooms, branches, getRoomsByOwner } = useRooms()
+
+  const houseName = branches?.[0]?.name || rooms?.[0]?.houseName || 'Dãy trọ chính'
+  const houseAddress = branches?.[0]?.address || 'TP. Đà Nẵng'
+
+  // Báo cáo Thu - Chi Bảng tính Excel
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false)
 
   const [isRefreshing, setIsRefreshing] = useState(false)
 
@@ -60,7 +66,8 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   const currentMonth = new Date().getMonth() + 1
   const currentYear = new Date().getFullYear()
 
-  const [selectedMonth, setSelectedMonth] = useState<number | 'all'>('all')
+  // Mặc định chọn tháng hiện tại để xem doanh thu theo tháng
+  const [selectedMonth, setSelectedMonth] = useState<number | 'all'>(currentMonth)
   const [selectedYear, setSelectedYear] = useState<number>(currentYear)
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -159,6 +166,21 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     }
     return true
   })
+
+  // Doanh thu tính chính xác theo tháng / năm được chọn
+  const monthPaidAmount = useMemo(() => {
+    return filteredBills
+      .filter((b) => b.status === 'paid')
+      .reduce((sum, b) => sum + b.totalAmount, 0)
+  }, [filteredBills])
+
+  const monthUnpaidAmount = useMemo(() => {
+    return filteredBills
+      .filter((b) => b.status === 'unpaid' || b.status === 'overdue')
+      .reduce((sum, b) => sum + b.totalAmount, 0)
+  }, [filteredBills])
+
+  const monthTotalAmount = monthPaidAmount + monthUnpaidAmount
 
   // Tự động nạp thông tin khách và chỉ số điện nước kỳ trước khi chọn phòng
   const handleSelectRoomForForm = (roomNum: string) => {
@@ -349,6 +371,73 @@ Vui lòng thanh toán qua STK chủ trọ.`
     }).catch(() => { })
   }
 
+  // Xuất file bảng tính Excel dạng CSV chuẩn UTF-8
+  const handleExportExcelCsv = () => {
+    const periodStr = selectedMonth === 'all' ? `Nam_${selectedYear}` : `Thang_${selectedMonth}_${selectedYear}`
+    const periodTitle = selectedMonth === 'all' ? `CẢ NĂM ${selectedYear}` : `THÁNG ${selectedMonth}/${selectedYear}`
+
+    // Header thông tin bảng tính
+    let csv = `BÁO CÁO THU TIỀN PHÒNG & DỊCH VỤ - ${periodTitle}\n`
+    csv += `Cơ sở nhà trọ: ${houseName}\n`
+    csv += `Địa chỉ: ${houseAddress}\n`
+    csv += `Ngày xuất bảng tính: ${new Date().toLocaleDateString('vi-VN')}\n\n`
+
+    // Các cột bảng tính Excel
+    csv += `STT,Số phòng,Khách thuê,Số điện thoại,Trạng thái,Ngày đóng tiền,Hình thức,Tiền phòng (VNĐ),Số điện (kWh),Tiền điện (VNĐ),Số nước (m3),Tiền nước (VNĐ),Internet & Rác (VNĐ),Phụ phí (VNĐ),TỔNG TIỀN (VNĐ),Hạn nộp tiền,Ghi chú\n`
+
+    // Dòng dữ liệu từng phòng
+    filteredBills.forEach((b, i) => {
+      const statusText = b.status === 'paid' ? 'ĐÃ THU' : 'CHƯA THU'
+      const paidDateText = b.paidDate || '-'
+      const paymentMethodText = b.paymentMethod === 'cash' ? 'Tiền mặt' : b.paymentMethod === 'banking' ? 'Chuyển khoản' : '-'
+      const internetTrashFee = b.internetFee + b.trashFee
+      const noteText = (b.note || '').replace(/"/g, '""')
+
+      csv += `"${i + 1}","${b.roomNumber}","${b.tenantName}","${b.tenantPhone || ''}","${statusText}","${paidDateText}","${paymentMethodText}",${b.roomFee},${b.electricUsage},${b.electricAmount},${b.waterUsage},${b.waterAmount},${internetTrashFee},${b.otherFee || 0},${b.totalAmount},"${b.dueDate}","${noteText}"\n`
+    })
+
+    // Dòng tổng kết doanh thu cuối bảng tính Excel theo kỳ chọn
+    csv += `\n"","TỔNG DOANH THU","","","","","","","","","","","",,${monthTotalAmount},"",""\n`
+    csv += `"","ĐÃ THU ĐƯỢC","","","${monthPaidAmount}","","","","","","","","","","","",""\n`
+    csv += `"","CẦN THU (CÒN NỢ)","","","${monthUnpaidAmount}","","","","","","","","","","","",""\n`
+
+    Share.share({
+      message: csv,
+      title: `Bang_tinh_thu_tien_tro_${periodStr}.csv`,
+    }).catch(() => { })
+  }
+
+  // Chia sẻ bản tóm tắt đối soát qua Zalo / Tin nhắn
+  const handleShareSummaryText = () => {
+    const periodStr = selectedMonth === 'all' ? `NĂM ${selectedYear}` : `THÁNG ${selectedMonth}/${selectedYear}`
+    let reportText = `========================================\n`
+    reportText += `   BÁO CÁO DOANH THU THU TIỀN TRỌ\n`
+    reportText += `Cơ sở: ${houseName}\n`
+    reportText += `Địa chỉ: ${houseAddress}\n`
+    reportText += `Kỳ đối soát: ${periodStr}\n`
+    reportText += `Ngày xuất: ${new Date().toLocaleDateString('vi-VN')}\n`
+    reportText += `----------------------------------------\n`
+    reportText += `TỔNG HỢP DOANH THU:\n`
+    reportText += `- Tổng số phòng: ${filteredBills.length} phòng\n`
+    reportText += `- ĐÃ THU ĐƯỢC: ${formatVND(monthPaidAmount)}\n`
+    reportText += `- CẦN THU / CÒN NỢ: ${formatVND(monthUnpaidAmount)}\n`
+    reportText += `- TỔNG DOANH THU KỲ NÀY: ${formatVND(monthTotalAmount)}\n`
+    reportText += `----------------------------------------\n`
+    reportText += `DANH SÁCH CHI TIẾT TỪNG PHÒNG:\n`
+    filteredBills.forEach((b, i) => {
+      const statusStr = b.status === 'paid' ? `Đã thu (${b.paidDate || 'đã nộp'})` : `Chưa thu (Hạn: ${b.dueDate})`
+      reportText += `${i + 1}. [${b.roomNumber}] ${b.tenantName}: ${formatVND(b.totalAmount)} [${statusStr}]\n`
+      reportText += `   + Phòng: ${formatVND(b.roomFee)} | Điện: ${b.electricUsage}kWh | Nước: ${b.waterUsage}m³ | Dịch vụ: ${formatVND(b.internetFee + b.trashFee)}\n`
+    })
+    reportText += `========================================\n`
+    reportText += `Người phụ trách: ${user?.name || 'Chủ trọ'}\n`
+
+    Share.share({
+      message: reportText,
+      title: `Báo cáo doanh thu ${periodStr}`,
+    }).catch(() => { })
+  }
+
   // Delete bill
   const handleDeleteBill = (bill: BillItem) => {
     Alert.alert('Xóa hóa đơn', `Bạn có chắc muốn xóa hóa đơn phòng ${bill.roomNumber}?`, [
@@ -387,7 +476,7 @@ Vui lòng thanh toán qua STK chủ trọ.`
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerTextGroup}>
-          <Text style={styles.headerTitle}>Hóa đơn & Dịch vụ</Text>
+          <Text style={styles.headerTitle}>Hóa đơn </Text>
           <Text style={styles.headerSubtitle} numberOfLines={1}>
             {selectedMonth === 'all' ? `Tất cả các tháng năm ${selectedYear}` : `Tháng ${selectedMonth}/${selectedYear}`} • {filteredBills.length} hóa đơn
           </Text>
@@ -413,33 +502,40 @@ Vui lòng thanh toán qua STK chủ trọ.`
         {/* Revenue Stats Banner */}
         <View style={styles.statsBanner}>
           <View style={[styles.statCol, { borderRightWidth: 1, borderRightColor: '#e2e8f0' }]}>
-            <Text style={styles.statColLabel}>ĐÃ THU ĐƯỢC</Text>
+            <Text style={styles.statColLabel}>
+              {selectedMonth === 'all' ? `ĐÃ THU (NĂM ${selectedYear})` : `ĐÃ THU THÁNG ${selectedMonth}`}
+            </Text>
             <Text style={[styles.statColValue, { color: '#059669' }]} numberOfLines={1} adjustsFontSizeToFit>
-              {formatVND(totalPaidAmount)}
+              {formatVND(monthPaidAmount)}
             </Text>
           </View>
           <View style={styles.statCol}>
-            <Text style={styles.statColLabel}>CẦN THU / CÒN NỢ</Text>
+            <Text style={styles.statColLabel}>
+              {selectedMonth === 'all' ? `CẦN THU (NĂM ${selectedYear})` : `CẦN THU THÁNG ${selectedMonth}`}
+            </Text>
             <Text style={[styles.statColValue, { color: '#dc2626' }]} numberOfLines={1} adjustsFontSizeToFit>
-              {formatVND(totalUnpaidAmount)}
+              {formatVND(monthUnpaidAmount)}
             </Text>
           </View>
         </View>
 
+        {/* Action Button: Xuất Báo Cáo Thu Chi & Sổ Sách Tháng */}
+        <TouchableOpacity
+          style={styles.exportReportBannerBtn}
+          onPress={() => setIsReportModalOpen(true)}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.exportReportBannerText}>
+            Báo cáo doanh thu {selectedMonth === 'all' ? `năm ${selectedYear}` : `tháng ${selectedMonth}/${selectedYear}`}
+          </Text>
+        </TouchableOpacity>
+
         {/* Month Selector Carousel */}
         <View style={styles.monthRow}>
-          <Text style={styles.sectionLabel}>Lọc theo tháng:</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-            <TouchableOpacity
-              style={[styles.monthChip, selectedMonth === 'all' && styles.monthChipActive]}
-              onPress={() => setSelectedMonth('all')}
-            >
-              <Text style={[styles.monthChipText, selectedMonth === 'all' && styles.monthChipTextActive]}>
-                Tất cả ({bills.filter((b) => b.year === selectedYear).length})
-              </Text>
-            </TouchableOpacity>
             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => {
               const count = bills.filter((b) => b.month === m && b.year === selectedYear).length
+              const isCur = m === currentMonth
               return (
                 <TouchableOpacity
                   key={m}
@@ -447,11 +543,19 @@ Vui lòng thanh toán qua STK chủ trọ.`
                   onPress={() => setSelectedMonth(m)}
                 >
                   <Text style={[styles.monthChipText, selectedMonth === m && styles.monthChipTextActive]}>
-                    Tháng {m} {count > 0 ? `(${count})` : ''}
+                    Tháng {m} {isCur ? '(Hiện tại)' : count > 0 ? `(${count})` : ''}
                   </Text>
                 </TouchableOpacity>
               )
             })}
+            <TouchableOpacity
+              style={[styles.monthChip, selectedMonth === 'all' && styles.monthChipActive]}
+              onPress={() => setSelectedMonth('all')}
+            >
+              <Text style={[styles.monthChipText, selectedMonth === 'all' && styles.monthChipTextActive]}>
+                Cả năm {selectedYear} ({bills.filter((b) => b.year === selectedYear).length})
+              </Text>
+            </TouchableOpacity>
           </ScrollView>
         </View>
 
@@ -494,7 +598,6 @@ Vui lòng thanh toán qua STK chủ trọ.`
         {/* Bills List */}
         {filteredBills.length === 0 ? (
           <View style={styles.emptyBox}>
-            <Text style={styles.emptyIcon}>🧾</Text>
             <Text style={styles.emptyTitle}>Chưa có hóa đơn cho tháng {selectedMonth}/{selectedYear}</Text>
             <Text style={styles.emptyDesc}>Bấm "+ Lập hóa đơn" để tạo phiếu thu điện nước cho các phòng.</Text>
           </View>
@@ -510,7 +613,7 @@ Vui lòng thanh toán qua STK chủ trọ.`
                       <Text style={styles.billRoomNumber}>{bill.roomNumber}</Text>
                       <View style={[styles.billStatusBadge, isPaid ? styles.badgePaid : styles.badgeUnpaid]}>
                         <Text style={[styles.billStatusText, isPaid ? styles.textPaid : styles.textUnpaid]}>
-                          {isPaid ? '✓ ĐÃ THU TIỀN' : 'CHƯA THANH TOÁN'}
+                          {isPaid ? 'ĐÃ THU TIỀN' : 'CHƯA THANH TOÁN'}
                         </Text>
                       </View>
                     </View>
@@ -892,6 +995,204 @@ Vui lòng thanh toán qua STK chủ trọ.`
 
               <TouchableOpacity style={styles.modalSubmitBtn} onPress={handleSaveBill} activeOpacity={0.8}>
                 <Text style={styles.modalSubmitText}>{editingBill ? 'Cập nhật' : 'Lưu hóa đơn'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      {/* ============================================================== */}
+      {/* POPUP MODAL: Bảng tính Excel Báo cáo Thu Tiền Tháng */}
+      {/* ============================================================== */}
+      <Modal
+        visible={isReportModalOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setIsReportModalOpen(false)}
+      >
+        <SafeAreaView style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { maxHeight: '92%' }]}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View style={styles.excelIconTag}>
+                    <Text style={styles.excelIconTagText}>EXCEL</Text>
+                  </View>
+                  <Text style={styles.modalTitle}>Bảng Tính Thu Tiền Trọ</Text>
+                </View>
+                <Text style={styles.modalSubtitleRoommate} numberOfLines={1}>
+                  {selectedMonth === 'all' ? `Tổng kết cả năm ${selectedYear}` : `Kỳ tháng ${selectedMonth}/${selectedYear}`} • {houseName}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setIsReportModalOpen(false)}>
+                <Text style={styles.modalCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Quick Metrics Bar on top of Excel sheet */}
+            <View style={styles.excelMetricBar}>
+              <View style={[styles.excelMetricItem, { backgroundColor: '#f0fdf4', borderColor: '#bbf7d0' }]}>
+                <Text style={styles.excelMetricLabel}>
+                  {selectedMonth === 'all' ? 'ĐÃ THU (NĂM):' : `ĐÃ THU (THÁNG ${selectedMonth}):`}
+                </Text>
+                <Text style={[styles.excelMetricVal, { color: '#166534' }]}>{formatVND(monthPaidAmount)}</Text>
+              </View>
+              <View style={[styles.excelMetricItem, { backgroundColor: '#fef2f2', borderColor: '#fecaca' }]}>
+                <Text style={styles.excelMetricLabel}>
+                  {selectedMonth === 'all' ? 'CÒN NỢ (NĂM):' : `CÒN NỢ (THÁNG ${selectedMonth}):`}
+                </Text>
+                <Text style={[styles.excelMetricVal, { color: '#991b1b' }]}>{formatVND(monthUnpaidAmount)}</Text>
+              </View>
+              <View style={[styles.excelMetricItem, { backgroundColor: '#eff6ff', borderColor: '#bfdbfe' }]}>
+                <Text style={styles.excelMetricLabel}>TỔNG DOANH THU:</Text>
+                <Text style={[styles.excelMetricVal, { color: '#1d4ed8' }]}>
+                  {formatVND(monthTotalAmount)}
+                </Text>
+              </View>
+            </View>
+
+            {/* Excel Sheet Container: Horizontal & Vertical Scroll */}
+            <ScrollView style={styles.excelSheetVerticalScroll} showsVerticalScrollIndicator={true}>
+              <ScrollView horizontal={true} showsHorizontalScrollIndicator={true}>
+                <View style={styles.excelTable}>
+                  {/* Excel Column Headers */}
+                  <View style={styles.excelHeaderRow}>
+                    <Text style={[styles.excelHeaderCell, { width: 44, textAlign: 'center' }]}>STT</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 80 }]}>Số phòng</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 140 }]}>Khách thuê</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 105, textAlign: 'center' }]}>Trạng thái</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 120, textAlign: 'right' }]}>Tổng tiền</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 110, textAlign: 'center' }]}>Ngày đóng</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 105, textAlign: 'center' }]}>Hình thức</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 110, textAlign: 'right' }]}>Tiền phòng</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 115, textAlign: 'right' }]}>Tiền điện</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 110, textAlign: 'right' }]}>Tiền nước</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 105, textAlign: 'right' }]}>Internet & Rác</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 90, textAlign: 'right' }]}>Phụ phí</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 100, textAlign: 'center' }]}>Hạn nộp</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 110 }]}>SĐT khách</Text>
+                    <Text style={[styles.excelHeaderCell, { width: 140 }]}>Ghi chú</Text>
+                  </View>
+
+                  {/* Excel Data Rows */}
+                  {filteredBills.map((b, idx) => {
+                    const isPaid = b.status === 'paid'
+                    const rowBg = idx % 2 === 0 ? '#ffffff' : '#f8fafc'
+                    return (
+                      <View key={b.id || idx} style={[styles.excelDataRow, { backgroundColor: rowBg }]}>
+                        <Text style={[styles.excelCell, { width: 44, textAlign: 'center', color: '#64748b' }]}>
+                          {idx + 1}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 80, fontWeight: '800', color: '#0f172a' }]}>
+                          {b.roomNumber}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 140, fontWeight: '600', color: '#1e293b' }]} numberOfLines={1}>
+                          {b.tenantName}
+                        </Text>
+                        <View style={[styles.excelCell, { width: 105, alignItems: 'center', justifyContent: 'center' }]}>
+                          <View style={[styles.excelStatusBadge, isPaid ? styles.excelStatusPaid : styles.excelStatusUnpaid]}>
+                            <Text style={[styles.excelStatusText, isPaid ? { color: '#15803d' } : { color: '#b91c1c' }]}>
+                              {isPaid ? 'ĐÃ THU' : 'CHƯA THU'}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text style={[styles.excelCell, { width: 120, textAlign: 'right', fontWeight: '800', color: '#2563eb' }]}>
+                          {formatVND(b.totalAmount)}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 110, textAlign: 'center', color: isPaid ? '#0f172a' : '#94a3b8' }]}>
+                          {isPaid ? (b.paidDate || 'Hôm nay') : '-'}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 105, textAlign: 'center', color: '#475569' }]}>
+                          {isPaid ? (b.paymentMethod === 'cash' ? 'Tiền mặt' : 'Chuyển khoản') : '-'}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 110, textAlign: 'right', color: '#334155' }]}>
+                          {formatVND(b.roomFee)}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 115, textAlign: 'right', color: '#334155' }]}>
+                          {formatVND(b.electricAmount)}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 110, textAlign: 'right', color: '#334155' }]}>
+                          {formatVND(b.waterAmount)}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 105, textAlign: 'right', color: '#334155' }]}>
+                          {formatVND(b.internetFee + b.trashFee)}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 90, textAlign: 'right', color: '#334155' }]}>
+                          {formatVND(b.otherFee || 0)}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 100, textAlign: 'center', color: '#64748b' }]}>
+                          {b.dueDate}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 110, color: '#64748b' }]}>
+                          {b.tenantPhone || '-'}
+                        </Text>
+                        <Text style={[styles.excelCell, { width: 140, color: '#64748b' }]} numberOfLines={1}>
+                          {b.note || '-'}
+                        </Text>
+                      </View>
+                    )
+                  })}
+
+                  {/* Excel Total Summary Footer Row */}
+                  <View style={styles.excelFooterRow}>
+                    <Text style={[styles.excelFooterCell, { width: 124, fontWeight: '800', textAlign: 'center' }]}>
+                      TỔNG ({filteredBills.length} phòng)
+                    </Text>
+                    <Text style={[styles.excelFooterCell, { width: 140 }]}>-</Text>
+                    <Text style={[styles.excelFooterCell, { width: 105, textAlign: 'center', fontWeight: '800' }]}>
+                      {filteredBills.filter((b) => b.status === 'paid').length} ĐÃ THU
+                    </Text>
+                    <Text style={[styles.excelFooterCell, { width: 120, textAlign: 'right', fontWeight: '800', color: '#107c41' }]}>
+                      {formatVND(monthTotalAmount)}
+                    </Text>
+                    <Text style={[styles.excelFooterCell, { width: 110 }]}>-</Text>
+                    <Text style={[styles.excelFooterCell, { width: 105 }]}>-</Text>
+                    <Text style={[styles.excelFooterCell, { width: 110, textAlign: 'right', fontWeight: '700' }]}>
+                      {formatVND(filteredBills.reduce((s, b) => s + b.roomFee, 0))}
+                    </Text>
+                    <Text style={[styles.excelFooterCell, { width: 115, textAlign: 'right', fontWeight: '700' }]}>
+                      {formatVND(filteredBills.reduce((s, b) => s + b.electricAmount, 0))}
+                    </Text>
+                    <Text style={[styles.excelFooterCell, { width: 110, textAlign: 'right', fontWeight: '700' }]}>
+                      {formatVND(filteredBills.reduce((s, b) => s + b.waterAmount, 0))}
+                    </Text>
+                    <Text style={[styles.excelFooterCell, { width: 105, textAlign: 'right', fontWeight: '700' }]}>
+                      {formatVND(filteredBills.reduce((s, b) => s + b.internetFee + b.trashFee, 0))}
+                    </Text>
+                    <Text style={[styles.excelFooterCell, { width: 90, textAlign: 'right', fontWeight: '700' }]}>
+                      {formatVND(filteredBills.reduce((s, b) => s + (b.otherFee || 0), 0))}
+                    </Text>
+                    <Text style={[styles.excelFooterCell, { width: 100 }]}>-</Text>
+                    <Text style={[styles.excelFooterCell, { width: 110 }]}>-</Text>
+                    <Text style={[styles.excelFooterCell, { width: 140 }]}>-</Text>
+                  </View>
+                </View>
+              </ScrollView>
+            </ScrollView>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setIsReportModalOpen(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.modalCancelText}>Đóng</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.excelShareSummaryBtn}
+                onPress={handleShareSummaryText}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.excelShareSummaryBtnText}>Gửi tóm tắt</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.excelExportBtn}
+                onPress={handleExportExcelCsv}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.excelExportBtnText}>Xuất file Excel (.csv)</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1466,5 +1767,219 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#ffffff',
+  },
+  exportReportBannerBtn: {
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginHorizontal: 16,
+    marginTop: 10,
+    marginBottom: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportReportBannerText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1d4ed8',
+  },
+  actionReceiptBtn: {
+    flex: 1.2,
+    backgroundColor: '#f1f5f9',
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+  },
+  actionReceiptBtnText: {
+    color: '#334155',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modalSubtitleRoommate: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  reportSummaryBox: {
+    backgroundColor: '#f8fafc',
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginBottom: 14,
+    gap: 6,
+  },
+  reportSummaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  reportSummaryLabel: {
+    fontSize: 12,
+    color: '#475569',
+  },
+  reportSummaryVal: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  reportItemRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginBottom: 8,
+  },
+  reportItemTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  reportItemSub: {
+    fontSize: 10.5,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  reportItemPrice: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#2563eb',
+  },
+  reportItemStatus: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  excelIconTag: {
+    backgroundColor: '#107c41',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  excelIconTagText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  excelMetricBar: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: '#f8fafc',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  excelMetricItem: {
+    flex: 1,
+    padding: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  excelMetricLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748b',
+  },
+  excelMetricVal: {
+    fontSize: 12,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  excelSheetVerticalScroll: {
+    maxHeight: 420,
+  },
+  excelTable: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#ffffff',
+  },
+  excelHeaderRow: {
+    flexDirection: 'row',
+    backgroundColor: '#107c41',
+  },
+  excelHeaderCell: {
+    color: '#ffffff',
+    fontWeight: '700',
+    fontSize: 11,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRightWidth: 1,
+    borderRightColor: '#168a4a',
+  },
+  excelDataRow: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  excelCell: {
+    fontSize: 11,
+    color: '#334155',
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRightWidth: 1,
+    borderRightColor: '#e2e8f0',
+  },
+  excelStatusBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  excelStatusPaid: {
+    backgroundColor: '#dcfce7',
+  },
+  excelStatusUnpaid: {
+    backgroundColor: '#fee2e2',
+  },
+  excelStatusText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
+  excelFooterRow: {
+    flexDirection: 'row',
+    backgroundColor: '#f1f5f9',
+    borderTopWidth: 2,
+    borderTopColor: '#cbd5e1',
+  },
+  excelFooterCell: {
+    fontSize: 11,
+    color: '#0f172a',
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRightWidth: 1,
+    borderRightColor: '#cbd5e1',
+  },
+  excelShareSummaryBtn: {
+    flex: 1,
+    backgroundColor: '#2563eb',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  excelShareSummaryBtnText: {
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  excelExportBtn: {
+    flex: 1.4,
+    backgroundColor: '#107c41',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  excelExportBtnText: {
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
 })

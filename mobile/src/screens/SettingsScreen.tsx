@@ -15,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
 import { useBills } from '../context/BillContext'
-import { mobileHouseApi } from '../services/api'
+import { mobileHouseApi, mobileAuthApi } from '../services/api'
 import type { TabType } from '../components/BottomTabBar'
 
 interface SettingsScreenProps {
@@ -159,7 +159,9 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
     setActiveModal('none')
   }
 
-  const handleChangePassword = () => {
+  const [isChangingPassword, setIsChangingPassword] = useState(false)
+
+  const handleChangePassword = async () => {
     if (!oldPassword.trim() || !newPassword.trim() || !confirmPassword.trim()) {
       Alert.alert('Thiếu thông tin', 'Vui lòng nhập đầy đủ các trường mật khẩu!')
       return
@@ -173,11 +175,24 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       return
     }
 
-    Alert.alert('Thành công', 'Đã cập nhật mật khẩu mới cho tài khoản!')
-    setOldPassword('')
-    setNewPassword('')
-    setConfirmPassword('')
-    setActiveModal('none')
+    setIsChangingPassword(true)
+    try {
+      const email = user?.email || 'admin@example.com'
+      await mobileAuthApi.changePassword({
+        email,
+        oldPassword: oldPassword.trim(),
+        newPassword: newPassword.trim(),
+      })
+      Alert.alert('Thành công', 'Đã cập nhật mật khẩu mới cho tài khoản vào CSDL!')
+      setOldPassword('')
+      setNewPassword('')
+      setConfirmPassword('')
+      setActiveModal('none')
+    } catch (err: any) {
+      Alert.alert('Lỗi', err?.message || 'Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu cũ!')
+    } finally {
+      setIsChangingPassword(false)
+    }
   }
 
   const handleConfirmLogout = () => {
@@ -756,8 +771,14 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               <TouchableOpacity style={styles.modalCancelBtn} onPress={handleCloseModal}>
                 <Text style={styles.modalCancelText}>Hủy</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.modalSubmitBtn} onPress={handleChangePassword}>
-                <Text style={styles.modalSubmitText}>Đổi mật khẩu</Text>
+              <TouchableOpacity
+                style={[styles.modalSubmitBtn, isChangingPassword && { opacity: 0.6 }]}
+                disabled={isChangingPassword}
+                onPress={handleChangePassword}
+              >
+                <Text style={styles.modalSubmitText}>
+                  {isChangingPassword ? 'Đang cập nhật...' : 'Đổi mật khẩu'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>

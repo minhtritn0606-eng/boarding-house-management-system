@@ -38,6 +38,29 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
     .reduce((sum, t) => sum + 1 + (t.roommates?.length || 0), 0)
   const unpaidBillsCount = bills.filter((b) => b.status === 'unpaid' || b.status === 'overdue').length
 
+  const currentMonth = new Date().getMonth() + 1
+  const currentYear = new Date().getFullYear()
+
+  const currentMonthBills = useMemo(() => {
+    return bills.filter((b) => Number(b.month) === currentMonth && Number(b.year) === currentYear)
+  }, [bills, currentMonth, currentYear])
+
+  const thisMonthPaid = useMemo(() => {
+    return currentMonthBills
+      .filter((b) => b.status === 'paid')
+      .reduce((sum, b) => sum + (b.totalAmount || 0), 0)
+  }, [currentMonthBills])
+
+  const thisMonthUnpaid = useMemo(() => {
+    return currentMonthBills
+      .filter((b) => b.status === 'unpaid' || b.status === 'overdue')
+      .reduce((sum, b) => sum + (b.totalAmount || 0), 0)
+  }, [currentMonthBills])
+
+  const thisMonthUnpaidCount = useMemo(() => {
+    return currentMonthBills.filter((b) => b.status === 'unpaid' || b.status === 'overdue').length
+  }, [currentMonthBills])
+
   // Thống kê chuyên sâu về nhà trọ
   const occupancyRate = totalRooms > 0 ? Math.round((rentedRooms / totalRooms) * 100) : 0
 
@@ -240,26 +263,28 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
 
         {/* Revenue Summary Card */}
         <View style={styles.revenueSection}>
-          <Text style={styles.sectionTitle}>Doanh thu & Hóa đơn tháng</Text>
+          <Text style={styles.sectionTitle}>Doanh thu & Hóa đơn tháng {currentMonth}</Text>
           <View style={styles.revenueCard}>
             <View style={styles.revenueRow}>
               <View style={styles.revenueCol}>
-                <Text style={styles.revenueLabel}>Đã thu tháng này</Text>
-                <Text style={[styles.revenueValue, { color: '#059669' }]}>{formatVND(totalPaidAmount)}</Text>
+                <Text style={styles.revenueLabel}>Đã thu tháng {currentMonth}</Text>
+                <Text style={[styles.revenueValue, { color: '#059669' }]}>{formatVND(thisMonthPaid)}</Text>
               </View>
               <View style={[styles.revenueCol, { borderLeftWidth: 1, borderLeftColor: '#f1f5f9', paddingLeft: 16 }]}>
-                <Text style={styles.revenueLabel}>Chưa thu ({unpaidBillsCount})</Text>
-                <Text style={[styles.revenueValue, { color: '#dc2626' }]}>{formatVND(totalUnpaidAmount)}</Text>
+                <Text style={styles.revenueLabel}>Chưa thu ({thisMonthUnpaidCount})</Text>
+                <Text style={[styles.revenueValue, { color: '#dc2626' }]}>{formatVND(thisMonthUnpaid)}</Text>
               </View>
             </View>
 
             <TouchableOpacity
               style={styles.viewBillsBtn}
-              onPress={() => onNavigateTab && onNavigateTab('bills', { action: unpaidBillsCount > 0 ? 'filterUnpaid' : undefined })}
+              onPress={() => onNavigateTab && onNavigateTab('bills', { action: thisMonthUnpaidCount > 0 ? 'filterUnpaid' : undefined })}
               activeOpacity={0.8}
             >
               <Text style={styles.viewBillsText}>
-                {unpaidBillsCount > 0 ? `Có ${unpaidBillsCount} hóa đơn chưa thu ›` : `Xem chi tiết ${bills.length} hóa đơn ›`}
+                {thisMonthUnpaidCount > 0
+                  ? `Có ${thisMonthUnpaidCount} hóa đơn chưa thu tháng ${currentMonth} ›`
+                  : `Xem sổ sách & hóa đơn tháng ${currentMonth} ›`}
               </Text>
             </TouchableOpacity>
           </View>

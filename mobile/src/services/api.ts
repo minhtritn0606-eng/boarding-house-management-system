@@ -144,6 +144,13 @@ export const mobileAuthApi = {
     }
     return res
   },
+
+  changePassword: async (data: { email: string; oldPassword: string; newPassword: string }) => {
+    return await mobileRequest<{ success: boolean; message: string }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  },
 }
 
 // ================= HOUSES =================

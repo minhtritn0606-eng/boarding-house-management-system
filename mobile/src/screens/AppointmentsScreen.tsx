@@ -13,6 +13,8 @@ import {
   ActivityIndicator,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import ConfirmModal from '../components/ConfirmModal'
+import InAppToast from '../components/InAppToast'
 import { mobileAppointmentApi } from '../services/api'
 import type { ViewingAppointment } from '../types/appointment'
 import type { TabType } from '../components/BottomTabBar'
@@ -30,6 +32,25 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all')
   const [updatingId, setUpdatingId] = useState<number | null>(null)
+
+  // In-app Confirm Modal State
+  const [confirmConfig, setConfirmConfig] = useState<{
+    visible: boolean
+    title: string
+    message: string
+    subMessage?: string
+    confirmText?: string
+    cancelText?: string
+    variant?: 'danger' | 'primary' | 'warning'
+    onConfirm: () => void
+  } | null>(null)
+
+  // In-app Toast State
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const showToast = (msg: string) => {
+    setToastMessage(msg)
+    setTimeout(() => setToastMessage(null), 2600)
+  }
 
   const fetchAppointments = useCallback(async () => {
     try {
@@ -69,42 +90,45 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
       setAppointments((prev) =>
         prev.map((item) => (item.id === id ? { ...item, status: newStatus } : item))
       )
-      Alert.alert(
-        'Thành công',
+      showToast(
         newStatus === 'confirmed'
           ? 'Đã xác nhận lịch hẹn xem phòng với khách.'
           : 'Đã từ chối lịch hẹn xem phòng.'
       )
     } catch (err: any) {
-      Alert.alert('Lỗi', err.message || 'Không thể cập nhật trạng thái lịch hẹn.')
+      showToast(err.message || 'Không thể cập nhật trạng thái lịch hẹn.')
     } finally {
       setUpdatingId(null)
     }
   }
 
   const handleDelete = (id: number) => {
-    Alert.alert('Xóa lịch hẹn', 'Bạn có chắc chắn muốn xóa bản ghi lịch hẹn này không?', [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await mobileAppointmentApi.deleteAppointment(id)
-            setAppointments((prev) => prev.filter((a) => a.id !== id))
-          } catch (err: any) {
-            Alert.alert('Lỗi', err.message || 'Không thể xóa lịch hẹn lúc này.')
-          }
-        },
+    setConfirmConfig({
+      visible: true,
+      title: 'Xóa lịch hẹn',
+      message: 'Bạn có chắc chắn muốn xóa bản ghi lịch hẹn này không?',
+      subMessage: 'Bản ghi lịch xem phòng sẽ bị xóa vĩnh viễn khỏi danh sách.',
+      confirmText: 'Xóa lịch hẹn',
+      variant: 'danger',
+      onConfirm: async () => {
+        try {
+          await mobileAppointmentApi.deleteAppointment(id)
+          setAppointments((prev) => prev.filter((a) => a.id !== id))
+          setConfirmConfig(null)
+          showToast('Đã xóa lịch hẹn thành công.')
+        } catch (err: any) {
+          setConfirmConfig(null)
+          showToast(err.message || 'Không thể xóa lịch hẹn lúc này.')
+        }
       },
-    ])
+    })
   }
 
   const handleCall = (phone: string) => {
     if (!phone) return
     const cleaned = phone.replace(/[^0-9+]/g, '')
     Linking.openURL(`tel:${cleaned}`).catch(() => {
-      Alert.alert('Không thể thực hiện cuộc gọi', `Số điện thoại: ${phone}`)
+      showToast(`Không thể thực hiện cuộc gọi: ${phone}`)
     })
   }
 
@@ -112,7 +136,7 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
     if (!phone) return
     const cleaned = phone.replace(/[^0-9]/g, '')
     Linking.openURL(`https://zalo.me/${cleaned}`).catch(() => {
-      Alert.alert('Không thể mở Zalo', `Số điện thoại: ${phone}`)
+      showToast(`Không thể mở Zalo: ${phone}`)
     })
   }
 
@@ -364,6 +388,24 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
           })
         )}
       </ScrollView>
+
+      {/* Reusable In-App Confirm Modal */}
+      {confirmConfig && (
+        <ConfirmModal
+          visible={confirmConfig.visible}
+          title={confirmConfig.title}
+          message={confirmConfig.message}
+          subMessage={confirmConfig.subMessage}
+          confirmText={confirmConfig.confirmText}
+          cancelText={confirmConfig.cancelText}
+          confirmVariant={confirmConfig.variant}
+          onConfirm={confirmConfig.onConfirm}
+          onCancel={() => setConfirmConfig(null)}
+        />
+      )}
+
+      {/* In-App Toast */}
+      <InAppToast message={toastMessage} />
     </View>
   )
 }

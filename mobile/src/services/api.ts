@@ -299,3 +299,37 @@ export const mobileAppointmentApi = {
     })
   },
 }
+
+// ================= PAYMENTS & VIETQR =================
+export const mobilePaymentApi = {
+  getHouseBanking: async (houseId: number | string = 1) => {
+    return await mobileRequest<{ error: number; settings: any }>(`/payments/banking/${houseId}`)
+  },
+  updateHouseBanking: async (houseId: number | string = 1, data: any) => {
+    return await mobileRequest<{ error: number; message: string; settings: any }>(`/payments/banking/${houseId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+  },
+  getBillQr: async (billId: number | string) => {
+    return await mobileRequest<{
+      error: number
+      billId: number
+      roomNumber: string
+      totalAmount: number
+      status: string
+      paymentCode: string
+      qrUrl: string
+      banking: any
+    }>(`/payments/qr/${billId}`)
+  },
+  getRecentTransactions: async () => {
+    return await mobileRequest<{ error: number; transactions: any[] }>('/payments/transactions')
+  },
+  simulatePaymentWebhook: async (data: { billId?: number | string; amount?: number; description?: string }) => {
+    return await mobileRequest<{ error: number; message: string; result: any }>('/payments/simulate-webhook', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  },
+}

@@ -13,6 +13,7 @@ const chatbotRoutes = require('./routes/chatbotRoutes');
 const appointmentRoutes = require('./routes/appointmentRoutes');
 const postRoutes = require('./routes/postRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
 
 dotenv.config();
 
@@ -48,6 +49,7 @@ app.use('/api/chatbot', chatbotRoutes);
 app.use('/api/appointments', appointmentRoutes);
 app.use('/api/posts', postRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/payments', paymentRoutes);
 
 if (require.main === module) {
   app.listen(PORT, async () => {

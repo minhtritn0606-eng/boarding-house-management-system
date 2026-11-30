@@ -13,6 +13,8 @@ import {
   RefreshControl,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import ConfirmModal from '../components/ConfirmModal'
+import InAppToast from '../components/InAppToast'
 import { useRooms } from '../context/RoomContext'
 import { useBills } from '../context/BillContext'
 import { useAuth } from '../context/AuthContext'
@@ -96,6 +98,25 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [editingRoom, setEditingRoom] = useState<MobileRoom | null>(null)
 
+  // In-app Confirm Modal State
+  const [confirmConfig, setConfirmConfig] = useState<{
+    visible: boolean
+    title: string
+    message: string
+    subMessage?: string
+    confirmText?: string
+    cancelText?: string
+    variant?: 'danger' | 'primary' | 'warning'
+    onConfirm: () => void
+  } | null>(null)
+
+  // In-app Toast State
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const showToast = (msg: string) => {
+    setToastMessage(msg)
+    setTimeout(() => setToastMessage(null), 2600)
+  }
+
   // Phản hồi khi được chuyển hướng từ màn hình khác (Dashboard / Khách thuê / Hóa đơn)
   useEffect(() => {
     if (initialAction) {
@@ -110,21 +131,19 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   }, [initialAction])
 
   const handleCheckOutRoom = (room: MobileRoom) => {
-    Alert.alert(
-      'Trả phòng / Check-out',
-      `Bạn có chắc chắn muốn làm thủ tục trả phòng cho phòng ${room.roomNumber}? Trạng thái phòng sẽ được chuyển về "Còn trống".`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xác nhận trả phòng',
-          style: 'destructive',
-          onPress: () => {
-            vacateRoom(room.roomNumber)
-            Alert.alert('Thành công', `Phòng ${room.roomNumber} đã được chuyển về trạng thái còn trống.`)
-          },
-        },
-      ]
-    )
+    setConfirmConfig({
+      visible: true,
+      title: 'Trả phòng / Check-out',
+      message: `Bạn có chắc chắn muốn làm thủ tục trả phòng cho phòng ${room.roomNumber}?`,
+      subMessage: 'Trạng thái phòng sẽ được cập nhật thành "Còn trống" và sẵn sàng tiếp nhận khách mới.',
+      confirmText: 'Trả phòng',
+      variant: 'warning',
+      onConfirm: () => {
+        vacateRoom(room.roomNumber)
+        setConfirmConfig(null)
+        showToast(`Phòng ${room.roomNumber} đã chuyển về trạng thái còn trống.`)
+      },
+    })
   }
 
   // Add/Edit Form State
@@ -221,7 +240,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
 
   const handleSaveRoom = () => {
     if (!formRoomNumber.trim() || !formTitle.trim() || !formPrice.trim() || !formArea.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập đầy đủ Số phòng, Tiêu đề, Giá thuê và Diện tích')
+      showToast('Vui lòng nhập đầy đủ Số phòng, Tiêu đề, Giá thuê và Diện tích!')
       return
     }
 
@@ -249,7 +268,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
         internetFee: internetFeeNum,
         trashFee: trashFeeNum,
       })
-      Alert.alert('Thành công', 'Đã cập nhật thông tin phòng trọ!')
+      showToast('Đã cập nhật thông tin phòng trọ!')
     } else {
       addRoom({
         houseName: '',
@@ -268,25 +287,26 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
         internetFee: internetFeeNum,
         trashFee: trashFeeNum,
       })
-      Alert.alert('Thành công', 'Đã thêm phòng trọ mới vào hệ thống!')
+      showToast('Đã thêm phòng trọ mới vào hệ thống!')
     }
 
     setIsAddModalOpen(false)
   }
 
   const handleDeleteRoom = (room: MobileRoom) => {
-    Alert.alert(
-      'Xác nhận xóa',
-      `Bạn có chắc chắn muốn xóa "${room.roomNumber} - ${room.title}" không?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xóa ngay',
-          style: 'destructive',
-          onPress: () => deleteRoom(room.id),
-        },
-      ]
-    )
+    setConfirmConfig({
+      visible: true,
+      title: 'Xóa phòng trọ',
+      message: `Bạn có chắc chắn muốn xóa phòng "${room.roomNumber} - ${room.title}" không?`,
+      subMessage: 'Hành động này sẽ xóa vĩnh viễn phòng trọ khỏi hệ thống.',
+      confirmText: 'Xóa ngay',
+      variant: 'danger',
+      onConfirm: () => {
+        deleteRoom(room.id)
+        setConfirmConfig(null)
+        showToast(`Đã xóa phòng ${room.roomNumber} thành công!`)
+      },
+    })
   }
 
   return (
@@ -954,6 +974,24 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
           </View>
         </View>
       </Modal>
+
+      {/* Reusable In-App Confirm Modal */}
+      {confirmConfig && (
+        <ConfirmModal
+          visible={confirmConfig.visible}
+          title={confirmConfig.title}
+          message={confirmConfig.message}
+          subMessage={confirmConfig.subMessage}
+          confirmText={confirmConfig.confirmText}
+          cancelText={confirmConfig.cancelText}
+          confirmVariant={confirmConfig.variant}
+          onConfirm={confirmConfig.onConfirm}
+          onCancel={() => setConfirmConfig(null)}
+        />
+      )}
+
+      {/* In-App Toast */}
+      <InAppToast message={toastMessage} />
     </View>
   )
 }
@@ -1125,7 +1163,7 @@ const styles = StyleSheet.create({
   },
   roomList: {
     paddingHorizontal: 16,
-    gap: 14,
+    gap: 6,
   },
   roomCard: {
     backgroundColor: '#ffffff',

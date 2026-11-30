@@ -14,6 +14,8 @@ import {
   RefreshControl,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import ConfirmModal from '../components/ConfirmModal'
+import InAppToast from '../components/InAppToast'
 import { useTenants } from '../context/TenantContext'
 import { useRooms } from '../context/RoomContext'
 import { useAuth } from '../context/AuthContext'
@@ -70,6 +72,25 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   const [rmIdCard, setRmIdCard] = useState('')
   const [rmHometown, setRmHometown] = useState('')
 
+  // In-app Confirm Modal State
+  const [confirmConfig, setConfirmConfig] = useState<{
+    visible: boolean
+    title: string
+    message: string
+    subMessage?: string
+    confirmText?: string
+    cancelText?: string
+    variant?: 'danger' | 'primary' | 'warning'
+    onConfirm: () => void
+  } | null>(null)
+
+  // In-app Toast State
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const showToast = (msg: string) => {
+    setToastMessage(msg)
+    setTimeout(() => setToastMessage(null), 2600)
+  }
+
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingTenant, setEditingTenant] = useState<Tenant | null>(null)
@@ -102,20 +123,14 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
         if (initialAction.roomNumber) {
           targetRoom = myRooms.find((r) => r.roomNumber.toLowerCase() === initialAction.roomNumber.toLowerCase())
           if (targetRoom && targetRoom.status === 'rented') {
-            Alert.alert(
-              'Phòng đang được thuê',
-              `Phòng ${targetRoom.roomNumber} hiện đang có khách thuê. Vui lòng chọn một phòng còn trống để check-in!`
-            )
+            showToast(`Phòng ${targetRoom.roomNumber} hiện đang có khách thuê. Vui lòng chọn phòng trống!`)
             return
           }
         }
 
         const chosenRoom = targetRoom || availableRooms[0]
         if (!chosenRoom && availableRooms.length === 0) {
-          Alert.alert(
-            'Không có phòng trống',
-            'Tất cả các phòng hiện tại đều đang có người thuê. Bạn cần trả phòng trước khi check-in khách mới!'
-          )
+          showToast('Tất cả phòng đều đang có khách thuê. Cần trả phòng trước khi check-in!')
           return
         }
 
@@ -172,10 +187,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   const handleOpenAddModal = () => {
     const availableRooms = myRooms.filter((r) => r.status === 'available')
     if (availableRooms.length === 0) {
-      Alert.alert(
-        'Không có phòng trống',
-        'Tất cả các phòng hiện tại đều đang có khách thuê. Bạn cần trả phòng trước khi tiếp nhận khách mới!'
-      )
+      showToast('Tất cả các phòng hiện tại đều đang có khách thuê!')
       return
     }
 
@@ -218,10 +230,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   const handleReRentTenant = (tenant: Tenant) => {
     const availableRooms = myRooms.filter((r) => r.status === 'available')
     if (availableRooms.length === 0) {
-      Alert.alert(
-        'Không có phòng trống',
-        'Tất cả các phòng hiện tại đều đang có khách thuê. Bạn cần có phòng còn trống trước khi cho khách này thuê lại!'
-      )
+      showToast('Tất cả các phòng hiện tại đều đang có khách thuê!')
       return
     }
 
@@ -257,20 +266,20 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   // Save Tenant
   const handleSaveTenant = () => {
     if (!formName.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập họ và tên khách thuê!')
+      showToast('Vui lòng nhập họ và tên khách thuê!')
       return
     }
     if (!formPhone.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập số điện thoại liên hệ!')
+      showToast('Vui lòng nhập số điện thoại liên hệ!')
       return
     }
     if (!formIdCard.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập CCCD/CMND của khách thuê!')
+      showToast('Vui lòng nhập CCCD/CMND của khách thuê!')
       return
     }
 
     if (!formRoomNumber.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng chọn phòng để check-in khách thuê!')
+      showToast('Vui lòng chọn phòng để check-in khách thuê!')
       return
     }
 
@@ -278,10 +287,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
     if (matchedRoom && matchedRoom.status === 'rented') {
       const isCurrentActiveTenantRoom = editingTenant && !isReRenting && editingTenant.status === 'active' && editingTenant.roomNumber.toLowerCase() === matchedRoom.roomNumber.toLowerCase()
       if (!isCurrentActiveTenantRoom) {
-        Alert.alert(
-          'Phòng đang được thuê',
-          `Phòng ${matchedRoom.roomNumber} hiện đang có khách thuê${matchedRoom.tenantName ? ` (${matchedRoom.tenantName})` : ''}. Bạn chỉ được chọn phòng còn trống để check-in!`
-        )
+        showToast(`Phòng ${matchedRoom.roomNumber} hiện đang có khách thuê. Chỉ được chọn phòng còn trống!`)
         return
       }
     }
@@ -309,16 +315,13 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
     if (editingTenant) {
       updateTenant(editingTenant.id, tenantPayload)
       if (isReRenting) {
-        Alert.alert(
-          'Thuê lại thành công',
-          `Khách ${formName} đã được nhận vào phòng ${formRoomNumber} thành công!`
-        )
+        showToast(`Khách ${formName} đã được nhận vào phòng ${formRoomNumber} thành công!`)
       } else {
-        Alert.alert('Thành công', 'Đã cập nhật thông tin khách thuê!')
+        showToast('Đã cập nhật thông tin khách thuê!')
       }
     } else {
       addTenant(tenantPayload)
-      Alert.alert('Thành công', 'Đã thêm khách thuê và hợp đồng mới thành công!')
+      showToast('Đã thêm khách thuê và hợp đồng mới thành công!')
     }
 
     setIsModalOpen(false)
@@ -328,7 +331,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   // Call Tenant
   const handleCallTenant = (phone: string) => {
     Linking.openURL(`tel:${phone}`).catch(() => {
-      Alert.alert('Không thể thực hiện cuộc gọi', `Số điện thoại: ${phone}`)
+      showToast(`Không thể thực hiện cuộc gọi: ${phone}`)
     })
   }
 
@@ -336,46 +339,42 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   const handleSmsTenant = (phone: string, name: string, roomNumber: string) => {
     const cleanPhone = phone.replace(/\s+/g, '')
     Linking.openURL(`sms:${cleanPhone}?body=Chào bạn ${name} (${roomNumber}), chủ trọ liên hệ bạn về phòng trọ...`).catch(() => {
-      Alert.alert('Không thể mở ứng dụng tin nhắn', `Số điện thoại: ${phone}`)
+      showToast(`Không thể mở ứng dụng tin nhắn: ${phone}`)
     })
   }
 
   // Terminate Contract
   const handleTerminateContract = (tenant: Tenant) => {
-    Alert.alert(
-      'Thanh lý hợp đồng',
-      `Bạn có chắc muốn thanh lý hợp đồng ${tenant.contractNumber} của khách ${tenant.name}?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xác nhận thanh lý',
-          style: 'destructive',
-          onPress: () => {
-            updateContractStatus(tenant.id, 'terminated')
-            Alert.alert('Đã thanh lý', `Hợp đồng phòng ${tenant.roomNumber} đã kết thúc.`)
-          },
-        },
-      ]
-    )
+    setConfirmConfig({
+      visible: true,
+      title: 'Thanh lý hợp đồng',
+      message: `Bạn có chắc muốn thanh lý hợp đồng ${tenant.contractNumber} của khách ${tenant.name}?`,
+      subMessage: `Trạng thái phòng ${tenant.roomNumber} sẽ được chuyển về còn trống và hợp đồng sẽ hoàn tất.`,
+      confirmText: 'Xác nhận thanh lý',
+      variant: 'danger',
+      onConfirm: () => {
+        updateContractStatus(tenant.id, 'terminated')
+        setConfirmConfig(null)
+        showToast(`Hợp đồng phòng ${tenant.roomNumber} đã kết thúc.`)
+      },
+    })
   }
 
   // Delete Tenant
   const handleDeleteTenant = (tenant: Tenant) => {
-    Alert.alert(
-      'Xóa hồ sơ khách thuê',
-      `Bạn có chắc chắn muốn xóa vĩnh viễn hồ sơ của khách ${tenant.name}?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xóa vĩnh viễn',
-          style: 'destructive',
-          onPress: async () => {
-            await deleteTenant(tenant.id)
-            Alert.alert('Đã xóa', `Đã xóa hồ sơ của khách ${tenant.name} thành công.`)
-          },
-        },
-      ]
-    )
+    setConfirmConfig({
+      visible: true,
+      title: 'Xóa hồ sơ khách thuê',
+      message: `Bạn có chắc chắn muốn xóa vĩnh viễn hồ sơ của khách ${tenant.name}?`,
+      subMessage: 'Hành động này sẽ xóa toàn bộ dữ liệu hợp đồng khỏi hệ thống dữ liệu.',
+      confirmText: 'Xóa vĩnh viễn',
+      variant: 'danger',
+      onConfirm: async () => {
+        await deleteTenant(tenant.id)
+        setConfirmConfig(null)
+        showToast(`Đã xóa hồ sơ của khách ${tenant.name} thành công.`)
+      },
+    })
   }
 
   // Roommate Handlers
@@ -391,7 +390,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   const handleSaveRoommate = async () => {
     if (!selectedTenantForRoommate) return
     if (!rmName.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập họ và tên của người ở cùng.')
+      showToast('Vui lòng nhập họ và tên của người ở cùng.')
       return
     }
 
@@ -403,27 +402,25 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
         hometown: rmHometown.trim() || undefined,
       })
       setIsRoommateModalOpen(false)
-      Alert.alert('Đã lưu', `Đã thêm ${rmName.trim()} vào danh sách người ở phòng ${selectedTenantForRoommate.roomNumber}.`)
+      showToast(`Đã thêm ${rmName.trim()} vào danh sách người ở phòng ${selectedTenantForRoommate.roomNumber}.`)
     } catch {
-      Alert.alert('Lỗi', 'Không thể thêm người ở cùng. Vui lòng thử lại!')
+      showToast('Không thể thêm người ở cùng. Vui lòng thử lại!')
     }
   }
 
   const handleRemoveRoommate = (tenant: Tenant, roommate: Roommate) => {
-    Alert.alert(
-      'Xóa người ở cùng',
-      `Bạn có chắc muốn xóa thông tin của "${roommate.name}" khỏi phòng ${tenant.roomNumber}?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xác nhận xóa',
-          style: 'destructive',
-          onPress: async () => {
-            await removeRoommate(tenant.id, roommate.id)
-          },
-        },
-      ]
-    )
+    setConfirmConfig({
+      visible: true,
+      title: 'Xóa người ở cùng',
+      message: `Bạn có chắc muốn xóa thông tin của "${roommate.name}" khỏi phòng ${tenant.roomNumber}?`,
+      confirmText: 'Xác nhận xóa',
+      variant: 'danger',
+      onConfirm: async () => {
+        await removeRoommate(tenant.id, roommate.id)
+        setConfirmConfig(null)
+        showToast(`Đã xóa người ở cùng "${roommate.name}" thành công!`)
+      },
+    })
   }
 
   const activeCount = tenants.filter((t) => t.status === 'active').length
@@ -438,7 +435,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerTextGroup}>
-          <Text style={styles.headerTitle}>Khách thuê & Hợp đồng</Text>
+          <Text style={styles.headerTitle}>Khách thuê</Text>
           <Text style={styles.headerSubtitle} numberOfLines={1}>
             {activeCount} hợp đồng ({totalOccupants} người ở) • {tenants.length} tổng hồ sơ
           </Text>
@@ -917,10 +914,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                       ]}
                       onPress={() => {
                         if (isRented) {
-                          Alert.alert(
-                            'Phòng đang được thuê',
-                            `Phòng ${r.roomNumber} hiện đang có khách thuê${r.tenantName ? ` (${r.tenantName})` : ''}. Bạn chỉ được chọn phòng đang còn trống để check-in!`
-                          )
+                          showToast(`Phòng ${r.roomNumber} hiện đang có khách thuê. Chỉ được chọn phòng còn trống!`)
                           return
                         }
                         setFormRoomNumber(r.roomNumber)
@@ -1113,6 +1107,24 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
           </View>
         </SafeAreaView>
       </Modal>
+
+      {/* Reusable In-App Confirm Modal */}
+      {confirmConfig && (
+        <ConfirmModal
+          visible={confirmConfig.visible}
+          title={confirmConfig.title}
+          message={confirmConfig.message}
+          subMessage={confirmConfig.subMessage}
+          confirmText={confirmConfig.confirmText}
+          cancelText={confirmConfig.cancelText}
+          confirmVariant={confirmConfig.variant}
+          onConfirm={confirmConfig.onConfirm}
+          onCancel={() => setConfirmConfig(null)}
+        />
+      )}
+
+      {/* In-App Toast */}
+      <InAppToast message={toastMessage} />
     </View>
   )
 }
@@ -1251,12 +1263,12 @@ const styles = StyleSheet.create({
   },
   listContainer: {
     paddingHorizontal: 16,
-    gap: 14,
+    gap: 6,
   },
   tenantCard: {
     backgroundColor: '#ffffff',
     borderRadius: 16,
-    padding: 16,
+    padding: 10,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     shadowColor: '#0f172a',

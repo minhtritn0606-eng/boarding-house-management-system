@@ -12,10 +12,12 @@ import {
   Modal,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import ConfirmModal from '../components/ConfirmModal'
+import InAppToast from '../components/InAppToast'
 import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
 import { useBills } from '../context/BillContext'
-import { mobileHouseApi, mobileAuthApi } from '../services/api'
+import { mobileHouseApi, mobileAuthApi, mobilePaymentApi } from '../services/api'
 import type { TabType } from '../components/BottomTabBar'
 
 interface SettingsScreenProps {
@@ -32,6 +34,25 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
 
   // Modal State
   const [activeModal, setActiveModal] = useState<ModalType>('none')
+
+  // In-app Confirm Modal State
+  const [confirmConfig, setConfirmConfig] = useState<{
+    visible: boolean
+    title: string
+    message: string
+    subMessage?: string
+    confirmText?: string
+    cancelText?: string
+    variant?: 'danger' | 'primary' | 'warning'
+    onConfirm: () => void
+  } | null>(null)
+
+  // In-app Toast State
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const showToast = (msg: string) => {
+    setToastMessage(msg)
+    setTimeout(() => setToastMessage(null), 2600)
+  }
 
   // 1. Tài khoản & Hồ sơ chủ trọ
   const [ownerName, setOwnerName] = useState(user?.name || 'Trần Văn Nam')
@@ -69,10 +90,48 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
   const [settingTrashFee, setSettingTrashFee] = useState(String(utilitySettings.trashFee))
   const [isSavingUtility, setIsSavingUtility] = useState(false)
 
-  // 4. Thông tin ngân hàng nhận thanh toán (Chuẩn bị cho VietQR)
+  // 4. Thông tin ngân hàng nhận thanh toán (VietQR)
   const [bankName, setBankName] = useState('MB Bank')
   const [bankAccount, setBankAccount] = useState('0905888999')
   const [bankAccountHolder, setBankAccountHolder] = useState('TRAN VAN NAM')
+  const [isSavingBanking, setIsSavingBanking] = useState(false)
+
+  // Tải cài đặt ngân hàng thực tế từ database
+  useEffect(() => {
+    mobilePaymentApi.getHouseBanking(1).then((res) => {
+      if (res?.settings) {
+        if (res.settings.bankName) setBankName(res.settings.bankName)
+        if (res.settings.bankAccount) setBankAccount(res.settings.bankAccount)
+        if (res.settings.bankHolderName) setBankAccountHolder(res.settings.bankHolderName)
+      }
+    }).catch(() => {})
+  }, [])
+
+  const handleSaveBanking = async () => {
+    if (!bankAccount.trim()) {
+      showToast('Vui lòng nhập số tài khoản ngân hàng!')
+      return
+    }
+    if (!bankAccountHolder.trim()) {
+      showToast('Vui lòng nhập tên chủ tài khoản thụ hưởng!')
+      return
+    }
+
+    setIsSavingBanking(true)
+    try {
+      await mobilePaymentApi.updateHouseBanking(1, {
+        bankName: bankName.trim(),
+        bankAccount: bankAccount.trim(),
+        bankHolderName: bankAccountHolder.trim().toUpperCase(),
+      })
+      showToast('Đã lưu thông tin tài khoản ngân hàng & đồng bộ cấu hình VietQR!')
+      setActiveModal('none')
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể lưu thông tin ngân hàng.')
+    } finally {
+      setIsSavingBanking(false)
+    }
+  }
 
   // 5. Thông báo & Nhắc nhở tự động
   const [remindBillDueDate, setRemindBillDueDate] = useState(true)
@@ -104,7 +163,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
     const trFee = Number(settingTrashFee) || 0
 
     if (eRate <= 0 || wRate <= 0) {
-      Alert.alert('Lưu ý', 'Đơn giá điện và nước phải lớn hơn 0!')
+      showToast('Đơn giá điện và nước phải lớn hơn 0!')
       return
     }
 
@@ -116,10 +175,10 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         internetFee: netFee,
         trashFee: trFee,
       })
-      Alert.alert('Thành công', 'Đã lưu đơn giá dịch vụ của dãy trọ vào CSDL!')
+      showToast('Đã lưu đơn giá dịch vụ của dãy trọ vào CSDL!')
       setActiveModal('none')
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.message || 'Không thể lưu cài đặt đơn giá.')
+      showToast(err?.message || 'Không thể lưu cài đặt đơn giá.')
     } finally {
       setIsSavingUtility(false)
     }
@@ -129,11 +188,11 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
 
   const handleSaveHouse = async () => {
     if (!houseName.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập tên dãy trọ!')
+      showToast('Vui lòng nhập tên dãy trọ!')
       return
     }
     if (!houseAddress.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập địa chỉ dãy trọ!')
+      showToast('Vui lòng nhập địa chỉ dãy trọ!')
       return
     }
 
@@ -145,17 +204,17 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         address: houseAddress.trim(),
       })
       if (refreshRooms) await refreshRooms()
-      Alert.alert('Thành công', 'Đã cập nhật thông tin nhà trọ vào cơ sở dữ liệu!')
+      showToast('Đã cập nhật thông tin nhà trọ vào cơ sở dữ liệu!')
       setActiveModal('none')
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.message || 'Không thể cập nhật thông tin nhà trọ.')
+      showToast(err?.message || 'Không thể cập nhật thông tin nhà trọ.')
     } finally {
       setIsSavingHouse(false)
     }
   }
 
   const handleSaveModal = (msg: string) => {
-    Alert.alert('Thành công', msg)
+    showToast(msg)
     setActiveModal('none')
   }
 
@@ -163,15 +222,15 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
 
   const handleChangePassword = async () => {
     if (!oldPassword.trim() || !newPassword.trim() || !confirmPassword.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập đầy đủ các trường mật khẩu!')
+      showToast('Vui lòng nhập đầy đủ các trường mật khẩu!')
       return
     }
     if (newPassword.length < 6) {
-      Alert.alert('Mật khẩu yếu', 'Mật khẩu mới phải có ít nhất 6 ký tự!')
+      showToast('Mật khẩu mới phải có ít nhất 6 ký tự!')
       return
     }
     if (newPassword !== confirmPassword) {
-      Alert.alert('Không khớp', 'Mật khẩu mới và xác nhận mật khẩu không trùng khớp!')
+      showToast('Mật khẩu mới và xác nhận mật khẩu không trùng khớp!')
       return
     }
 
@@ -183,31 +242,30 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         oldPassword: oldPassword.trim(),
         newPassword: newPassword.trim(),
       })
-      Alert.alert('Thành công', 'Đã cập nhật mật khẩu mới cho tài khoản vào CSDL!')
+      showToast('Đã cập nhật mật khẩu mới cho tài khoản vào CSDL!')
       setOldPassword('')
       setNewPassword('')
       setConfirmPassword('')
       setActiveModal('none')
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.message || 'Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu cũ!')
+      showToast(err?.message || 'Không thể đổi mật khẩu. Vui lòng kiểm tra lại mật khẩu cũ!')
     } finally {
       setIsChangingPassword(false)
     }
   }
 
   const handleConfirmLogout = () => {
-    Alert.alert(
-      'Xác nhận đăng xuất',
-      'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản quản trị trên thiết bị này không?',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Đăng xuất',
-          style: 'destructive',
-          onPress: () => logout(),
-        },
-      ]
-    )
+    setConfirmConfig({
+      visible: true,
+      title: 'Xác nhận đăng xuất',
+      message: 'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản quản trị trên thiết bị này không?',
+      confirmText: 'Đăng xuất',
+      variant: 'danger',
+      onConfirm: () => {
+        logout()
+        setConfirmConfig(null)
+      },
+    })
   }
 
   return (
@@ -564,9 +622,12 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.modalSubmitBtn}
-                onPress={() => handleSaveModal('Đã lưu thông tin tài khoản ngân hàng!')}
+                onPress={handleSaveBanking}
+                disabled={isSavingBanking}
               >
-                <Text style={styles.modalSubmitText}>Lưu tài khoản</Text>
+                <Text style={styles.modalSubmitText}>
+                  {isSavingBanking ? 'Đang lưu...' : 'Lưu tài khoản'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -869,6 +930,24 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
           </View>
         </SafeAreaView>
       </Modal>
+
+      {/* Reusable In-App Confirm Modal */}
+      {confirmConfig && (
+        <ConfirmModal
+          visible={confirmConfig.visible}
+          title={confirmConfig.title}
+          message={confirmConfig.message}
+          subMessage={confirmConfig.subMessage}
+          confirmText={confirmConfig.confirmText}
+          cancelText={confirmConfig.cancelText}
+          confirmVariant={confirmConfig.variant}
+          onConfirm={confirmConfig.onConfirm}
+          onCancel={() => setConfirmConfig(null)}
+        />
+      )}
+
+      {/* In-App Toast */}
+      <InAppToast message={toastMessage} />
     </View>
   )
 }

@@ -12,12 +12,14 @@ import {
   Share,
   Platform,
   RefreshControl,
+  Image,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useBills } from '../context/BillContext'
 import { useTenants } from '../context/TenantContext'
 import { useRooms } from '../context/RoomContext'
 import { useAuth } from '../context/AuthContext'
+import { mobilePaymentApi } from '../services/api'
 import type { BillItem, BillStatus } from '../types/bill'
 
 import type { TabType } from '../components/BottomTabBar'
@@ -71,10 +73,48 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   const [selectedYear, setSelectedYear] = useState<number>(currentYear)
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [expandedBillIds, setExpandedBillIds] = useState<Record<string, boolean>>({})
+
+  const toggleExpandBill = (id: string) => {
+    setExpandedBillIds((prev) => ({
+      ...prev,
+      [id]: !prev[id],
+    }))
+  }
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [editingBill, setEditingBill] = useState<BillItem | null>(null)
+
+  // VietQR Modal State
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false)
+  const [qrModalBill, setQrModalBill] = useState<BillItem | null>(null)
+  const [qrInfo, setQrInfo] = useState<{
+    qrUrl: string
+    paymentCode: string
+    banking: any
+  } | null>(null)
+  const [isLoadingQr, setIsLoadingQr] = useState(false)
+  const [isSimulatingPayment, setIsSimulatingPayment] = useState(false)
+
+  // Collect Payment Modal State (Đồng bộ giao diện)
+  const [isCollectModalOpen, setIsCollectModalOpen] = useState(false)
+  const [collectingBill, setCollectingBill] = useState<BillItem | null>(null)
+  const [collectPaymentMethod, setCollectPaymentMethod] = useState<'cash' | 'banking'>('cash')
+
+  // Delete Confirmation Modal State (Đồng bộ giao diện)
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
+  const [deletingBill, setDeletingBill] = useState<BillItem | null>(null)
+
+  // In-app Toast message đồng bộ
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg)
+    setTimeout(() => {
+      setToastMessage(null)
+    }, 2600)
+  }
 
   // Form State
   const [formRoomNumber, setFormRoomNumber] = useState('P.101')
@@ -284,7 +324,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   // Save bill
   const handleSaveBill = () => {
     if (!formTenantName.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập họ tên người thanh toán/khách thuê!')
+      showToast('Vui lòng nhập họ tên người thanh toán/khách thuê!')
       return
     }
 
@@ -316,42 +356,105 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
 
     if (editingBill) {
       updateBill(editingBill.id, payload)
-      Alert.alert('Thành công', 'Đã cập nhật hóa đơn!')
+      showToast('Đã cập nhật hóa đơn thành công')
     } else {
       addBill(payload)
-      Alert.alert('Thành công', 'Đã tạo hóa đơn mới thành công!')
+      showToast('Đã tạo hóa đơn mới thành công')
     }
 
     setIsModalOpen(false)
   }
 
-  // Quick mark paid
-  const handleConfirmPaid = (bill: BillItem) => {
-    Alert.alert(
-      'Xác nhận thu tiền',
-      `Thu tiền hóa đơn phòng ${bill.roomNumber} (${bill.tenantName}) số tiền ${formatVND(bill.totalAmount)}?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Tiền mặt',
-          onPress: () => {
-            markAsPaid(bill.id, 'cash')
-            Alert.alert('Thành công', 'Đã ghi nhận thanh toán tiền mặt!')
-          },
-        },
-        {
-          text: 'Chuyển khoản',
-          onPress: () => {
-            markAsPaid(bill.id, 'banking')
-            Alert.alert('Thành công', 'Đã ghi nhận thanh toán chuyển khoản!')
-          },
-        },
-      ]
-    )
+  // Mở modal thu tiền đồng bộ
+  const handleOpenCollectModal = (bill: BillItem) => {
+    setCollectingBill(bill)
+    setCollectPaymentMethod('cash')
+    setIsCollectModalOpen(true)
   }
 
-  // Share bill via SMS / Zalo
+  // Thực hiện thu tiền
+  const handleExecuteCollect = () => {
+    if (!collectingBill) return
+    markAsPaid(collectingBill.id, collectPaymentMethod)
+    setIsCollectModalOpen(false)
+    showToast(`Đã thu ${formatVND(collectingBill.totalAmount)} (${collectPaymentMethod === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'}) - ${collectingBill.roomNumber}`)
+  }
+
+  // Mở Popup mã VietQR động
+  const handleOpenQrModal = async (bill: BillItem) => {
+    setQrModalBill(bill)
+    setIsQrModalOpen(true)
+    setIsLoadingQr(true)
+
+    const roomClean = bill.roomNumber.replace(/[^\d]/g, '') || '101'
+    const fallbackCode = `HD${roomClean}T${bill.month}`
+    const fallbackUrl = `https://img.vietqr.io/image/970422-0905888999-compact2.png?amount=${bill.totalAmount}&addInfo=${fallbackCode}&accountName=TRAN%20VAN%20NAM`
+
+    try {
+      const res = await mobilePaymentApi.getBillQr(bill.id)
+      if (res && res.qrUrl) {
+        setQrInfo({
+          qrUrl: res.qrUrl,
+          paymentCode: res.paymentCode,
+          banking: res.banking,
+        })
+      } else {
+        setQrInfo({
+          qrUrl: fallbackUrl,
+          paymentCode: fallbackCode,
+          banking: {
+            bankName: 'MB Bank',
+            bankAccount: '0905888999',
+            bankHolderName: 'TRAN VAN NAM',
+          },
+        })
+      }
+    } catch {
+      setQrInfo({
+        qrUrl: fallbackUrl,
+        paymentCode: fallbackCode,
+        banking: {
+          bankName: 'MB Bank',
+          bankAccount: '0905888999',
+          bankHolderName: 'TRAN VAN NAM',
+        },
+      })
+    } finally {
+      setIsLoadingQr(false)
+    }
+  }
+
+  // Giả lập webhook thanh toán tự động (Test Mode)
+  const handleSimulateWebhook = async () => {
+    if (!qrModalBill) return
+    setIsSimulatingPayment(true)
+    try {
+      const res = await mobilePaymentApi.simulatePaymentWebhook({
+        billId: qrModalBill.id,
+        amount: qrModalBill.totalAmount,
+        description: `TEST CHUYEN TIEN ${qrInfo?.paymentCode || `HD${qrModalBill.roomNumber.replace(/[^\d]/g, '')}T${qrModalBill.month}`}`,
+      })
+
+      if (res && res.error === 0) {
+        setIsQrModalOpen(false)
+        if (refreshBills) await refreshBills()
+        showToast(`Webhook xác nhận: Đã gạch nợ ${formatVND(qrModalBill.totalAmount)} phòng ${qrModalBill.roomNumber}!`)
+      } else {
+        showToast(res?.message || 'Không thể giả lập thanh toán')
+      }
+    } catch (e: any) {
+      showToast(e?.message || 'Không thể kết nối máy chủ webhook')
+    } finally {
+      setIsSimulatingPayment(false)
+    }
+  }
+
+  // Share bill via SMS / Zalo kèm mã VietQR
   const handleShareBill = (bill: BillItem) => {
+    const roomClean = bill.roomNumber.replace(/[^\d]/g, '') || '101'
+    const paymentCode = `HD${roomClean}T${bill.month}`
+    const qrUrl = `https://img.vietqr.io/image/970422-0905888999-compact2.png?amount=${bill.totalAmount}&addInfo=${paymentCode}&accountName=TRAN%20VAN%20NAM`
+
     const text = `[HÓA ĐƠN TIỀN TRỌ T${bill.month}/${bill.year}]
 Phòng: ${bill.roomNumber}
 Khách thuê: ${bill.tenantName}
@@ -360,10 +463,12 @@ Khách thuê: ${bill.tenantName}
 - Nước (${bill.newWaterMeter} - ${bill.oldWaterMeter} = ${bill.waterUsage} m3): ${formatVND(bill.waterAmount)}
 - Internet: ${formatVND(bill.internetFee)}
 - Rác: ${formatVND(bill.trashFee)}
-${bill.otherFee ? `- Phụ phí: ${formatVND(bill.otherFee)} (${bill.otherFeeNote})` : ''}
-👉 TỔNG CỘNG: ${formatVND(bill.totalAmount)}
+${bill.otherFee ? `- Phụ phí: ${formatVND(bill.otherFee)} (${bill.otherFeeNote})\n` : ''}👉 TỔNG CỘNG: ${formatVND(bill.totalAmount)}
 Hạn đóng tiền: ${bill.dueDate}
-Vui lòng thanh toán qua STK chủ trọ.`
+
+📱 QUÉT MÃ VIETQR ĐỂ THANH TOÁN TỰ ĐỘNG:
+${qrUrl}
+(Mã quét tự điền số tiền ${formatVND(bill.totalAmount)} & nội dung: ${paymentCode})`
 
     Share.share({
       message: text,
@@ -438,19 +543,18 @@ Vui lòng thanh toán qua STK chủ trọ.`
     }).catch(() => { })
   }
 
-  // Delete bill
-  const handleDeleteBill = (bill: BillItem) => {
-    Alert.alert('Xóa hóa đơn', `Bạn có chắc muốn xóa hóa đơn phòng ${bill.roomNumber}?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xác nhận xóa',
-        style: 'destructive',
-        onPress: () => {
-          deleteBill(bill.id)
-          Alert.alert('Đã xóa', 'Đã xóa hóa đơn thành công.')
-        },
-      },
-    ])
+  // Mở modal xác nhận xóa hóa đơn đồng bộ
+  const handleOpenDeleteModal = (bill: BillItem) => {
+    setDeletingBill(bill)
+    setIsDeleteModalOpen(true)
+  }
+
+  // Thực hiện xóa hóa đơn
+  const handleExecuteDelete = () => {
+    if (!deletingBill) return
+    deleteBill(deletingBill.id)
+    setIsDeleteModalOpen(false)
+    showToast(`Đã xóa hóa đơn phòng ${deletingBill.roomNumber}`)
   }
 
   // Live estimate total calculation for modal
@@ -561,7 +665,6 @@ Vui lòng thanh toán qua STK chủ trọ.`
 
         {/* Search Box */}
         <View style={styles.searchBox}>
-          <Text style={styles.searchIcon}>🔍</Text>
           <TextInput
             style={styles.searchInput}
             placeholder="Tìm theo số phòng, tên khách thuê, SĐT..."
@@ -580,8 +683,8 @@ Vui lòng thanh toán qua STK chủ trọ.`
         <View style={styles.statusFilterRow}>
           {[
             { id: 'all', label: 'Tất cả hóa đơn' },
-            { id: 'unpaid', label: '🔴 Chưa thanh toán' },
-            { id: 'paid', label: '🟢 Đã thanh toán' },
+            { id: 'unpaid', label: 'Chưa thanh toán' },
+            { id: 'paid', label: 'Đã thanh toán' },
           ].map((st) => (
             <TouchableOpacity
               key={st.id}
@@ -605,117 +708,140 @@ Vui lòng thanh toán qua STK chủ trọ.`
           <View style={styles.listContainer}>
             {filteredBills.map((bill, idx) => {
               const isPaid = bill.status === 'paid'
+              const billKey = String(bill.id || idx)
+              const isExpanded = !!expandedBillIds[billKey]
+
               return (
                 <View key={`${bill.id}-${idx}`} style={styles.billCard}>
-                  {/* Bill Top Bar */}
-                  <View style={styles.billCardHeader}>
-                    <View style={styles.roomTagRow}>
-                      <Text style={styles.billRoomNumber}>{bill.roomNumber}</Text>
-                      <View style={[styles.billStatusBadge, isPaid ? styles.badgePaid : styles.badgeUnpaid]}>
-                        <Text style={[styles.billStatusText, isPaid ? styles.textPaid : styles.textUnpaid]}>
-                          {isPaid ? 'ĐÃ THU TIỀN' : 'CHƯA THANH TOÁN'}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <Text style={styles.totalPriceHighlight} numberOfLines={1}>
-                      {formatVND(bill.totalAmount)}
-                    </Text>
-                  </View>
-
-                  {/* Tenant Info Sub-row */}
+                  {/* Collapsible Header (Bấm để thu gọn / mở rộng chi tiết) */}
                   <TouchableOpacity
-                    style={styles.billTenantRow}
-                    onPress={() =>
-                      onNavigateTab &&
-                      onNavigateTab('tenants', { searchQuery: bill.roomNumber })
-                    }
+                    style={styles.billCardHeaderTouchable}
+                    onPress={() => toggleExpandBill(billKey)}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.billTenantName} numberOfLines={1} ellipsizeMode="tail">
-                      Khách: <Text style={{ fontWeight: '700', color: '#1d4ed8' }}>{bill.tenantName}</Text> •{' '}
-                      {bill.tenantPhone} <Text style={{ color: '#2563eb', fontSize: 11 }}>[Xem hồ sơ ➔]</Text>
-                    </Text>
+                    <View style={styles.billCardHeader}>
+                      <View style={styles.roomTagRow}>
+                        <Text style={styles.billRoomNumber}>{bill.roomNumber}</Text>
+                        <View style={[styles.billStatusBadge, isPaid ? styles.badgePaid : styles.badgeUnpaid]}>
+                          <Text style={[styles.billStatusText, isPaid ? styles.textPaid : styles.textUnpaid]}>
+                            {isPaid ? 'ĐÃ THANH TOÁN' : 'CHƯA THANH TOÁN'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.headerRightPriceGroup}>
+                        <Text style={styles.totalPriceHighlight} numberOfLines={1}>
+                          {formatVND(bill.totalAmount)}
+                        </Text>
+                        <Text style={styles.chevronIconText}>{isExpanded ? '▲' : '▼'}</Text>
+                      </View>
+                    </View>
+
+                    {/* Tenant Info & Expand Hint Sub-row */}
+                    <View style={styles.billTenantRow}>
+                      <Text style={styles.billTenantName} numberOfLines={1} ellipsizeMode="tail">
+                        Khách: <Text style={{ fontWeight: '700', color: '#1e293b' }}>{bill.tenantName}</Text>
+                        {bill.tenantPhone ? ` • ${bill.tenantPhone}` : ''}
+                      </Text>
+                      <Text style={styles.expandHintText}>
+                        {isExpanded ? 'Thu gọn ▲' : 'Chi tiết ▼'}
+                      </Text>
+                    </View>
                   </TouchableOpacity>
 
-                  {/* Breakdown Table */}
-                  <View style={styles.breakdownBox}>
-                    <View style={styles.breakdownRow}>
-                      <Text style={styles.itemLabel}>🏠 Tiền phòng:</Text>
-                      <Text style={styles.itemVal}>{formatVND(bill.roomFee)}</Text>
-                    </View>
+                  {/* Chi tiết hóa đơn chỉ hiển thị khi mở rộng */}
+                  {isExpanded && (
+                    <View style={styles.expandedContent}>
+                      {/* Breakdown Table */}
+                      <View style={styles.breakdownBox}>
+                        <View style={styles.breakdownRow}>
+                          <Text style={styles.itemLabel}>Tiền phòng:</Text>
+                          <Text style={styles.itemVal}>{formatVND(bill.roomFee)}</Text>
+                        </View>
 
-                    <View style={styles.breakdownRow}>
-                      <Text style={styles.itemLabel}>
-                        ⚡ Điện ({bill.oldElectricMeter} ➔ {bill.newElectricMeter} = {bill.electricUsage} kWh):
-                      </Text>
-                      <Text style={styles.itemVal}>{formatVND(bill.electricAmount)}</Text>
-                    </View>
+                        <View style={styles.breakdownRow}>
+                          <Text style={styles.itemLabel}>
+                            Điện ({bill.oldElectricMeter} ➔ {bill.newElectricMeter} = {bill.electricUsage} kWh):
+                          </Text>
+                          <Text style={styles.itemVal}>{formatVND(bill.electricAmount)}</Text>
+                        </View>
 
-                    <View style={styles.breakdownRow}>
-                      <Text style={styles.itemLabel}>
-                        💧 Nước ({bill.oldWaterMeter} ➔ {bill.newWaterMeter} = {bill.waterUsage} m³):
-                      </Text>
-                      <Text style={styles.itemVal}>{formatVND(bill.waterAmount)}</Text>
-                    </View>
+                        <View style={styles.breakdownRow}>
+                          <Text style={styles.itemLabel}>
+                            Nước ({bill.oldWaterMeter} ➔ {bill.newWaterMeter} = {bill.waterUsage} m³):
+                          </Text>
+                          <Text style={styles.itemVal}>{formatVND(bill.waterAmount)}</Text>
+                        </View>
 
-                    <View style={styles.breakdownRow}>
-                      <Text style={styles.itemLabel}>🌐 Internet & Rác:</Text>
-                      <Text style={styles.itemVal}>{formatVND(bill.internetFee + bill.trashFee)}</Text>
-                    </View>
+                        <View style={styles.breakdownRow}>
+                          <Text style={styles.itemLabel}>Internet & Rác:</Text>
+                          <Text style={styles.itemVal}>{formatVND(bill.internetFee + bill.trashFee)}</Text>
+                        </View>
 
-                    {Boolean(bill.otherFee && bill.otherFee > 0) && (
-                      <View style={styles.breakdownRow}>
-                        <Text style={styles.itemLabel}>📦 Phụ phí ({bill.otherFeeNote || 'Khác'}):</Text>
-                        <Text style={styles.itemVal}>{formatVND(bill.otherFee || 0)}</Text>
+                        {Boolean(bill.otherFee && bill.otherFee > 0) && (
+                          <View style={styles.breakdownRow}>
+                            <Text style={styles.itemLabel}>Phụ phí ({bill.otherFeeNote || 'Khác'}):</Text>
+                            <Text style={styles.itemVal}>{formatVND(bill.otherFee || 0)}</Text>
+                          </View>
+                        )}
+
+                        <View style={styles.dueDateRow}>
+                          <Text style={styles.dueDateLabel}>
+                            {isPaid
+                              ? `Đã thanh toán ngày: ${bill.paidDate || 'Hôm nay'} (${bill.paymentMethod === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'})`
+                              : `Hạn đóng: ${bill.dueDate}`}
+                          </Text>
+                        </View>
                       </View>
-                    )}
 
-                    <View style={styles.dueDateRow}>
-                      <Text style={styles.dueDateLabel}>
-                        {isPaid
-                          ? `Đã thanh toán ngày: ${bill.paidDate || 'Hôm nay'} (${bill.paymentMethod === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'})`
-                          : `Hạn đóng: ${bill.dueDate}`}
-                      </Text>
+                      {/* Bill Actions */}
+                      <View style={styles.cardActions}>
+                        {!isPaid && (
+                          <TouchableOpacity
+                            style={styles.actionQrBtn}
+                            onPress={() => handleOpenQrModal(bill)}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={styles.actionQrBtnText}>Mã QR</Text>
+                          </TouchableOpacity>
+                        )}
+
+                        {!isPaid && (
+                          <TouchableOpacity
+                            style={styles.actionCollectBtn}
+                            onPress={() => handleOpenCollectModal(bill)}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={styles.actionCollectBtnText}>Thu tiền</Text>
+                          </TouchableOpacity>
+                        )}
+
+                        <TouchableOpacity
+                          style={styles.actionShareBtn}
+                          onPress={() => handleShareBill(bill)}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.actionShareBtnText}>Gửi bill</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.actionEditBtn}
+                          onPress={() => handleOpenEditModal(bill)}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.actionEditBtnText}>Sửa</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={styles.actionDeleteBtn}
+                          onPress={() => handleOpenDeleteModal(bill)}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={styles.actionDeleteBtnText}>Xóa</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
-                  </View>
-
-                  {/* Bill Actions */}
-                  <View style={styles.cardActions}>
-                    {!isPaid && (
-                      <TouchableOpacity
-                        style={styles.actionCollectBtn}
-                        onPress={() => handleConfirmPaid(bill)}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={styles.actionCollectBtnText}>Thu tiền</Text>
-                      </TouchableOpacity>
-                    )}
-
-                    <TouchableOpacity
-                      style={styles.actionShareBtn}
-                      onPress={() => handleShareBill(bill)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={styles.actionShareBtnText}>Gửi bill</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.actionEditBtn}
-                      onPress={() => handleOpenEditModal(bill)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={styles.actionEditBtnText}>Sửa</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={styles.actionDeleteBtn}
-                      onPress={() => handleDeleteBill(bill)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={styles.actionDeleteBtnText}>Xóa</Text>
-                    </TouchableOpacity>
-                  </View>
+                  )}
                 </View>
               )
             })}
@@ -1198,6 +1324,289 @@ Vui lòng thanh toán qua STK chủ trọ.`
           </View>
         </SafeAreaView>
       </Modal>
+
+      {/* ============================================================== */}
+      {/* POPUP MODAL: Mã QR Thanh Toán VietQR */}
+      {/* ============================================================== */}
+      <Modal
+        visible={isQrModalOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setIsQrModalOpen(false)}
+      >
+        <SafeAreaView style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { maxHeight: '92%' }]}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <View style={styles.vietqrBadge}>
+                    <Text style={styles.vietqrBadgeText}>VIETQR</Text>
+                  </View>
+                  <Text style={styles.modalTitle}>Quét Mã Thanh Toán</Text>
+                </View>
+                <Text style={styles.modalSubtitleRoommate} numberOfLines={1}>
+                  Phòng {qrModalBill?.roomNumber} • Khách: {qrModalBill?.tenantName}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setIsQrModalOpen(false)}>
+                <Text style={styles.modalCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.qrModalBody}>
+              {/* Total Amount Tag */}
+              <View style={styles.qrAmountBanner}>
+                <Text style={styles.qrAmountLabel}>SỐ TIỀN CẦN THANH TOÁN</Text>
+                <Text style={styles.qrAmountVal}>
+                  {qrModalBill ? formatVND(qrModalBill.totalAmount) : '0 đ'}
+                </Text>
+              </View>
+
+              {/* QR Image Box */}
+              <View style={styles.qrImageBox}>
+                {qrInfo?.qrUrl ? (
+                  <Image
+                    source={{ uri: qrInfo.qrUrl }}
+                    style={styles.qrImage}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <View style={styles.qrLoadingBox}>
+                    <Text style={{ fontSize: 13, color: '#64748b' }}>Đang nạp mã QR...</Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Banking & Transfer Code Info */}
+              <View style={styles.qrInfoCard}>
+                <View style={styles.qrInfoRow}>
+                  <Text style={styles.qrInfoLabel}>Ngân hàng thụ hưởng:</Text>
+                  <Text style={styles.qrInfoValBold}>{qrInfo?.banking?.bankName || 'MB Bank'}</Text>
+                </View>
+
+                <View style={styles.qrInfoRow}>
+                  <Text style={styles.qrInfoLabel}>Số tài khoản:</Text>
+                  <Text style={[styles.qrInfoValBold, { color: '#2563eb' }]}>
+                    {qrInfo?.banking?.bankAccount || '0905888999'}
+                  </Text>
+                </View>
+
+                <View style={styles.qrInfoRow}>
+                  <Text style={styles.qrInfoLabel}>Chủ tài khoản:</Text>
+                  <Text style={styles.qrInfoValBold}>
+                    {qrInfo?.banking?.bankHolderName || 'TRAN VAN NAM'}
+                  </Text>
+                </View>
+
+                <View style={[styles.qrInfoRow, { borderTopWidth: 1, borderTopColor: '#e2e8f0', paddingTop: 8 }]}>
+                  <Text style={styles.qrInfoLabel}>Nội dung chuyển khoản:</Text>
+                  <View style={styles.qrCodePill}>
+                    <Text style={styles.qrCodePillText}>
+                      {qrInfo?.paymentCode || `HD${qrModalBill?.roomNumber.replace(/[^\d]/g, '')}T${qrModalBill?.month}`}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.qrGuideNotice}>
+                <Text style={styles.qrGuideNoticeText}>
+                  Khách chỉ cần mở bất kỳ App Ngân hàng (VCB, MB, Techcombank...) hoặc MoMo quét mã. Số tiền và nội dung chuyển khoản tự động điền sẵn.
+                </Text>
+              </View>
+            </ScrollView>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setIsQrModalOpen(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.modalCancelText}>Đóng</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.qrShareBtn}
+                onPress={() => qrModalBill && handleShareBill(qrModalBill)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.qrShareBtnText}>Gửi bill & QR</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.qrSimulateBtn}
+                onPress={handleSimulateWebhook}
+                disabled={isSimulatingPayment}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.qrSimulateBtnText}>
+                  {isSimulatingPayment ? 'Đang xử lý...' : 'Thử nghiệm gạch nợ Webhook'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      {/* ============================================================== */}
+      {/* POPUP MODAL: Xác nhận thu tiền (Đồng bộ giao diện) */}
+      {/* ============================================================== */}
+      <Modal
+        visible={isCollectModalOpen}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setIsCollectModalOpen(false)}
+      >
+        <SafeAreaView style={styles.dialogOverlay}>
+          <View style={styles.dialogCard}>
+            <View style={styles.dialogHeader}>
+              <Text style={styles.dialogTitle}>Xác nhận thu tiền</Text>
+              <TouchableOpacity onPress={() => setIsCollectModalOpen(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Text style={styles.dialogCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {collectingBill && (
+              <View style={styles.dialogBody}>
+                {/* Room & Tenant Info */}
+                <View style={styles.dialogTargetRow}>
+                  <Text style={styles.dialogRoomText}>{collectingBill.roomNumber}</Text>
+                  <Text style={styles.dialogTenantText} numberOfLines={1}>
+                    Khách: {collectingBill.tenantName}
+                  </Text>
+                </View>
+
+                {/* Amount display */}
+                <View style={styles.dialogAmountBox}>
+                  <Text style={styles.dialogAmountLabel}>SỐ TIỀN THU</Text>
+                  <Text style={styles.dialogAmountValue}>{formatVND(collectingBill.totalAmount)}</Text>
+                </View>
+
+                <Text style={styles.dialogMethodLabel}>Phương thức thanh toán:</Text>
+
+                {/* Method Options */}
+                <View style={styles.dialogMethodGroup}>
+                  <TouchableOpacity
+                    style={[
+                      styles.dialogMethodItem,
+                      collectPaymentMethod === 'cash' && styles.dialogMethodItemActive,
+                    ]}
+                    onPress={() => setCollectPaymentMethod('cash')}
+                    activeOpacity={0.7}
+                  >
+                    <View style={[styles.dialogMethodRadio, collectPaymentMethod === 'cash' && styles.dialogMethodRadioActive]}>
+                      {collectPaymentMethod === 'cash' && <View style={styles.dialogMethodRadioDot} />}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.dialogMethodTitle, collectPaymentMethod === 'cash' && styles.dialogMethodTitleActive]}>
+                        Tiền mặt
+                      </Text>
+                      <Text style={styles.dialogMethodSub}>Thu tiền mặt trực tiếp từ khách</Text>
+                    </View>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.dialogMethodItem,
+                      collectPaymentMethod === 'banking' && styles.dialogMethodItemActive,
+                    ]}
+                    onPress={() => setCollectPaymentMethod('banking')}
+                    activeOpacity={0.7}
+                  >
+                    <View style={[styles.dialogMethodRadio, collectPaymentMethod === 'banking' && styles.dialogMethodRadioActive]}>
+                      {collectPaymentMethod === 'banking' && <View style={styles.dialogMethodRadioDot} />}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.dialogMethodTitle, collectPaymentMethod === 'banking' && styles.dialogMethodTitleActive]}>
+                        Chuyển khoản
+                      </Text>
+                      <Text style={styles.dialogMethodSub}>Đã nhận qua tài khoản ngân hàng</Text>
+                    </View>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+
+            <View style={styles.dialogFooter}>
+              <TouchableOpacity
+                style={styles.dialogCancelBtn}
+                onPress={() => setIsCollectModalOpen(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.dialogCancelText}>Hủy bỏ</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.dialogConfirmBtn}
+                onPress={handleExecuteCollect}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.dialogConfirmText}>Xác nhận đã thu</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      {/* ============================================================== */}
+      {/* POPUP MODAL: Xác nhận xóa hóa đơn (Đồng bộ giao diện) */}
+      {/* ============================================================== */}
+      <Modal
+        visible={isDeleteModalOpen}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setIsDeleteModalOpen(false)}
+      >
+        <SafeAreaView style={styles.dialogOverlay}>
+          <View style={styles.dialogCard}>
+            <View style={styles.dialogHeader}>
+              <Text style={styles.dialogTitle}>Xóa hóa đơn</Text>
+              <TouchableOpacity onPress={() => setIsDeleteModalOpen(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Text style={styles.dialogCloseText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+
+            {deletingBill && (
+              <View style={styles.dialogBody}>
+                <Text style={styles.dialogConfirmDeleteDesc}>
+                  Bạn có chắc chắn muốn xóa hóa đơn phòng{' '}
+                  <Text style={{ fontWeight: '800', color: '#0f172a' }}>{deletingBill.roomNumber}</Text> (Khách: {deletingBill.tenantName}) số tiền{' '}
+                  <Text style={{ fontWeight: '800', color: '#dc2626' }}>{formatVND(deletingBill.totalAmount)}</Text>?
+                </Text>
+                <Text style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 8 }}>
+                  Hành động này sẽ xóa vĩnh viễn phiếu thu khỏi hệ thống.
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.dialogFooter}>
+              <TouchableOpacity
+                style={styles.dialogCancelBtn}
+                onPress={() => setIsDeleteModalOpen(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.dialogCancelText}>Hủy</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.dialogDeleteBtn}
+                onPress={handleExecuteDelete}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.dialogDeleteText}>Xác nhận xóa</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      {/* ============================================================== */}
+      {/* TOAST THÔNG BÁO ĐỒNG BỘ GIAO DIỆN */}
+      {/* ============================================================== */}
+      {toastMessage && (
+        <View style={styles.inAppToast}>
+          <Text style={styles.inAppToastText}>{toastMessage}</Text>
+        </View>
+      )}
     </View>
   )
 }
@@ -1308,7 +1717,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: '#ffffff',
     marginHorizontal: 16,
-    marginTop: 14,
+    marginTop: 8,
+    marginBottom: 4,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: '#e2e8f0',
@@ -1316,8 +1726,8 @@ const styles = StyleSheet.create({
   },
   statCol: {
     flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     alignItems: 'center',
   },
   statColLabel: {
@@ -1334,8 +1744,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    marginTop: 14,
-    marginBottom: 6,
+    marginTop: 6,
+    marginBottom: 4,
   },
   sectionLabel: {
     fontSize: 12,
@@ -1369,10 +1779,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#ffffff',
     marginHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 8,
+    marginTop: 4,
+    marginBottom: 6,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
@@ -1395,8 +1805,8 @@ const styles = StyleSheet.create({
   statusFilterRow: {
     flexDirection: 'row',
     paddingHorizontal: 16,
-    gap: 8,
-    marginBottom: 12,
+    gap: 6,
+    marginBottom: 8,
   },
   statusFilterBtn: {
     paddingHorizontal: 12,
@@ -1418,25 +1828,28 @@ const styles = StyleSheet.create({
   },
   listContainer: {
     paddingHorizontal: 16,
-    gap: 14,
+    gap: 8,
   },
   billCard: {
     backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: 14,
+    padding: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
     elevation: 2,
+  },
+  billCardHeaderTouchable: {
+    paddingVertical: 2,
   },
   billCardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   roomTagRow: {
     flexDirection: 'row',
@@ -1446,7 +1859,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   billRoomNumber: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: '#0f172a',
   },
@@ -1471,26 +1884,52 @@ const styles = StyleSheet.create({
   textUnpaid: {
     color: '#b91c1c',
   },
+  headerRightPriceGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chevronIconText: {
+    fontSize: 10,
+    color: '#94a3b8',
+    fontWeight: '700',
+  },
   billTenantRow: {
-    marginBottom: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 2,
   },
   billTenantName: {
     fontSize: 12,
     color: '#64748b',
+    flex: 1,
+    marginRight: 8,
+  },
+  expandHintText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#2563eb',
   },
   totalPriceHighlight: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: '#2563eb',
     textAlign: 'right',
     flexShrink: 0,
   },
+  expandedContent: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
   breakdownBox: {
     backgroundColor: '#f8fafc',
-    padding: 10,
-    borderRadius: 10,
+    padding: 8,
+    borderRadius: 8,
     gap: 4,
-    marginBottom: 12,
+    marginBottom: 8,
   },
   breakdownRow: {
     flexDirection: 'row',
@@ -1523,7 +1962,7 @@ const styles = StyleSheet.create({
   },
   cardActions: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
   },
   actionCollectBtn: {
     flex: 2,
@@ -1773,11 +2212,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#bfdbfe',
     borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
     marginHorizontal: 16,
-    marginTop: 10,
-    marginBottom: 4,
+    marginTop: 4,
+    marginBottom: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1981,5 +2420,367 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 12.5,
     fontWeight: '700',
+  },
+  actionQrBtn: {
+    backgroundColor: '#059669',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionQrBtnText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  vietqrBadge: {
+    backgroundColor: '#dc2626',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  vietqrBadgeText: {
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  qrModalBody: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  qrAmountBanner: {
+    width: '100%',
+    backgroundColor: '#f0fdf4',
+    borderWidth: 1,
+    borderColor: '#bbf7d0',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  qrAmountLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#166534',
+    letterSpacing: 0.5,
+  },
+  qrAmountVal: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: '#15803d',
+    marginTop: 2,
+  },
+  qrImageBox: {
+    width: 220,
+    height: 220,
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+    padding: 8,
+  },
+  qrImage: {
+    width: '100%',
+    height: '100%',
+  },
+  qrLoadingBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrInfoCard: {
+    width: '100%',
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    padding: 12,
+    gap: 6,
+    marginBottom: 10,
+  },
+  qrInfoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  qrInfoLabel: {
+    fontSize: 11.5,
+    color: '#64748b',
+  },
+  qrInfoValBold: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  qrCodePill: {
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  qrCodePillText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1d4ed8',
+  },
+  qrGuideNotice: {
+    width: '100%',
+    backgroundColor: '#eff6ff',
+    borderRadius: 8,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+  },
+  qrGuideNoticeText: {
+    fontSize: 11,
+    color: '#1e40af',
+    lineHeight: 16,
+  },
+  qrShareBtn: {
+    flex: 1,
+    backgroundColor: '#2563eb',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrShareBtnText: {
+    color: '#ffffff',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  qrSimulateBtn: {
+    flex: 1.2,
+    backgroundColor: '#059669',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrSimulateBtnText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  dialogOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  dialogCard: {
+    width: '100%',
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  dialogHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  dialogTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  dialogCloseText: {
+    fontSize: 18,
+    color: '#94a3b8',
+    fontWeight: '700',
+  },
+  dialogBody: {
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  dialogTargetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  dialogRoomText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  dialogTenantText: {
+    fontSize: 12.5,
+    color: '#64748b',
+    fontWeight: '600',
+  },
+  dialogAmountBox: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  dialogAmountLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748b',
+    letterSpacing: 0.5,
+  },
+  dialogAmountValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#2563eb',
+    marginTop: 2,
+  },
+  dialogMethodLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+    marginBottom: 8,
+  },
+  dialogMethodGroup: {
+    gap: 8,
+  },
+  dialogMethodItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    borderWidth: 1.5,
+    borderColor: '#e2e8f0',
+  },
+  dialogMethodItemActive: {
+    borderColor: '#2563eb',
+    backgroundColor: '#eff6ff',
+  },
+  dialogMethodRadio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#cbd5e1',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  dialogMethodRadioActive: {
+    borderColor: '#2563eb',
+  },
+  dialogMethodRadioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#2563eb',
+  },
+  dialogMethodTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#1e293b',
+  },
+  dialogMethodTitleActive: {
+    color: '#1d4ed8',
+  },
+  dialogMethodSub: {
+    fontSize: 11,
+    color: '#64748b',
+    marginTop: 1,
+  },
+  dialogConfirmDeleteDesc: {
+    fontSize: 13.5,
+    color: '#334155',
+    lineHeight: 20,
+  },
+  dialogFooter: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 16,
+    gap: 10,
+  },
+  dialogCancelBtn: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dialogCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#64748b',
+  },
+  dialogConfirmBtn: {
+    flex: 1.5,
+    backgroundColor: '#2563eb',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dialogConfirmText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  dialogDeleteBtn: {
+    flex: 1.5,
+    backgroundColor: '#dc2626',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dialogDeleteText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  inAppToast: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 56 : 38,
+    left: 20,
+    right: 20,
+    backgroundColor: '#0f172a',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 8,
+    zIndex: 9999,
+  },
+  inAppToastText: {
+    color: '#f8fafc',
+    fontSize: 12.5,
+    fontWeight: '700',
+    textAlign: 'center',
   },
 })

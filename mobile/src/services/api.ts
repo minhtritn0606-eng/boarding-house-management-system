@@ -333,3 +333,38 @@ export const mobilePaymentApi = {
     })
   },
 }
+
+// ================= NOTIFICATIONS =================
+export interface AppNotification {
+  id: number
+  userId?: number
+  title: string
+  message: string
+  type?: 'approved' | 'rejected' | 'pending' | 'system' | 'appointment' | 'payment' | 'bill'
+  link?: string | null
+  is_read: boolean | number
+  created_at?: string
+}
+
+export const mobileNotificationApi = {
+  getNotifications: async (limit = 30) => {
+    return await mobileRequest<{ notifications: AppNotification[]; unreadCount: number }>(
+      `/notifications?limit=${limit}`
+    )
+  },
+  markAsRead: async (id: number | string) => {
+    return await mobileRequest<{ message: string; unreadCount: number }>(`/notifications/${id}/read`, {
+      method: 'PUT',
+    })
+  },
+  markAllAsRead: async () => {
+    return await mobileRequest<{ message: string; unreadCount: number }>('/notifications/read-all', {
+      method: 'PUT',
+    })
+  },
+  deleteNotification: async (id: number | string) => {
+    return await mobileRequest<{ message: string; unreadCount: number }>(`/notifications/${id}`, {
+      method: 'DELETE',
+    })
+  },
+}

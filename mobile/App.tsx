@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './src/context/AuthContext'
 import { RoomProvider, useRooms } from './src/context/RoomContext'
 import { TenantProvider } from './src/context/TenantContext'
 import { BillProvider } from './src/context/BillContext'
+import { NotificationProvider, useNotifications } from './src/context/NotificationContext'
 
 import AuthScreen from './src/screens/AuthScreen'
 import HomeScreen from './src/screens/HomeScreen'
@@ -15,10 +16,12 @@ import TenantsScreen from './src/screens/TenantsScreen'
 import BillsScreen from './src/screens/BillsScreen'
 import SettingsScreen from './src/screens/SettingsScreen'
 import BottomTabBar, { type TabType } from './src/components/BottomTabBar'
+import NotificationsModal from './src/components/NotificationsModal'
 
 function MainApp() {
   const { user, isAuthenticated } = useAuth()
   const { rooms, getRoomsByOwner } = useRooms()
+  const { isModalOpen, closeNotifications } = useNotifications()
   const [activeTab, setActiveTab] = useState<TabType>('dashboard')
   const [tabPayload, setTabPayload] = useState<any>(null)
 
@@ -77,6 +80,11 @@ function MainApp() {
         onTabChange={handleTabChange}
         availableRoomsCount={availableRoomsCount}
       />
+      <NotificationsModal
+        visible={isModalOpen}
+        onClose={closeNotifications}
+        onNavigateTab={handleNavigate}
+      />
     </SafeAreaView>
   )
 }
@@ -88,7 +96,9 @@ export default function App() {
         <RoomProvider>
           <TenantProvider>
             <BillProvider>
-              <MainApp />
+              <NotificationProvider>
+                <MainApp />
+              </NotificationProvider>
             </BillProvider>
           </TenantProvider>
         </RoomProvider>

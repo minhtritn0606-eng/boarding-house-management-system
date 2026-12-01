@@ -15,6 +15,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import ConfirmModal from '../components/ConfirmModal'
 import InAppToast from '../components/InAppToast'
+import PaginationControl from '../components/PaginationControl'
+import NotificationBellButton from '../components/NotificationBellButton'
 import { useRooms } from '../context/RoomContext'
 import { useBills } from '../context/BillContext'
 import { useAuth } from '../context/AuthContext'
@@ -86,6 +88,14 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   const [filterFloor, setFilterFloor] = useState<'all' | number>('all')
   const [isFloorModalOpen, setIsFloorModalOpen] = useState(false)
   const [expandedRoomIds, setExpandedRoomIds] = useState<Record<string, boolean>>({})
+
+  // Phân trang 15 card mỗi trang
+  const ITEMS_PER_PAGE = 15
+  const [currentPage, setCurrentPage] = useState(1)
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [filterStatus, searchQuery, filterFloor])
 
   const toggleExpandRoom = (id: string) => {
     setExpandedRoomIds((prev) => ({
@@ -192,6 +202,12 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
       return true
     })
   }, [roomsInScope, filterStatus, searchQuery])
+
+  const totalPages = Math.ceil(filteredRooms.length / ITEMS_PER_PAGE) || 1
+  const paginatedRooms = useMemo(() => {
+    const start = (currentPage - 1) * ITEMS_PER_PAGE
+    return filteredRooms.slice(start, start + ITEMS_PER_PAGE)
+  }, [filteredRooms, currentPage])
 
   const rentedCount = roomsInScope.filter((r) => r.status === 'rented').length
   const availableCount = roomsInScope.filter((r) => r.status === 'available').length
@@ -316,14 +332,17 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
       {/* Top App Header */}
       <View style={styles.topHeader}>
         <View style={styles.headerTextGroup}>
-          <Text style={styles.screenTitle}>Phòng trọ</Text>
+          <Text style={styles.screenTitle} numberOfLines={1}>Phòng trọ</Text>
           <Text style={styles.screenSubtitle} numberOfLines={1}>
             {myRooms.length} phòng • {availableCount} trống • {rentedCount} đang thuê
           </Text>
         </View>
-        <TouchableOpacity style={styles.addBtn} onPress={openAddModal} activeOpacity={0.8}>
-          <Text style={styles.addBtnText}>+ Thêm phòng</Text>
-        </TouchableOpacity>
+        <View style={styles.headerRightGroup}>
+          <TouchableOpacity style={styles.addBtn} onPress={openAddModal} activeOpacity={0.8}>
+            <Text style={styles.addBtnText}>+ Thêm phòng</Text>
+          </TouchableOpacity>
+          <NotificationBellButton />
+        </View>
       </View>
 
       <ScrollView
@@ -428,7 +447,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
           </View>
         ) : (
           <View style={styles.roomList}>
-            {filteredRooms.map((room, idx) => {
+            {paginatedRooms.map((room, idx) => {
               const isAvailable = room.status === 'available'
               const isExpanded = !!expandedRoomIds[room.id]
               const roomTypeLabel =
@@ -528,11 +547,11 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                       {/* Đơn giá dịch vụ của phòng */}
                       <View style={styles.roomUtilityBar}>
                         <Text style={styles.roomUtilityText}>
-                          ⚡ Điện: {(room.electricRate ?? utilitySettings.electricRate).toLocaleString('vi-VN')} đ/kWh
+                          Điện: {(room.electricRate ?? utilitySettings.electricRate).toLocaleString('vi-VN')} đ/kWh
                         </Text>
                         <Text style={styles.roomUtilityDot}>•</Text>
                         <Text style={styles.roomUtilityText}>
-                          💧 Nước: {(room.waterRate ?? utilitySettings.waterRate).toLocaleString('vi-VN')} đ/m³
+                          Nước: {(room.waterRate ?? utilitySettings.waterRate).toLocaleString('vi-VN')} đ/m³
                         </Text>
                       </View>
 
@@ -646,6 +665,15 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
             })}
           </View>
         )}
+
+        {/* Phân trang */}
+        <PaginationControl
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filteredRooms.length}
+          pageSize={ITEMS_PER_PAGE}
+          onPageChange={(page) => setCurrentPage(page)}
+        />
       </ScrollView>
 
       {/* Floor Filter Modal (Ngăn kéo trượt từ dưới lên che cả bottom menu) */}
@@ -1006,7 +1034,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 14,
-    minHeight: 68,
+    height: 68,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -1016,6 +1044,11 @@ const styles = StyleSheet.create({
   headerTextGroup: {
     flex: 1,
     paddingRight: 12,
+  },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   screenTitle: {
     fontSize: 20,

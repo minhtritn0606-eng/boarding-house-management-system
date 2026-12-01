@@ -13,6 +13,8 @@ import {
   Platform,
   RefreshControl,
   Image,
+  ActivityIndicator,
+  KeyboardAvoidingView,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useBills } from '../context/BillContext'
@@ -20,6 +22,8 @@ import { useTenants } from '../context/TenantContext'
 import { useRooms } from '../context/RoomContext'
 import { useAuth } from '../context/AuthContext'
 import { mobilePaymentApi } from '../services/api'
+import PaginationControl from '../components/PaginationControl'
+import NotificationBellButton from '../components/NotificationBellButton'
 import type { BillItem, BillStatus } from '../types/bill'
 
 import type { TabType } from '../components/BottomTabBar'
@@ -75,6 +79,14 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   const [searchQuery, setSearchQuery] = useState('')
   const [expandedBillIds, setExpandedBillIds] = useState<Record<string, boolean>>({})
 
+  // Phân trang 15 card mỗi trang
+  const ITEMS_PER_PAGE = 15
+  const [currentPage, setCurrentPage] = useState(1)
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [selectedMonth, selectedYear, filterStatus, searchQuery])
+
   const toggleExpandBill = (id: string) => {
     setExpandedBillIds((prev) => ({
       ...prev,
@@ -105,6 +117,213 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   // Delete Confirmation Modal State (Đồng bộ giao diện)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [deletingBill, setDeletingBill] = useState<BillItem | null>(null)
+
+  // Batch Meter Reading State (Ghi chỉ số điện nước hàng loạt)
+  type BatchRoomItem = {
+    roomId: string
+    roomNumber: string
+    tenantName: string
+    tenantPhone: string
+    roomFee: number
+    electricRate: number
+    waterRate: number
+    internetFee: number
+    trashFee: number
+    oldElectric: number
+    newElectric: string
+    oldWater: number
+    newWater: string
+    hasExistingBill: boolean
+    existingBillId?: string
+    existingBillStatus?: BillStatus
+    isLocked: boolean
+  }
+
+  const [isBatchModalOpen, setIsBatchModalOpen] = useState(false)
+  const [batchMonth, setBatchMonth] = useState(currentMonth)
+  const [batchYear, setBatchYear] = useState(currentYear)
+  const [batchRooms, setBatchRooms] = useState<BatchRoomItem[]>([])
+  const [isSavingBatch, setIsSavingBatch] = useState(false)
+
+  const initBatchRooms = (targetMonth: number, targetYear: number) => {
+    const list: BatchRoomItem[] = []
+
+    myRooms.forEach((r) => {
+      const cleanR = r.roomNumber.replace(/[^\d]/g, '')
+      const activeTenant = tenants.find(
+        (t) =>
+          t.status === 'active' &&
+          (t.roomNumber.toLowerCase() === r.roomNumber.toLowerCase() ||
+            (cleanR !== '' && t.roomNumber.replace(/[^\d]/g, '') === cleanR))
+      )
+
+      const existingBill = bills.find(
+        (b) =>
+          (b.roomNumber.toLowerCase() === r.roomNumber.toLowerCase() ||
+            (cleanR !== '' && b.roomNumber.replace(/[^\d]/g, '') === cleanR)) &&
+          b.month === targetMonth &&
+          b.year === targetYear
+      )
+
+      // Chỉ hiển thị phòng đang cho thuê (có hợp đồng) hoặc đã phát sinh hóa đơn kỳ này
+      const isRented = r.status === 'rented' || Boolean(activeTenant)
+      if (!isRented && !existingBill) {
+        return
+      }
+
+      const tenantName = existingBill?.tenantName || activeTenant?.name || r.tenantName || 'Khách thuê'
+      const tenantPhone = existingBill?.tenantPhone || activeTenant?.phone || r.tenantPhone || ''
+      const roomFee = existingBill?.roomFee ?? activeTenant?.monthlyRent ?? r.price ?? 2000000
+
+      const electricRate =
+        existingBill?.electricRate ??
+        (r.electricRate != null ? r.electricRate : utilitySettings.electricRate)
+      const waterRate =
+        existingBill?.waterRate ??
+        (r.waterRate != null ? r.waterRate : utilitySettings.waterRate)
+      const internetFee =
+        existingBill?.internetFee ??
+        (r.internetFee != null ? r.internetFee : utilitySettings.internetFee)
+      const trashFee =
+        existingBill?.trashFee ??
+        (r.trashFee != null ? r.trashFee : utilitySettings.trashFee)
+
+      const lastBill = getLastBillForRoom(r.roomNumber)
+
+      let oldElectric = 0
+      let newElectric = ''
+      let oldWater = 0
+      let newWater = ''
+
+      if (existingBill) {
+        oldElectric = existingBill.oldElectricMeter
+        newElectric = String(existingBill.newElectricMeter)
+        oldWater = existingBill.oldWaterMeter
+        newWater = String(existingBill.newWaterMeter)
+      } else if (lastBill) {
+        oldElectric = lastBill.newElectricMeter
+        oldWater = lastBill.newWaterMeter
+      }
+
+      // Khóa không cho chỉnh sửa đè lên phòng đã lập hóa đơn hoặc đã thanh toán trong kỳ
+      const isLocked = Boolean(existingBill)
+
+      list.push({
+        roomId: r.id,
+        roomNumber: r.roomNumber,
+        tenantName,
+        tenantPhone,
+        roomFee,
+        electricRate,
+        waterRate,
+        internetFee,
+        trashFee,
+        oldElectric,
+        newElectric,
+        oldWater,
+        newWater,
+        hasExistingBill: Boolean(existingBill),
+        existingBillId: existingBill?.id,
+        existingBillStatus: existingBill?.status,
+        isLocked,
+      })
+    })
+
+    // Ưu tiên phòng chưa lập hóa đơn lên trước để chủ trọ nhập nhanh
+    list.sort((a, b) => Number(a.isLocked) - Number(b.isLocked))
+    setBatchRooms(list)
+  }
+
+  const handleOpenBatchModal = () => {
+    const targetM = typeof selectedMonth === 'number' ? selectedMonth : currentMonth
+    setBatchMonth(targetM)
+    setBatchYear(selectedYear)
+    initBatchRooms(targetM, selectedYear)
+    setIsBatchModalOpen(true)
+  }
+
+  const handleBatchMonthChange = (m: number) => {
+    setBatchMonth(m)
+    initBatchRooms(m, batchYear)
+  }
+
+  const handleBatchRoomChange = (
+    index: number,
+    field: 'newElectric' | 'newWater',
+    value: string
+  ) => {
+    setBatchRooms((prev) => {
+      if (prev[index]?.isLocked) return prev
+      const copy = [...prev]
+      copy[index] = { ...copy[index], [field]: value }
+      return copy
+    })
+  }
+
+  const handleSaveBatchMeters = async () => {
+    const editableRooms = batchRooms.filter((r) => !r.isLocked)
+
+    const hasAnyInvalidWater = editableRooms.some((r) => {
+      if (r.newWater.trim() === '') return false
+      const wNum = Number(r.newWater)
+      return isNaN(wNum) || wNum < r.oldWater
+    })
+    if (hasAnyInvalidWater) {
+      showToast('Chỉ số nước mới phải lớn hơn hoặc bằng chỉ số cũ!')
+      return
+    }
+
+    const validRooms = editableRooms.filter((r) => {
+      const eNum = Number(r.newElectric)
+      return r.newElectric.trim() !== '' && !isNaN(eNum) && eNum >= r.oldElectric
+    })
+
+    if (validRooms.length === 0) {
+      showToast('Vui lòng nhập chỉ số điện mới hợp lệ cho ít nhất 1 phòng chưa lập HĐ!')
+      return
+    }
+
+    setIsSavingBatch(true)
+    let createdCount = 0
+
+    try {
+      for (const item of validRooms) {
+        const newE = Number(item.newElectric)
+        const newW = item.newWater.trim() !== '' ? Number(item.newWater) : item.oldWater
+        const dueDate = `${batchYear}-${String(batchMonth).padStart(2, '0')}-25`
+
+        await addBill({
+          roomNumber: item.roomNumber,
+          houseName,
+          tenantName: item.tenantName,
+          tenantPhone: item.tenantPhone,
+          month: batchMonth,
+          year: batchYear,
+          roomFee: item.roomFee,
+          oldElectricMeter: item.oldElectric,
+          newElectricMeter: newE,
+          electricRate: item.electricRate,
+          oldWaterMeter: item.oldWater,
+          newWaterMeter: newW,
+          waterRate: item.waterRate,
+          internetFee: item.internetFee,
+          trashFee: item.trashFee,
+          otherFee: 0,
+          dueDate,
+          status: 'unpaid',
+          note: 'Chốt chỉ số điện nước hàng loạt',
+        })
+        createdCount++
+      }
+
+      setIsBatchModalOpen(false)
+      showToast(`Đã chốt chỉ số và lập ${createdCount} hóa đơn mới thành công!`)
+    } catch {
+      showToast('Có lỗi xảy ra khi lưu chỉ số. Vui lòng thử lại!')
+    } finally {
+      setIsSavingBatch(false)
+    }
+  }
 
   // In-app Toast message đồng bộ
   const [toastMessage, setToastMessage] = useState<string | null>(null)
@@ -207,20 +426,47 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     return true
   })
 
-  // Doanh thu tính chính xác theo tháng / năm được chọn
+  // Toàn bộ hóa đơn của kỳ (tháng / năm) được chọn (không bị phụ thuộc vào bộ lọc trạng thái hay tìm kiếm)
+  const periodBills = useMemo(() => {
+    return bills.filter((b) => {
+      if (selectedMonth !== 'all' && b.month !== selectedMonth) {
+        return false
+      }
+      if (b.year !== selectedYear) {
+        return false
+      }
+      return true
+    })
+  }, [bills, selectedMonth, selectedYear])
+
+  // Doanh thu tính chính xác theo kỳ (tháng / năm) được chọn (giữ cố định không bị về 0 khi đổi bộ lọc)
   const monthPaidAmount = useMemo(() => {
-    return filteredBills
+    return periodBills
       .filter((b) => b.status === 'paid')
       .reduce((sum, b) => sum + b.totalAmount, 0)
-  }, [filteredBills])
+  }, [periodBills])
 
   const monthUnpaidAmount = useMemo(() => {
-    return filteredBills
+    return periodBills
       .filter((b) => b.status === 'unpaid' || b.status === 'overdue')
       .reduce((sum, b) => sum + b.totalAmount, 0)
-  }, [filteredBills])
+  }, [periodBills])
 
   const monthTotalAmount = monthPaidAmount + monthUnpaidAmount
+
+  const periodUnpaidCount = useMemo(() => {
+    return periodBills.filter((b) => b.status === 'unpaid' || b.status === 'overdue').length
+  }, [periodBills])
+
+  const periodPaidCount = useMemo(() => {
+    return periodBills.filter((b) => b.status === 'paid').length
+  }, [periodBills])
+
+  const totalPages = Math.ceil(filteredBills.length / ITEMS_PER_PAGE) || 1
+  const paginatedBills = useMemo(() => {
+    const start = (currentPage - 1) * ITEMS_PER_PAGE
+    return filteredBills.slice(start, start + ITEMS_PER_PAGE)
+  }, [filteredBills, currentPage])
 
   // Tự động nạp thông tin khách và chỉ số điện nước kỳ trước khi chọn phòng
   const handleSelectRoomForForm = (roomNum: string) => {
@@ -298,6 +544,10 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
 
   // Open modal edit
   const handleOpenEditModal = (bill: BillItem) => {
+    if (bill.status === 'paid') {
+      showToast('Hóa đơn đã thanh toán không thể chỉnh sửa!')
+      return
+    }
     setEditingBill(bill)
     setFormRoomNumber(bill.roomNumber)
     setFormTenantName(bill.tenantName)
@@ -323,9 +573,47 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
 
   // Save bill
   const handleSaveBill = () => {
+    if (editingBill?.status === 'paid') {
+      showToast('Hóa đơn đã thanh toán không thể chỉnh sửa!')
+      return
+    }
+
     if (!formTenantName.trim()) {
       showToast('Vui lòng nhập họ tên người thanh toán/khách thuê!')
       return
+    }
+
+    const oldE = Number(formOldElectric) || 0
+    const newE = Number(formNewElectric) || 0
+    const oldW = Number(formOldWater) || 0
+    const newW = Number(formNewWater) || 0
+
+    if (newE < oldE) {
+      showToast('Chỉ số điện mới phải lớn hơn hoặc bằng chỉ số cũ!')
+      return
+    }
+    if (newW < oldW) {
+      showToast('Chỉ số nước mới phải lớn hơn hoặc bằng chỉ số cũ!')
+      return
+    }
+
+    // Chặn lập trùng hóa đơn cho cùng phòng & cùng kỳ tháng/năm
+    if (!editingBill) {
+      const cleanFormRoom = formRoomNumber.replace(/[^\d]/g, '')
+      const duplicateBill = bills.find(
+        (b) =>
+          (b.roomNumber.toLowerCase() === formRoomNumber.toLowerCase() ||
+            (cleanFormRoom !== '' && b.roomNumber.replace(/[^\d]/g, '') === cleanFormRoom)) &&
+          b.month === Number(formMonth) &&
+          b.year === Number(formYear)
+      )
+      if (duplicateBill) {
+        showToast(
+          `Phòng ${formRoomNumber} đã có hóa đơn tháng ${formMonth}/${formYear}${duplicateBill.status === 'paid' ? ' (Đã thanh toán)' : ''
+          }!`
+        )
+        return
+      }
     }
 
     const appliedElectricRate = Number(formElectricRate) || utilitySettings.electricRate
@@ -339,11 +627,11 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       month: Number(formMonth),
       year: Number(formYear),
       roomFee: Number(formRoomFee) || 0,
-      oldElectricMeter: Number(formOldElectric) || 0,
-      newElectricMeter: Number(formNewElectric) || 0,
+      oldElectricMeter: oldE,
+      newElectricMeter: newE,
       electricRate: appliedElectricRate,
-      oldWaterMeter: Number(formOldWater) || 0,
-      newWaterMeter: Number(formNewWater) || 0,
+      oldWaterMeter: oldW,
+      newWaterMeter: newW,
       waterRate: appliedWaterRate,
       internetFee: Number(formInternetFee) || 0,
       trashFee: Number(formTrashFee) || 0,
@@ -557,7 +845,33 @@ ${qrUrl}
     showToast(`Đã xóa hóa đơn phòng ${deletingBill.roomNumber}`)
   }
 
-  // Live estimate total calculation for modal
+  // Live estimate total calculation & contract/duplicate guards for modal
+  const cleanSelectedFormRoom = formRoomNumber.replace(/[^\d]/g, '')
+  const formActiveContract = useMemo(() => {
+    return tenants.find(
+      (t) =>
+        t.status === 'active' &&
+        (t.roomNumber.toLowerCase() === formRoomNumber.toLowerCase() ||
+          (cleanSelectedFormRoom !== '' && t.roomNumber.replace(/[^\d]/g, '') === cleanSelectedFormRoom))
+    )
+  }, [tenants, formRoomNumber, cleanSelectedFormRoom])
+
+  const formExistingPeriodBill = useMemo(() => {
+    if (editingBill) return null
+    return bills.find(
+      (b) =>
+        (b.roomNumber.toLowerCase() === formRoomNumber.toLowerCase() ||
+          (cleanSelectedFormRoom !== '' && b.roomNumber.replace(/[^\d]/g, '') === cleanSelectedFormRoom)) &&
+        b.month === Number(formMonth) &&
+        b.year === Number(formYear)
+    )
+  }, [bills, editingBill, formRoomNumber, cleanSelectedFormRoom, formMonth, formYear])
+
+  const formHasPrevBill = useMemo(() => {
+    if (editingBill) return false
+    return Boolean(getLastBillForRoom(formRoomNumber))
+  }, [editingBill, formRoomNumber, bills])
+
   const appliedElectricRate = Number(formElectricRate) || utilitySettings.electricRate
   const appliedWaterRate = Number(formWaterRate) || utilitySettings.waterRate
 
@@ -580,15 +894,18 @@ ${qrUrl}
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerTextGroup}>
-          <Text style={styles.headerTitle}>Hóa đơn </Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>Hóa đơn</Text>
           <Text style={styles.headerSubtitle} numberOfLines={1}>
             {selectedMonth === 'all' ? `Tất cả các tháng năm ${selectedYear}` : `Tháng ${selectedMonth}/${selectedYear}`} • {filteredBills.length} hóa đơn
           </Text>
         </View>
 
-        <TouchableOpacity style={styles.addBtn} onPress={handleOpenAddModal} activeOpacity={0.8}>
-          <Text style={styles.addBtnText}>+ Lập hóa đơn</Text>
-        </TouchableOpacity>
+        <View style={styles.headerRightActions}>
+          <TouchableOpacity style={styles.addBtn} onPress={handleOpenAddModal} activeOpacity={0.8}>
+            <Text style={styles.addBtnText}>+ Lập hóa đơn</Text>
+          </TouchableOpacity>
+          <NotificationBellButton />
+        </View>
       </View>
 
       <ScrollView
@@ -623,16 +940,25 @@ ${qrUrl}
           </View>
         </View>
 
-        {/* Action Button: Xuất Báo Cáo Thu Chi & Sổ Sách Tháng */}
-        <TouchableOpacity
-          style={styles.exportReportBannerBtn}
-          onPress={() => setIsReportModalOpen(true)}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.exportReportBannerText}>
-            Báo cáo doanh thu {selectedMonth === 'all' ? `năm ${selectedYear}` : `tháng ${selectedMonth}/${selectedYear}`}
-          </Text>
-        </TouchableOpacity>
+        {/* Quick Actions Row: Ghi chỉ số & Báo cáo doanh thu */}
+        <View style={styles.bannerActionsRow}>
+          <TouchableOpacity
+            style={styles.batchBannerBtn}
+            onPress={handleOpenBatchModal}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.batchBannerBtnText}>Ghi chỉ số điện nước</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.exportReportBannerBtn}
+            onPress={() => setIsReportModalOpen(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.exportReportBannerText}>
+              Báo cáo {selectedMonth === 'all' ? `năm ${selectedYear}` : `tháng ${selectedMonth}`}
+            </Text>
+          </TouchableOpacity>
+        </View>
 
         {/* Month Selector Carousel */}
         <View style={styles.monthRow}>
@@ -679,19 +1005,23 @@ ${qrUrl}
           )}
         </View>
 
-        {/* Status Filter */}
-        <View style={styles.statusFilterRow}>
+        {/* Status Filter Bar (Đồng bộ kiểu phòng trọ) */}
+        <View style={styles.statusFilterBar}>
           {[
-            { id: 'all', label: 'Tất cả hóa đơn' },
-            { id: 'unpaid', label: 'Chưa thanh toán' },
-            { id: 'paid', label: 'Đã thanh toán' },
+            { id: 'all', label: `Tất cả (${periodBills.length})` },
+            { id: 'unpaid', label: `🔴 Chưa thu (${periodUnpaidCount})` },
+            { id: 'paid', label: `🟢 Đã thu (${periodPaidCount})` },
           ].map((st) => (
             <TouchableOpacity
               key={st.id}
-              style={[styles.statusFilterBtn, filterStatus === st.id && styles.statusFilterBtnActive]}
+              style={[styles.filterTab, filterStatus === st.id && styles.filterTabActive]}
               onPress={() => setFilterStatus(st.id)}
+              activeOpacity={0.7}
             >
-              <Text style={[styles.statusFilterBtnText, filterStatus === st.id && styles.statusFilterBtnTextActive]}>
+              <Text
+                style={[styles.filterTabText, filterStatus === st.id && styles.filterTabTextActive]}
+                numberOfLines={1}
+              >
                 {st.label}
               </Text>
             </TouchableOpacity>
@@ -706,7 +1036,7 @@ ${qrUrl}
           </View>
         ) : (
           <View style={styles.listContainer}>
-            {filteredBills.map((bill, idx) => {
+            {paginatedBills.map((bill, idx) => {
               const isPaid = bill.status === 'paid'
               const billKey = String(bill.id || idx)
               const isExpanded = !!expandedBillIds[billKey]
@@ -733,7 +1063,6 @@ ${qrUrl}
                         <Text style={styles.totalPriceHighlight} numberOfLines={1}>
                           {formatVND(bill.totalAmount)}
                         </Text>
-                        <Text style={styles.chevronIconText}>{isExpanded ? '▲' : '▼'}</Text>
                       </View>
                     </View>
 
@@ -741,11 +1070,8 @@ ${qrUrl}
                     <View style={styles.billTenantRow}>
                       <Text style={styles.billTenantName} numberOfLines={1} ellipsizeMode="tail">
                         Khách: <Text style={{ fontWeight: '700', color: '#1e293b' }}>{bill.tenantName}</Text>
-                        {bill.tenantPhone ? ` • ${bill.tenantPhone}` : ''}
                       </Text>
-                      <Text style={styles.expandHintText}>
-                        {isExpanded ? 'Thu gọn ▲' : 'Chi tiết ▼'}
-                      </Text>
+
                     </View>
                   </TouchableOpacity>
 
@@ -824,13 +1150,15 @@ ${qrUrl}
                           <Text style={styles.actionShareBtnText}>Gửi bill</Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity
-                          style={styles.actionEditBtn}
-                          onPress={() => handleOpenEditModal(bill)}
-                          activeOpacity={0.8}
-                        >
-                          <Text style={styles.actionEditBtnText}>Sửa</Text>
-                        </TouchableOpacity>
+                        {!isPaid && (
+                          <TouchableOpacity
+                            style={styles.actionEditBtn}
+                            onPress={() => handleOpenEditModal(bill)}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={styles.actionEditBtnText}>Sửa</Text>
+                          </TouchableOpacity>
+                        )}
 
                         <TouchableOpacity
                           style={styles.actionDeleteBtn}
@@ -847,6 +1175,15 @@ ${qrUrl}
             })}
           </View>
         )}
+
+        {/* Phân trang */}
+        <PaginationControl
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filteredBills.length}
+          pageSize={ITEMS_PER_PAGE}
+          onPageChange={(page) => setCurrentPage(page)}
+        />
       </ScrollView>
 
       {/* Modal Add / Edit Bill */}
@@ -917,51 +1254,71 @@ ${qrUrl}
                 ))}
               </ScrollView>
 
+              {/* Warning if bill already exists for this room & period */}
+              {formExistingPeriodBill && (
+                <View style={styles.duplicateWarningBox}>
+                  <Text style={styles.duplicateWarningText}>
+                    Phòng {formRoomNumber} đã có hóa đơn kỳ {formMonth}/{formYear}
+                    {formExistingPeriodBill.status === 'paid' ? ' (Đã thanh toán — không thể lập mới hoặc thay đổi giá tiền).' : ' (Chưa thanh toán).'}
+                  </Text>
+                </View>
+              )}
+
               <View style={styles.formRow}>
                 <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.fieldLabel}>Tên khách thuê (*)</Text>
+                  <Text style={styles.fieldLabel}>
+                    Tên khách thuê {formActiveContract ? '(Theo HĐ)' : '(*)'}
+                  </Text>
                   <TextInput
-                    style={styles.formInput}
+                    style={[styles.formInput, formActiveContract && styles.formInputLocked]}
                     placeholder="VD: Nguyễn Văn A"
                     value={formTenantName}
                     onChangeText={setFormTenantName}
+                    editable={!formActiveContract}
                   />
                 </View>
                 <View style={{ flex: 1, marginLeft: 8 }}>
                   <Text style={styles.fieldLabel}>Số điện thoại</Text>
                   <TextInput
-                    style={styles.formInput}
+                    style={[styles.formInput, formActiveContract && styles.formInputLocked]}
                     placeholder="VD: 0988 123 456"
                     keyboardType="phone-pad"
                     value={formTenantPhone}
                     onChangeText={setFormTenantPhone}
+                    editable={!formActiveContract}
                   />
                 </View>
               </View>
 
-              <Text style={styles.fieldLabel}>Tiền phòng (VNĐ)</Text>
+              <Text style={styles.fieldLabel}>
+                Tiền phòng (VNĐ) {formActiveContract ? '• Khóa theo hợp đồng' : ''}
+              </Text>
               <TextInput
-                style={styles.formInput}
+                style={[styles.formInput, formActiveContract && styles.formInputLocked]}
                 placeholder="2500000"
                 keyboardType="number-pad"
                 value={formRoomFee}
                 onChangeText={setFormRoomFee}
+                editable={!formActiveContract}
               />
 
               {/* Electric Inputs */}
               <View style={styles.subCard}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <Text style={styles.subCardTitle}>⚡ Điện sinh hoạt</Text>
+                  <Text style={styles.subCardTitle}>Điện sinh hoạt</Text>
                   <Text style={styles.rateBadgeText}>Đơn giá: {formatVND(appliedElectricRate)}/kWh</Text>
                 </View>
                 <View style={styles.formRow}>
                   <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text style={styles.fieldSubLabel}>Chỉ số cũ</Text>
+                    <Text style={styles.fieldSubLabel}>
+                      Chỉ số cũ {formHasPrevBill ? '(Kỳ trước)' : ''}
+                    </Text>
                     <TextInput
-                      style={styles.formInput}
+                      style={[styles.formInput, formHasPrevBill && styles.formInputLocked]}
                       keyboardType="number-pad"
                       value={formOldElectric}
                       onChangeText={setFormOldElectric}
+                      editable={!formHasPrevBill}
                     />
                   </View>
                   <View style={{ flex: 1, marginLeft: 8 }}>
@@ -982,17 +1339,20 @@ ${qrUrl}
               {/* Water Inputs */}
               <View style={styles.subCard}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <Text style={styles.subCardTitle}>💧 Nước sinh hoạt</Text>
+                  <Text style={styles.subCardTitle}>Nước sinh hoạt</Text>
                   <Text style={styles.rateBadgeText}>Đơn giá: {formatVND(appliedWaterRate)}/m³</Text>
                 </View>
                 <View style={styles.formRow}>
                   <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text style={styles.fieldSubLabel}>Chỉ số cũ</Text>
+                    <Text style={styles.fieldSubLabel}>
+                      Chỉ số cũ {formHasPrevBill ? '(Kỳ trước)' : ''}
+                    </Text>
                     <TextInput
-                      style={styles.formInput}
+                      style={[styles.formInput, formHasPrevBill && styles.formInputLocked]}
                       keyboardType="number-pad"
                       value={formOldWater}
                       onChangeText={setFormOldWater}
+                      editable={!formHasPrevBill}
                     />
                   </View>
                   <View style={{ flex: 1, marginLeft: 8 }}>
@@ -1119,7 +1479,12 @@ ${qrUrl}
                 <Text style={styles.modalCancelText}>Hủy bỏ</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.modalSubmitBtn} onPress={handleSaveBill} activeOpacity={0.8}>
+              <TouchableOpacity
+                style={[styles.modalSubmitBtn, Boolean(formExistingPeriodBill) && { opacity: 0.45 }]}
+                onPress={handleSaveBill}
+                disabled={Boolean(formExistingPeriodBill)}
+                activeOpacity={0.8}
+              >
                 <Text style={styles.modalSubmitText}>{editingBill ? 'Cập nhật' : 'Lưu hóa đơn'}</Text>
               </TouchableOpacity>
             </View>
@@ -1452,8 +1817,9 @@ ${qrUrl}
       {/* ============================================================== */}
       <Modal
         visible={isCollectModalOpen}
-        animationType="fade"
+        animationType="none"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setIsCollectModalOpen(false)}
       >
         <SafeAreaView style={styles.dialogOverlay}>
@@ -1548,12 +1914,313 @@ ${qrUrl}
       </Modal>
 
       {/* ============================================================== */}
+      {/* MODAL: Ghi chỉ số điện nước hàng loạt (Minimalist Luxury)       */}
+      {/* ============================================================== */}
+      <Modal
+        visible={isBatchModalOpen}
+        animationType="none"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setIsBatchModalOpen(false)}
+      >
+        <SafeAreaView style={styles.batchModalOverlay}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.batchModalContainer}
+          >
+            <View style={styles.batchModalCard}>
+              {/* Header */}
+              <View style={styles.batchModalHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.batchModalTitle}>Ghi chỉ số điện nước</Text>
+                  <Text style={styles.batchModalSubtitle}>
+                    Kỳ thanh toán tháng {batchMonth}/{batchYear} • Chốt nhanh hàng loạt
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setIsBatchModalOpen(false)}
+                  style={styles.batchCloseBtn}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Text style={styles.batchCloseBtnText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Month Selector Bar */}
+              <View style={styles.batchMonthSelector}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.batchMonthList}>
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => {
+                    const isSelected = m === batchMonth
+                    return (
+                      <TouchableOpacity
+                        key={m}
+                        style={[styles.batchMonthChip, isSelected && styles.batchMonthChipActive]}
+                        onPress={() => handleBatchMonthChange(m)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.batchMonthChipText, isSelected && styles.batchMonthChipTextActive]}>
+                          Tháng {m}
+                        </Text>
+                      </TouchableOpacity>
+                    )
+                  })}
+                </ScrollView>
+              </View>
+
+              {/* Overview Summary Banner */}
+              <View style={styles.batchSummaryBar}>
+                <View style={styles.batchSummaryItem}>
+                  <Text style={styles.batchSummaryLabel}>PHÒNG ĐANG THUÊ</Text>
+                  <Text style={styles.batchSummaryVal}>{batchRooms.length}</Text>
+                </View>
+                <View style={[styles.batchSummaryItem, styles.batchSummaryItemBorder]}>
+                  <Text style={styles.batchSummaryLabel}>CHƯA LẬP HĐ</Text>
+                  <Text style={[styles.batchSummaryVal, { color: '#059669' }]}>
+                    {batchRooms.filter((r) => !r.isLocked).length} / {batchRooms.length}
+                  </Text>
+                </View>
+                <View style={styles.batchSummaryItem}>
+                  <Text style={styles.batchSummaryLabel}>TỔNG ĐIỆN TIÊU THỤ</Text>
+                  <Text style={[styles.batchSummaryVal, { color: '#2563eb' }]}>
+                    {batchRooms.reduce((sum, r) => {
+                      const e = Number(r.newElectric)
+                      return (r.newElectric.trim() !== '' && !isNaN(e) && e >= r.oldElectric) ? sum + (e - r.oldElectric) : sum
+                    }, 0).toLocaleString('vi-VN')} kWh
+                  </Text>
+                </View>
+              </View>
+
+              {/* Room Meter List */}
+              <ScrollView
+                style={styles.batchListScroll}
+                contentContainerStyle={styles.batchListScrollContent}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+              >
+                {batchRooms.length === 0 ? (
+                  <View style={styles.batchEmptyBox}>
+                    <Text style={styles.batchEmptyTitle}>Không có phòng đang thuê</Text>
+                    <Text style={styles.batchEmptySub}>
+                      Chỉ các phòng đã có hợp đồng thuê mới hiển thị để ghi chỉ số điện nước.
+                    </Text>
+                  </View>
+                ) : (
+                  batchRooms.map((item, idx) => {
+                    const eNum = Number(item.newElectric)
+                    const hasValidE = item.newElectric.trim() !== '' && !isNaN(eNum) && eNum >= item.oldElectric
+                    const hasInvalidE = !item.isLocked && item.newElectric.trim() !== '' && !isNaN(eNum) && eNum < item.oldElectric
+                    const eUsage = hasValidE ? eNum - item.oldElectric : 0
+                    const eAmount = eUsage * item.electricRate
+
+                    const wNum = Number(item.newWater)
+                    const hasValidW = item.newWater.trim() !== '' && !isNaN(wNum) && wNum >= item.oldWater
+                    const hasInvalidW = !item.isLocked && item.newWater.trim() !== '' && !isNaN(wNum) && wNum < item.oldWater
+                    const wUsage = hasValidW ? wNum - item.oldWater : 0
+                    const wAmount = wUsage * item.waterRate
+
+                    const fixedTotal = item.roomFee + item.internetFee + item.trashFee
+                    const estTotal = fixedTotal + eAmount + wAmount
+                    const isPaidBill = item.existingBillStatus === 'paid'
+
+                    return (
+                      <View
+                        key={item.roomId}
+                        style={[styles.batchRoomCard, item.isLocked && styles.batchRoomCardLocked]}
+                      >
+                        {/* Compact Card Header: Room + Tenant + Status + Est Total */}
+                        <View style={styles.batchRoomHeader}>
+                          <View style={styles.batchRoomInfo}>
+                            <Text style={styles.batchRoomNumber} numberOfLines={1}>
+                              {item.roomNumber}
+                              <Text style={styles.batchTenantInline}>  •  {item.tenantName}</Text>
+                            </Text>
+                          </View>
+                          <View style={styles.batchHeaderRight}>
+                            <View
+                              style={[
+                                styles.batchBadge,
+                                isPaidBill
+                                  ? styles.batchBadgePaid
+                                  : item.hasExistingBill
+                                    ? styles.batchBadgeExisting
+                                    : styles.batchBadgeNew,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.batchBadgeText,
+                                  isPaidBill
+                                    ? styles.batchBadgeTextPaid
+                                    : item.hasExistingBill
+                                      ? styles.batchBadgeTextExisting
+                                      : styles.batchBadgeTextNew,
+                                ]}
+                              >
+                                {isPaidBill ? 'ĐÃ THANH TOÁN' : item.hasExistingBill ? 'ĐÃ LẬP HĐ' : 'CHƯA LẬP'}
+                              </Text>
+                            </View>
+                            <Text style={styles.batchCardEstValue}>{formatVND(estTotal)}</Text>
+                          </View>
+                        </View>
+
+                        {/* Compact Column Labels */}
+                        <View style={styles.batchTableHead}>
+                          <Text style={[styles.batchColHead, styles.batchTypeCol]}>LOẠI</Text>
+                          <Text style={[styles.batchColHead, styles.batchOldCol, { textAlign: 'center' }]}>SỐ CŨ</Text>
+                          <View style={styles.batchArrowCol} />
+                          <Text style={[styles.batchColHead, styles.batchNewCol, { textAlign: 'center' }]}>
+                            {item.isLocked ? 'ĐÃ CHỐT' : 'SỐ MỚI'}
+                          </Text>
+                          <Text style={[styles.batchColHead, styles.batchResultCol, { textAlign: 'right' }]}>TIÊU THỤ</Text>
+                        </View>
+
+                        {/* Electric Compact Row */}
+                        <View style={styles.batchMeterCompactRow}>
+                          <View style={styles.batchTypeCol}>
+                            <Text style={styles.batchTypeTitle}>Điện</Text>
+                            <Text style={styles.batchTypeRate}>{(item.electricRate / 1000).toFixed(1).replace(/\.0$/, '')}k/kWh</Text>
+                          </View>
+
+                          <View style={[styles.batchOldMeterBox, styles.batchOldCol]}>
+                            <Text style={styles.batchOldMeterText}>{item.oldElectric}</Text>
+                          </View>
+
+                          <View style={styles.batchArrowCol}>
+                            <Text style={styles.batchArrowText}>→</Text>
+                          </View>
+
+                          <TextInput
+                            style={[
+                              styles.batchNewMeterInput,
+                              styles.batchNewCol,
+                              item.isLocked && styles.batchInputLocked,
+                              hasInvalidE && styles.batchInputError,
+                            ]}
+                            value={item.newElectric}
+                            onChangeText={(val) => handleBatchRoomChange(idx, 'newElectric', val)}
+                            keyboardType="numeric"
+                            placeholderTextColor="#94a3b8"
+                            editable={!item.isLocked}
+                          />
+
+                          <View style={styles.batchResultCol}>
+                            <Text style={[styles.batchResultValue, hasValidE && { color: '#0f172a' }]} numberOfLines={1}>
+                              {hasValidE ? `${eUsage} kWh` : '—'}
+                            </Text>
+                            {hasValidE && (
+                              <Text style={styles.batchResultAmount} numberOfLines={1}>{formatVND(eAmount)}</Text>
+                            )}
+                          </View>
+                        </View>
+                        {hasInvalidE && (
+                          <Text style={styles.batchErrorHint}>
+                            Số điện mới phải ≥ {item.oldElectric}
+                          </Text>
+                        )}
+
+                        {/* Water Compact Row */}
+                        <View style={[styles.batchMeterCompactRow, styles.batchMeterRowDivider]}>
+                          <View style={styles.batchTypeCol}>
+                            <Text style={styles.batchTypeTitle}>Nước</Text>
+                            <Text style={styles.batchTypeRate}>{(item.waterRate / 1000).toFixed(1).replace(/\.0$/, '')}k/m³</Text>
+                          </View>
+
+                          <View style={[styles.batchOldMeterBox, styles.batchOldCol]}>
+                            <Text style={styles.batchOldMeterText}>{item.oldWater}</Text>
+                          </View>
+
+                          <View style={styles.batchArrowCol}>
+                            <Text style={styles.batchArrowText}>→</Text>
+                          </View>
+
+                          <TextInput
+                            style={[
+                              styles.batchNewMeterInput,
+                              styles.batchNewCol,
+                              item.isLocked && styles.batchInputLocked,
+                              hasInvalidW && styles.batchInputError,
+                            ]}
+                            value={item.newWater}
+                            onChangeText={(val) => handleBatchRoomChange(idx, 'newWater', val)}
+                            keyboardType="numeric"
+                            placeholderTextColor="#94a3b8"
+                            editable={!item.isLocked}
+                          />
+
+                          <View style={styles.batchResultCol}>
+                            <Text style={[styles.batchResultValue, hasValidW && { color: '#0f172a' }]} numberOfLines={1}>
+                              {hasValidW ? `${wUsage} m³` : '0 m³'}
+                            </Text>
+                            {hasValidW && (
+                              <Text style={styles.batchResultAmount} numberOfLines={1}>{formatVND(wAmount)}</Text>
+                            )}
+                          </View>
+                        </View>
+                        {hasInvalidW && (
+                          <Text style={styles.batchErrorHint}>
+                            Số nước mới phải ≥ {item.oldWater}
+                          </Text>
+                        )}
+                      </View>
+                    )
+                  })
+                )}
+              </ScrollView>
+
+              {/* Footer Actions */}
+              {(() => {
+                const pendingValidCount = batchRooms.filter(
+                  (r) =>
+                    !r.isLocked &&
+                    r.newElectric.trim() !== '' &&
+                    !isNaN(Number(r.newElectric)) &&
+                    Number(r.newElectric) >= r.oldElectric &&
+                    (r.newWater.trim() === '' || (!isNaN(Number(r.newWater)) && Number(r.newWater) >= r.oldWater))
+                ).length
+                return (
+                  <View style={styles.batchModalFooter}>
+                    <TouchableOpacity
+                      style={styles.batchCancelBtn}
+                      onPress={() => setIsBatchModalOpen(false)}
+                      disabled={isSavingBatch}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.batchCancelBtnText}>Đóng</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.batchSubmitBtn,
+                        (isSavingBatch || pendingValidCount === 0) && { opacity: 0.5 },
+                      ]}
+                      onPress={handleSaveBatchMeters}
+                      disabled={isSavingBatch || pendingValidCount === 0}
+                      activeOpacity={0.8}
+                    >
+                      {isSavingBatch ? (
+                        <ActivityIndicator size="small" color="#ffffff" />
+                      ) : (
+                        <Text style={styles.batchSubmitBtnText}>
+                          Lưu & Lập hóa đơn ({pendingValidCount} phòng)
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                )
+              })()}
+            </View>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>
+
+      {/* ============================================================== */}
       {/* POPUP MODAL: Xác nhận xóa hóa đơn (Đồng bộ giao diện) */}
       {/* ============================================================== */}
       <Modal
         visible={isDeleteModalOpen}
-        animationType="fade"
+        animationType="none"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setIsDeleteModalOpen(false)}
       >
         <SafeAreaView style={styles.dialogOverlay}>
@@ -1621,7 +2288,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 14,
-    minHeight: 68,
+    height: 68,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1692,6 +2359,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#94a3b8',
     marginTop: 2,
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   addBtn: {
     height: 34,
@@ -1802,27 +2474,34 @@ const styles = StyleSheet.create({
     color: '#94a3b8',
     paddingHorizontal: 4,
   },
-  statusFilterRow: {
+  statusFilterBar: {
     flexDirection: 'row',
-    paddingHorizontal: 16,
-    gap: 6,
+    marginHorizontal: 16,
+    backgroundColor: '#f1f5f9',
+    borderRadius: 10,
+    padding: 3,
     marginBottom: 8,
   },
-  statusFilterBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+  filterTab: {
+    flex: 1,
+    paddingVertical: 7,
+    alignItems: 'center',
     borderRadius: 8,
-    backgroundColor: '#f1f5f9',
   },
-  statusFilterBtnActive: {
-    backgroundColor: '#e2e8f0',
+  filterTabActive: {
+    backgroundColor: '#ffffff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
   },
-  statusFilterBtnText: {
+  filterTabText: {
     fontSize: 12,
-    color: '#64748b',
     fontWeight: '600',
+    color: '#64748b',
   },
-  statusFilterBtnTextActive: {
+  filterTabTextActive: {
     color: '#0f172a',
     fontWeight: '700',
   },
@@ -2207,23 +2886,44 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#ffffff',
   },
-  exportReportBannerBtn: {
-    backgroundColor: '#eff6ff',
-    borderWidth: 1,
-    borderColor: '#bfdbfe',
-    borderRadius: 10,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
+  bannerActionsRow: {
+    flexDirection: 'row',
     marginHorizontal: 16,
     marginTop: 4,
-    marginBottom: 2,
+    marginBottom: 4,
+    gap: 8,
+  },
+  batchBannerBtn: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  batchBannerBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  exportReportBannerBtn: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   exportReportBannerText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '700',
-    color: '#1d4ed8',
+    color: '#334155',
   },
   actionReceiptBtn: {
     flex: 1.2,
@@ -2782,5 +3482,388 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
     textAlign: 'center',
+  },
+  batchModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    justifyContent: 'flex-end',
+  },
+  batchModalContainer: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  batchModalCard: {
+    backgroundColor: '#f8fafc',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    height: '92%',
+    display: 'flex',
+    flexDirection: 'column',
+    overflow: 'hidden',
+  },
+  batchModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 12,
+    backgroundColor: '#ffffff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  batchModalTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0f172a',
+    letterSpacing: -0.3,
+  },
+  batchModalSubtitle: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  batchCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  batchCloseBtnText: {
+    fontSize: 14,
+    color: '#64748b',
+    fontWeight: '700',
+  },
+  batchMonthSelector: {
+    backgroundColor: '#ffffff',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e2e8f0',
+  },
+  batchMonthList: {
+    gap: 6,
+  },
+  batchMonthChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+  },
+  batchMonthChipActive: {
+    backgroundColor: '#0f172a',
+  },
+  batchMonthChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  batchMonthChipTextActive: {
+    color: '#ffffff',
+    fontWeight: '700',
+  },
+  batchSummaryBar: {
+    flexDirection: 'row',
+    backgroundColor: '#ffffff',
+    marginHorizontal: 14,
+    marginTop: 10,
+    marginBottom: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingVertical: 10,
+  },
+  batchSummaryItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  batchSummaryItemBorder: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  batchSummaryLabel: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#64748b',
+    marginBottom: 2,
+    textAlign: 'center',
+  },
+  batchSummaryVal: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  batchListScroll: {
+    flex: 1,
+  },
+  batchListScrollContent: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 24,
+    gap: 8,
+  },
+  batchRoomCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  batchRoomCardLocked: {
+    backgroundColor: '#f8fafc',
+    borderColor: '#e2e8f0',
+    opacity: 0.9,
+  },
+  batchEmptyBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+    paddingHorizontal: 20,
+  },
+  batchEmptyTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#475569',
+    marginBottom: 4,
+  },
+  batchEmptySub: {
+    fontSize: 12,
+    color: '#94a3b8',
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  duplicateWarningBox: {
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  duplicateWarningText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#b91c1c',
+    lineHeight: 16,
+  },
+  formInputLocked: {
+    backgroundColor: '#f1f5f9',
+    color: '#64748b',
+    borderColor: '#e2e8f0',
+  },
+  batchRoomHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  batchRoomInfo: {
+    flex: 1,
+    marginRight: 8,
+  },
+  batchRoomNumber: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  batchTenantInline: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: '#64748b',
+  },
+  batchHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  batchBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 5,
+  },
+  batchBadgePaid: {
+    backgroundColor: '#ecfdf5',
+  },
+  batchBadgeExisting: {
+    backgroundColor: '#eff6ff',
+  },
+  batchBadgeNew: {
+    backgroundColor: '#f1f5f9',
+  },
+  batchBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  batchBadgeTextPaid: {
+    color: '#059669',
+  },
+  batchBadgeTextExisting: {
+    color: '#1d4ed8',
+  },
+  batchBadgeTextNew: {
+    color: '#64748b',
+  },
+  batchCardEstValue: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  batchTableHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  batchColHead: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#94a3b8',
+    letterSpacing: 0.3,
+  },
+  batchMeterCompactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 3,
+  },
+  batchMeterRowDivider: {
+    marginTop: 4,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  batchTypeCol: {
+    width: 56,
+  },
+  batchTypeTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#1e293b',
+  },
+  batchTypeRate: {
+    fontSize: 9.5,
+    color: '#64748b',
+    fontWeight: '500',
+  },
+  batchOldCol: {
+    width: 58,
+  },
+  batchArrowCol: {
+    width: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  batchArrowText: {
+    fontSize: 12,
+    color: '#94a3b8',
+    fontWeight: '700',
+  },
+  batchNewCol: {
+    width: 78,
+  },
+  batchResultCol: {
+    flex: 1,
+    paddingLeft: 8,
+    alignItems: 'flex-end',
+  },
+  batchOldMeterBox: {
+    height: 30,
+    backgroundColor: '#f1f5f9',
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  batchOldMeterText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  batchNewMeterInput: {
+    height: 30,
+    backgroundColor: '#ffffff',
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    paddingHorizontal: 6,
+    paddingVertical: 0,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0f172a',
+    textAlign: 'center',
+  },
+  batchInputLocked: {
+    backgroundColor: '#f1f5f9',
+    borderColor: '#e2e8f0',
+    color: '#64748b',
+  },
+  batchInputError: {
+    borderColor: '#ef4444',
+    backgroundColor: '#fef2f2',
+  },
+  batchResultValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#94a3b8',
+  },
+  batchResultAmount: {
+    fontSize: 10,
+    color: '#059669',
+    fontWeight: '700',
+  },
+  batchErrorHint: {
+    fontSize: 10,
+    color: '#dc2626',
+    marginTop: 2,
+    marginLeft: 56,
+  },
+  batchModalFooter: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: Platform.OS === 'ios' ? 24 : 14,
+    backgroundColor: '#ffffff',
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+    gap: 10,
+  },
+  batchCancelBtn: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  batchCancelBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#64748b',
+  },
+  batchSubmitBtn: {
+    flex: 2,
+    backgroundColor: '#0f172a',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  batchSubmitBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#ffffff',
   },
 })

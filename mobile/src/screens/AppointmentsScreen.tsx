@@ -15,6 +15,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import ConfirmModal from '../components/ConfirmModal'
 import InAppToast from '../components/InAppToast'
+import PaginationControl from '../components/PaginationControl'
+import NotificationBellButton from '../components/NotificationBellButton'
 import { mobileAppointmentApi } from '../services/api'
 import type { ViewingAppointment } from '../types/appointment'
 import type { TabType } from '../components/BottomTabBar'
@@ -32,6 +34,14 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('all')
   const [updatingId, setUpdatingId] = useState<number | null>(null)
+
+  // Phân trang 15 card mỗi trang
+  const ITEMS_PER_PAGE = 15
+  const [currentPage, setCurrentPage] = useState(1)
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [filterStatus])
 
   // In-app Confirm Modal State
   const [confirmConfig, setConfirmConfig] = useState<{
@@ -145,8 +155,15 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
     return item.status === filterStatus
   })
 
+  const totalPages = Math.ceil(filteredList.length / ITEMS_PER_PAGE) || 1
+  const paginatedList = filteredList.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE
+  )
+
   const pendingCount = appointments.filter((a) => a.status === 'pending').length
   const confirmedCount = appointments.filter((a) => a.status === 'confirmed').length
+  const cancelledCount = appointments.filter((a) => a.status === 'cancelled').length
 
   const formatPrice = (num?: number) => {
     if (!num) return ''
@@ -160,10 +177,13 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
       {/* Top Header */}
       <View style={styles.topHeader}>
         <View style={styles.headerTextGroup}>
-          <Text style={styles.screenTitle}>Lịch hẹn xem phòng</Text>
+          <Text style={styles.screenTitle} numberOfLines={1}>Lịch hẹn xem phòng</Text>
           <Text style={styles.screenSubtitle} numberOfLines={1}>
             {appointments.length} lịch hẹn • {pendingCount} chờ xác nhận
           </Text>
+        </View>
+        <View style={styles.headerRightGroup}>
+          <NotificationBellButton />
         </View>
       </View>
 
@@ -178,67 +198,28 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
           />
         }
       >
-        {/* Status Filter Bar - Minimalist Luxury Capsule */}
-        <View style={styles.filterBar}>
-          <TouchableOpacity
-            style={[styles.filterChip, filterStatus === 'all' && styles.filterChipActive]}
-            onPress={() => setFilterStatus('all')}
-            activeOpacity={0.8}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                filterStatus === 'all' && styles.filterChipTextActive,
-              ]}
+        {/* Status Filter Bar - Segmented Control giống Phòng trọ */}
+        <View style={styles.statusFilterBar}>
+          {[
+            { id: 'all', label: `Tất cả (${appointments.length})` },
+            { id: 'pending', label: `Chờ duyệt (${pendingCount})` },
+            { id: 'confirmed', label: `Đã duyệt (${confirmedCount})` },
+            { id: 'cancelled', label: `Đã hủy (${cancelledCount})` },
+          ].map((st) => (
+            <TouchableOpacity
+              key={st.id}
+              style={[styles.filterTab, filterStatus === st.id && styles.filterTabActive]}
+              onPress={() => setFilterStatus(st.id as FilterStatus)}
+              activeOpacity={0.7}
             >
-              Tất cả ({appointments.length})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.filterChip, filterStatus === 'pending' && styles.filterChipActive]}
-            onPress={() => setFilterStatus('pending')}
-            activeOpacity={0.8}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                filterStatus === 'pending' && styles.filterChipTextActive,
-              ]}
-            >
-              Chờ duyệt ({pendingCount})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.filterChip, filterStatus === 'confirmed' && styles.filterChipActive]}
-            onPress={() => setFilterStatus('confirmed')}
-            activeOpacity={0.8}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                filterStatus === 'confirmed' && styles.filterChipTextActive,
-              ]}
-            >
-              Đã duyệt ({confirmedCount})
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.filterChip, filterStatus === 'cancelled' && styles.filterChipActive]}
-            onPress={() => setFilterStatus('cancelled')}
-            activeOpacity={0.8}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                filterStatus === 'cancelled' && styles.filterChipTextActive,
-              ]}
-            >
-              Từ chối
-            </Text>
-          </TouchableOpacity>
+              <Text
+                style={[styles.filterTabText, filterStatus === st.id && styles.filterTabTextActive]}
+                numberOfLines={1}
+              >
+                {st.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
         </View>
 
         {/* Content list */}
@@ -257,7 +238,7 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
             </Text>
           </View>
         ) : (
-          filteredList.map((item, idx) => {
+          paginatedList.map((item, idx) => {
             const isPending = item.status === 'pending'
             const isConfirmed = item.status === 'confirmed'
             const isCancelled = item.status === 'cancelled'
@@ -387,6 +368,15 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
             )
           })
         )}
+
+        {/* Phân trang */}
+        <PaginationControl
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filteredList.length}
+          pageSize={ITEMS_PER_PAGE}
+          onPageChange={(page) => setCurrentPage(page)}
+        />
       </ScrollView>
 
       {/* Reusable In-App Confirm Modal */}
@@ -420,7 +410,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 14,
-    minHeight: 68,
+    height: 68,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -429,6 +419,12 @@ const styles = StyleSheet.create({
   },
   headerTextGroup: {
     flex: 1,
+    paddingRight: 12,
+  },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   screenTitle: {
     fontSize: 20,
@@ -448,31 +444,35 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: Platform.OS === 'ios' ? 40 : 24,
   },
-  filterBar: {
+  statusFilterBar: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
-    flexWrap: 'wrap',
+    backgroundColor: '#f1f5f9',
+    borderRadius: 10,
+    padding: 3,
+    marginBottom: 14,
   },
-  filterChip: {
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    borderRadius: 20,
+  filterTab: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    borderRadius: 8,
+  },
+  filterTabActive: {
     backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
   },
-  filterChipActive: {
-    backgroundColor: '#0f172a',
-    borderColor: '#0f172a',
-  },
-  filterChipText: {
-    fontSize: 12,
+  filterTabText: {
+    fontSize: 11.5,
     fontWeight: '600',
     color: '#64748b',
   },
-  filterChipTextActive: {
-    color: '#ffffff',
+  filterTabTextActive: {
+    color: '#0f172a',
+    fontWeight: '700',
   },
   centerBox: {
     paddingVertical: 50,

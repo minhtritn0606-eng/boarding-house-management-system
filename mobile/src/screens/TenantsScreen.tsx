@@ -16,6 +16,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'
 import ConfirmModal from '../components/ConfirmModal'
 import InAppToast from '../components/InAppToast'
+import PaginationControl from '../components/PaginationControl'
+import NotificationBellButton from '../components/NotificationBellButton'
 import { useTenants } from '../context/TenantContext'
 import { useRooms } from '../context/RoomContext'
 import { useAuth } from '../context/AuthContext'
@@ -56,6 +58,14 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
+
+  // Phân trang 15 card mỗi trang
+  const ITEMS_PER_PAGE = 15
+  const [currentPage, setCurrentPage] = useState(1)
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [filterStatus, searchQuery])
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({
@@ -177,6 +187,12 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
     }
     return true
   })
+
+  const totalPages = Math.ceil(filteredTenants.length / ITEMS_PER_PAGE) || 1
+  const paginatedTenants = filteredTenants.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE
+  )
 
   // Format currency
   const formatVND = (num: number) => {
@@ -424,6 +440,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   }
 
   const activeCount = tenants.filter((t) => t.status === 'active').length
+  const terminatedCount = tenants.filter((t) => t.status === 'terminated').length
   const totalOccupants = tenants
     .filter((t) => t.status === 'active')
     .reduce((sum, t) => sum + 1 + (t.roommates?.length || 0), 0)
@@ -435,15 +452,18 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerTextGroup}>
-          <Text style={styles.headerTitle}>Khách thuê</Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>Khách thuê</Text>
           <Text style={styles.headerSubtitle} numberOfLines={1}>
             {activeCount} hợp đồng ({totalOccupants} người ở) • {tenants.length} tổng hồ sơ
           </Text>
         </View>
 
-        <TouchableOpacity style={styles.addBtn} onPress={handleOpenAddModal} activeOpacity={0.8}>
-          <Text style={styles.addBtnText}>+ Thêm khách</Text>
-        </TouchableOpacity>
+        <View style={styles.headerRightGroup}>
+          <TouchableOpacity style={styles.addBtn} onPress={handleOpenAddModal} activeOpacity={0.8}>
+            <Text style={styles.addBtnText}>+ Thêm khách</Text>
+          </TouchableOpacity>
+          <NotificationBellButton />
+        </View>
       </View>
 
       <ScrollView
@@ -474,19 +494,23 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
           )}
         </View>
 
-        {/* Status Filter */}
-        <View style={styles.statusFilterRow}>
+        {/* Status Filter Bar (Segmented Control giống Phòng trọ) */}
+        <View style={styles.statusFilterBar}>
           {[
-            { id: 'all', label: 'Tất cả' },
-            { id: 'active', label: '🟢 Đang thuê' },
-            { id: 'terminated', label: '🔴 Đã thanh lý' },
+            { id: 'all', label: `Tất cả (${tenants.length})` },
+            { id: 'active', label: `🟢 Đang thuê (${activeCount})` },
+            { id: 'terminated', label: `🔴 Đã thanh lý (${terminatedCount})` },
           ].map((st) => (
             <TouchableOpacity
               key={st.id}
-              style={[styles.statusFilterBtn, filterStatus === st.id && styles.statusFilterBtnActive]}
+              style={[styles.filterTab, filterStatus === st.id && styles.filterTabActive]}
               onPress={() => setFilterStatus(st.id)}
+              activeOpacity={0.7}
             >
-              <Text style={[styles.statusFilterBtnText, filterStatus === st.id && styles.statusFilterBtnTextActive]}>
+              <Text
+                style={[styles.filterTabText, filterStatus === st.id && styles.filterTabTextActive]}
+                numberOfLines={1}
+              >
                 {st.label}
               </Text>
             </TouchableOpacity>
@@ -502,7 +526,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
           </View>
         ) : (
           <View style={styles.listContainer}>
-            {filteredTenants.map((item, idx) => {
+            {paginatedTenants.map((item, idx) => {
               const isActive = item.status === 'active'
               const isExpanded = !!expandedIds[item.id]
 
@@ -809,6 +833,15 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
             })}
           </View>
         )}
+
+        {/* Phân trang */}
+        <PaginationControl
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={filteredTenants.length}
+          pageSize={ITEMS_PER_PAGE}
+          onPageChange={(page) => setCurrentPage(page)}
+        />
       </ScrollView>
 
       {/* Add / Edit Tenant Modal */}
@@ -1139,7 +1172,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 14,
-    minHeight: 68,
+    height: 68,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1149,6 +1182,11 @@ const styles = StyleSheet.create({
   headerTextGroup: {
     flex: 1,
     paddingRight: 12,
+  },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   headerTitle: {
     fontSize: 20,
@@ -1237,27 +1275,34 @@ const styles = StyleSheet.create({
     color: '#2563eb',
     fontWeight: '700',
   },
-  statusFilterRow: {
+  statusFilterBar: {
     flexDirection: 'row',
-    paddingHorizontal: 16,
-    gap: 8,
+    marginHorizontal: 16,
+    backgroundColor: '#f1f5f9',
+    borderRadius: 10,
+    padding: 3,
     marginBottom: 12,
   },
-  statusFilterBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+  filterTab: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
     borderRadius: 8,
-    backgroundColor: '#f1f5f9',
   },
-  statusFilterBtnActive: {
-    backgroundColor: '#e2e8f0',
+  filterTabActive: {
+    backgroundColor: '#ffffff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
   },
-  statusFilterBtnText: {
+  filterTabText: {
     fontSize: 12,
-    color: '#64748b',
     fontWeight: '600',
+    color: '#64748b',
   },
-  statusFilterBtnTextActive: {
+  filterTabTextActive: {
     color: '#0f172a',
     fontWeight: '700',
   },

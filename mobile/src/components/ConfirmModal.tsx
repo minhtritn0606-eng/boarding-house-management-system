@@ -44,7 +44,13 @@ export default function ConfirmModal({
   }
 
   return (
-    <Modal visible={visible} animationType="fade" transparent onRequestClose={onCancel}>
+    <Modal
+      visible={visible}
+      animationType="none"
+      transparent
+      statusBarTranslucent
+      onRequestClose={onCancel}
+    >
       <SafeAreaView style={styles.dialogOverlay}>
         <View style={styles.dialogCard}>
           {/* Header */}

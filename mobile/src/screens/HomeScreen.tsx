@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
 import { useTenants } from '../context/TenantContext'
 import { useBills } from '../context/BillContext'
+import NotificationBellButton from '../components/NotificationBellButton'
 import type { TabType } from '../components/BottomTabBar'
 
 interface HomeScreenProps {
@@ -188,19 +189,22 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
       {/* Unified Top Header */}
       <View style={styles.header}>
         <View style={styles.headerTextGroup}>
-          <Text style={styles.headerTitle}>Tổng quan</Text>
+          <Text style={styles.headerTitle} numberOfLines={1}>Tổng quan</Text>
           <Text style={styles.headerSubtitle} numberOfLines={1}>
             {user?.name || 'Chủ trọ'} • Chủ trọ
           </Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.headerSettingsBtn}
-          onPress={() => onNavigateTab && onNavigateTab('settings')}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.headerSettingsText}>⚙️ Cài đặt</Text>
-        </TouchableOpacity>
+        <View style={styles.headerRightGroup}>
+          <TouchableOpacity
+            style={styles.headerSettingsBtn}
+            onPress={() => onNavigateTab && onNavigateTab('settings')}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.headerSettingsText}>Cài đặt</Text>
+          </TouchableOpacity>
+          <NotificationBellButton />
+        </View>
       </View>
 
       <ScrollView
@@ -579,7 +583,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 14,
-    minHeight: 68,
+    height: 68,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -600,6 +604,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#94a3b8',
     marginTop: 2,
+  },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   headerSettingsBtn: {
     height: 34,

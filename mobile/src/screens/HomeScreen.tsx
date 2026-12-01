@@ -296,7 +296,7 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
 
         {/* Boarding House Detailed Statistics & Visual Charts */}
         <View style={styles.analyticsSection}>
-          <Text style={styles.sectionTitle}>Chỉ số khai thác & Biểu đồ trực quan</Text>
+          <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Chỉ số khai thác & Biểu đồ trực quan</Text>
 
           {/* Biểu đồ 1: Biểu đồ cột Doanh thu 6 tháng gần nhất */}
           <View style={styles.analyticsCard}>
@@ -628,7 +628,7 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     backgroundColor: '#f8fafc',
-    paddingBottom: 40,
+    paddingBottom: 20,
   },
   profileBanner: {
     flexDirection: 'row',
@@ -708,59 +708,61 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   statsSection: {
-    paddingHorizontal: 18,
-    marginTop: 20,
+    paddingHorizontal: 16,
+    marginTop: 12,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: '#0f172a',
-    marginBottom: 12,
+    marginBottom: 4,
   },
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    justifyContent: 'space-between',
+    rowGap: 8,
   },
   statCard: {
-    width: '48%',
-    padding: 14,
-    borderRadius: 16,
+    width: '48.8%',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 14,
     borderWidth: 1,
   },
   statIcon: {
     fontSize: 20,
-    marginBottom: 6,
+    marginBottom: 4,
   },
   statValue: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
   },
   statLabel: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: '#64748b',
     marginTop: 2,
     fontWeight: '600',
   },
   revenueSection: {
-    paddingHorizontal: 18,
-    marginTop: 24,
+    paddingHorizontal: 16,
+    marginTop: 10,
   },
   revenueCard: {
     backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: 14,
+    padding: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 2 },
+    shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
-    shadowRadius: 6,
+    shadowRadius: 4,
     elevation: 1,
   },
   revenueRow: {
     flexDirection: 'row',
-    marginBottom: 14,
+    marginBottom: 10,
   },
   revenueCol: {
     flex: 1,
@@ -769,45 +771,45 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: '#64748b',
-    marginBottom: 4,
+    marginBottom: 3,
   },
   revenueValue: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
   },
   viewBillsBtn: {
     backgroundColor: '#eff6ff',
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 8,
+    borderRadius: 9,
     alignItems: 'center',
   },
   viewBillsText: {
     color: '#2563eb',
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '700',
   },
   analyticsSection: {
-    paddingHorizontal: 18,
-    marginTop: 24,
-    gap: 14,
+    paddingHorizontal: 16,
+    marginTop: 8,
+    gap: 6,
   },
   analyticsCard: {
     backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: 14,
+    padding: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 2 },
+    shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
-    shadowRadius: 6,
+    shadowRadius: 4,
     elevation: 1,
   },
   analyticsCardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   analyticsCardTitle: {
     fontSize: 14,
@@ -837,7 +839,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#fef3c7',
     borderRadius: 999,
     overflow: 'hidden',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   progressBarFill: {
     height: '100%',
@@ -870,8 +872,8 @@ const styles = StyleSheet.create({
   },
   financeGrid: {
     flexDirection: 'row',
-    marginTop: 12,
-    marginBottom: 12,
+    marginTop: 8,
+    marginBottom: 8,
   },
   financeItem: {
     flex: 1,
@@ -914,8 +916,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
   },
   donutSvgWrap: {
     width: 120,

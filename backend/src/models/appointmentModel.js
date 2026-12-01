@@ -191,10 +191,27 @@ async function listAppointments({ landlordId, userId, roomId, status }) {
   return uniqueRows.map(formatAppointmentRow);
 }
 
-async function updateAppointmentStatus(id, status) {
+async function updateAppointmentStatus(id, status, extra = {}) {
   await ensureAppointmentsTable();
   const pool = await getPool();
-  await pool.query('UPDATE viewing_requests SET status = ? WHERE id = ?', [status, id]);
+  const fields = ['status = ?'];
+  const values = [status];
+
+  if (extra.viewingDate && typeof extra.viewingDate === 'string' && extra.viewingDate.trim()) {
+    fields.push('viewing_date = ?');
+    values.push(extra.viewingDate.trim());
+  }
+  if (extra.viewingTime && typeof extra.viewingTime === 'string' && extra.viewingTime.trim()) {
+    fields.push('viewing_time = ?');
+    values.push(extra.viewingTime.trim());
+  }
+  if (extra.note !== undefined && extra.note !== null) {
+    fields.push('note = ?');
+    values.push(String(extra.note).trim());
+  }
+
+  values.push(id);
+  await pool.query(`UPDATE viewing_requests SET ${fields.join(', ')} WHERE id = ?`, values);
   return await getAppointmentById(id);
 }
 

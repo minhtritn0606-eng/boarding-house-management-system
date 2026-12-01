@@ -902,7 +902,7 @@ ${qrUrl}
 
         <View style={styles.headerRightActions}>
           <TouchableOpacity style={styles.addBtn} onPress={handleOpenAddModal} activeOpacity={0.8}>
-            <Text style={styles.addBtnText}>+ Lập hóa đơn</Text>
+            <Text style={styles.addBtnText}>Lập hóa đơn</Text>
           </TouchableOpacity>
           <NotificationBellButton />
         </View>
@@ -932,7 +932,7 @@ ${qrUrl}
           </View>
           <View style={styles.statCol}>
             <Text style={styles.statColLabel}>
-              {selectedMonth === 'all' ? `CẦN THU (NĂM ${selectedYear})` : `CẦN THU THÁNG ${selectedMonth}`}
+              {selectedMonth === 'all' ? `CẦN THU (NĂM ${selectedYear})` : `CÒN THIẾU THÁNG ${selectedMonth}`}
             </Text>
             <Text style={[styles.statColValue, { color: '#dc2626' }]} numberOfLines={1} adjustsFontSizeToFit>
               {formatVND(monthUnpaidAmount)}
@@ -1032,7 +1032,7 @@ ${qrUrl}
         {filteredBills.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyTitle}>Chưa có hóa đơn cho tháng {selectedMonth}/{selectedYear}</Text>
-            <Text style={styles.emptyDesc}>Bấm "+ Lập hóa đơn" để tạo phiếu thu điện nước cho các phòng.</Text>
+            <Text style={styles.emptyDesc}>Chọn "+ Lập hóa đơn" để tạo phiếu thu điện nước cho các phòng.</Text>
           </View>
         ) : (
           <View style={styles.listContainer}>

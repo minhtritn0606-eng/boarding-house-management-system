@@ -454,7 +454,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
         <View style={styles.headerTextGroup}>
           <Text style={styles.headerTitle} numberOfLines={1}>Khách thuê</Text>
           <Text style={styles.headerSubtitle} numberOfLines={1}>
-            {activeCount} hợp đồng ({totalOccupants} người ở) • {tenants.length} tổng hồ sơ
+            {activeCount} hợp đồng ({totalOccupants} người ở)
           </Text>
         </View>
 

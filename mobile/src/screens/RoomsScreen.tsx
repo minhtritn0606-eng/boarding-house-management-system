@@ -334,12 +334,12 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
         <View style={styles.headerTextGroup}>
           <Text style={styles.screenTitle} numberOfLines={1}>Phòng trọ</Text>
           <Text style={styles.screenSubtitle} numberOfLines={1}>
-            {myRooms.length} phòng • {availableCount} trống • {rentedCount} đang thuê
+            {myRooms.length} phòng • {availableCount} trống
           </Text>
         </View>
         <View style={styles.headerRightGroup}>
           <TouchableOpacity style={styles.addBtn} onPress={openAddModal} activeOpacity={0.8}>
-            <Text style={styles.addBtnText}>+ Thêm phòng</Text>
+            <Text style={styles.addBtnText}>Thêm phòng</Text>
           </TouchableOpacity>
           <NotificationBellButton />
         </View>

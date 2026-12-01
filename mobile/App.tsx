@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from './src/context/AuthContext'
 import { RoomProvider, useRooms } from './src/context/RoomContext'
 import { TenantProvider } from './src/context/TenantContext'
 import { BillProvider } from './src/context/BillContext'
+import { AppointmentProvider, useAppointments } from './src/context/AppointmentContext'
 import { NotificationProvider, useNotifications } from './src/context/NotificationContext'
 
 import AuthScreen from './src/screens/AuthScreen'
@@ -21,6 +22,7 @@ import NotificationsModal from './src/components/NotificationsModal'
 function MainApp() {
   const { user, isAuthenticated } = useAuth()
   const { rooms, getRoomsByOwner } = useRooms()
+  const { pendingCount: pendingAppointmentsCount } = useAppointments()
   const { isModalOpen, closeNotifications } = useNotifications()
   const [activeTab, setActiveTab] = useState<TabType>('dashboard')
   const [tabPayload, setTabPayload] = useState<any>(null)
@@ -79,6 +81,7 @@ function MainApp() {
         activeTab={activeTab}
         onTabChange={handleTabChange}
         availableRoomsCount={availableRoomsCount}
+        pendingAppointmentsCount={pendingAppointmentsCount}
       />
       <NotificationsModal
         visible={isModalOpen}
@@ -96,9 +99,11 @@ export default function App() {
         <RoomProvider>
           <TenantProvider>
             <BillProvider>
-              <NotificationProvider>
-                <MainApp />
-              </NotificationProvider>
+              <AppointmentProvider>
+                <NotificationProvider>
+                  <MainApp />
+                </NotificationProvider>
+              </AppointmentProvider>
             </BillProvider>
           </TenantProvider>
         </RoomProvider>

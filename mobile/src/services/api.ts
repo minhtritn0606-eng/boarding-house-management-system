@@ -287,10 +287,14 @@ export const mobileAppointmentApi = {
     const query = status && status !== 'all' ? `?status=${status}` : ''
     return await mobileRequest<{ appointments: any[] }>(`/appointments${query}`)
   },
-  updateAppointmentStatus: async (id: number | string, status: string) => {
+  updateAppointmentStatus: async (
+    id: number | string,
+    status: string,
+    extra?: { viewingDate?: string; viewingTime?: string; note?: string }
+  ) => {
     return await mobileRequest<{ message: string; appointment: any }>(`/appointments/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...(extra || {}) }),
     })
   },
   deleteAppointment: async (id: number | string) => {

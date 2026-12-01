@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { mobileNotificationApi, type AppNotification } from '../services/api'
 import { useAuth } from './AuthContext'
 import { useBills } from './BillContext'
+import { useAppointments } from './AppointmentContext'
 
 interface NotificationContextType {
   notifications: AppNotification[]
@@ -21,15 +22,38 @@ const NotificationContext = createContext<NotificationContextType | undefined>(u
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth()
   const { bills } = useBills()
+  const { appointments } = useAppointments()
   const [serverNotifications, setServerNotifications] = useState<AppNotification[]>([])
   const [serverUnreadCount, setServerUnreadCount] = useState<number>(0)
   const [readSystemIds, setReadSystemIds] = useState<Set<number>>(new Set())
   const [deletedSystemIds, setDeletedSystemIds] = useState<Set<number>>(new Set())
   const [isLoading, setIsLoading] = useState(false)
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [timeTick, setTimeTick] = useState(0)
 
   const openNotifications = useCallback(() => setIsModalOpen(true), [])
   const closeNotifications = useCallback(() => setIsModalOpen(false), [])
+
+  // Hẹn giờ tự động kích hoạt đúng 22:00 mỗi tối nếu ứng dụng đang mở trước 22h
+  useEffect(() => {
+    const now = new Date()
+    const target22h = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      22,
+      0,
+      0,
+      0
+    )
+    const diffMs = target22h.getTime() - now.getTime()
+    if (diffMs > 0) {
+      const timer = setTimeout(() => {
+        setTimeTick((t) => t + 1)
+      }, diffMs)
+      return () => clearTimeout(timer)
+    }
+  }, [timeTick])
 
   // Generate smart in-app notifications from operational state (Hóa đơn, kỳ điện nước, v.v.)
   const systemReminders = useMemo(() => {
@@ -84,8 +108,32 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       })
     }
 
+    // 4. Thông báo vào 22:00 hằng ngày về số lượng cuộc hẹn ngày mai
+    if (now.getHours() >= 22) {
+      const tomorrow = new Date(currentYear, currentMonth - 1, currentDay + 1)
+      const tomorrowKey = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`
+
+      const tomorrowAppointments = appointments.filter((a) => {
+        if (a.status === 'cancelled') return false
+        const dKey = a.viewingDate ? a.viewingDate.split('T')[0] : ''
+        return dKey === tomorrowKey
+      })
+
+      if (tomorrowAppointments.length > 0) {
+        list.push({
+          id: -4,
+          title: 'Lịch hẹn xem phòng ngày mai',
+          message: `Ngày mai có ${tomorrowAppointments.length} cuộc hẹn xem phòng, hãy sắp xếp thời gian đón khách.`,
+          type: 'appointment',
+          link: '/appointments',
+          is_read: readSystemIds.has(-4),
+          created_at: new Date(currentYear, currentMonth - 1, currentDay, 22, 0, 0).toISOString(),
+        })
+      }
+    }
+
     return list.filter((item) => !deletedSystemIds.has(item.id))
-  }, [bills, readSystemIds, deletedSystemIds])
+  }, [bills, appointments, readSystemIds, deletedSystemIds, timeTick])
 
   const refreshNotifications = useCallback(async () => {
     if (!isAuthenticated) return

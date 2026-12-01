@@ -62,13 +62,17 @@ async function listAppointmentsHandler(req, res) {
 async function updateAppointmentStatusHandler(req, res) {
   try {
     const id = Number(req.params.id);
-    const { status } = req.body;
+    const { status, viewingDate, viewingTime, note } = req.body;
 
     if (!status) {
       return res.status(400).json({ message: 'Trạng thái là bắt buộc' });
     }
 
-    const appointment = await updateAppointmentStatus(id, status);
+    const appointment = await updateAppointmentStatus(id, status, {
+      viewingDate,
+      viewingTime,
+      note,
+    });
     return res.status(200).json({
       message: 'Cập nhật trạng thái lịch hẹn thành công',
       appointment,

@@ -6,10 +6,8 @@ import {
   StatusBar,
   ScrollView,
   TouchableOpacity,
-  Platform,
   RefreshControl,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { G, Circle } from 'react-native-svg'
 import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
@@ -23,10 +21,10 @@ interface HomeScreenProps {
 }
 
 export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
-  const { user, logout } = useAuth()
-  const { rooms, getRoomsByOwner, refreshRooms } = useRooms()
+  const { user } = useAuth()
+  const { getRoomsByOwner, refreshRooms } = useRooms()
   const { tenants } = useTenants()
-  const { bills, totalUnpaidAmount, totalPaidAmount, refreshBills } = useBills()
+  const { bills, refreshBills } = useBills()
   const [isRefreshing, setIsRefreshing] = useState(false)
 
   const myRooms = getRoomsByOwner(user?.email)
@@ -37,7 +35,6 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
   const totalOccupants = tenants
     .filter((t) => t.status === 'active')
     .reduce((sum, t) => sum + 1 + (t.roommates?.length || 0), 0)
-  const unpaidBillsCount = bills.filter((b) => b.status === 'unpaid' || b.status === 'overdue').length
 
   const currentMonth = new Date().getMonth() + 1
   const currentYear = new Date().getFullYear()
@@ -219,8 +216,6 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
           />
         }
       >
-
-
         {/* Stats Grid */}
         <View style={styles.statsSection}>
           <Text style={styles.sectionTitle}>Tổng quan hệ thống</Text>

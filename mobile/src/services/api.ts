@@ -344,7 +344,7 @@ export interface AppNotification {
   userId?: number
   title: string
   message: string
-  type?: 'approved' | 'rejected' | 'pending' | 'system' | 'appointment' | 'payment' | 'bill'
+  type?: 'approved' | 'rejected' | 'pending' | 'system' | 'appointment' | 'payment' | 'bill' | 'contract'
   link?: string | null
   is_read: boolean | number
   created_at?: string
@@ -369,6 +369,40 @@ export const mobileNotificationApi = {
   deleteNotification: async (id: number | string) => {
     return await mobileRequest<{ message: string; unreadCount: number }>(`/notifications/${id}`, {
       method: 'DELETE',
+    })
+  },
+}
+
+// ================= LANDLORD LOCAL AI ASSISTANT =================
+export interface LandlordAiHighlight {
+  label: string
+  value: string
+  tone?: 'success' | 'danger' | 'warning' | 'neutral'
+}
+
+export interface LandlordAiContext {
+  lastRoom?: string
+  lastMonth?: number
+  lastYear?: number
+  lastIntent?: string
+}
+
+export interface LandlordAiResponse {
+  intent: string
+  answer: string
+  highlights?: LandlordAiHighlight[]
+  actionTab?: 'dashboard' | 'rooms' | 'appointments' | 'tenants' | 'bills' | 'settings'
+  actionPayload?: any
+  actionLabel?: string
+  suggestions?: string[]
+  context?: LandlordAiContext
+}
+
+export const mobileLandlordAiApi = {
+  ask: async (question: string, context?: LandlordAiContext) => {
+    return await mobileRequest<LandlordAiResponse>('/landlord-ai/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question, context }),
     })
   },
 }

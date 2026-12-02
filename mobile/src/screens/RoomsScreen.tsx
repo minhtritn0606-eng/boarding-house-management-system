@@ -8,11 +8,9 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  Alert,
   Platform,
   RefreshControl,
 } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import ConfirmModal from '../components/ConfirmModal'
 import InAppToast from '../components/InAppToast'
 import PaginationControl from '../components/PaginationControl'
@@ -20,7 +18,7 @@ import NotificationBellButton from '../components/NotificationBellButton'
 import { useRooms } from '../context/RoomContext'
 import { useBills } from '../context/BillContext'
 import { useAuth } from '../context/AuthContext'
-import type { MobileRoom, RoomType, RoomStatus } from '../types/room'
+import type { MobileRoom, RoomType } from '../types/room'
 import type { TabType } from '../components/BottomTabBar'
 
 const ALL_AMENITIES = [
@@ -59,11 +57,9 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   const { user } = useAuth()
   const { utilitySettings } = useBills()
   const {
-    rooms,
     addRoom,
     updateRoom,
     deleteRoom,
-    togglePublishRoom,
     getRoomsByOwner,
     vacateRoom,
     refreshRooms,
@@ -295,7 +291,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
         floor: floorNum,
         roomType: formRoomType,
         status: 'available', // Mặc định luôn là Còn trống khi tạo phòng mới
-        ownerEmail: user?.email || 'nam.owner@example.com',
+        ownerEmail: user?.email || '',
         amenities: formAmenities,
         note: formNote.trim(),
         electricRate: electricRateNum,
@@ -679,8 +675,9 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
       {/* Floor Filter Modal (Ngăn kéo trượt từ dưới lên che cả bottom menu) */}
       <Modal
         visible={isFloorModalOpen}
-        animationType="slide"
-        transparent={true}
+        animationType="none"
+        transparent
+        statusBarTranslucent={true}
         onRequestClose={() => setIsFloorModalOpen(false)}
       >
         <View style={styles.floorModalOverlay}>
@@ -789,8 +786,9 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
       {/* Add / Edit Room Modal */}
       <Modal
         visible={isAddModalOpen}
-        animationType="slide"
-        transparent={true}
+        animationType="none"
+        transparent
+        statusBarTranslucent={true}
         onRequestClose={() => setIsAddModalOpen(false)}
       >
         <View style={styles.modalOverlay}>
@@ -1691,7 +1689,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
     borderRadius: 10,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#0f172a',
   },
   saveBtnText: {
     fontSize: 14,

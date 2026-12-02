@@ -41,7 +41,7 @@ function formatRelativeTime(dateStr?: string): string {
   }
 }
 
-type FilterCategory = 'all' | 'appointment' | 'bill' | 'system'
+type FilterCategory = 'all' | 'appointment' | 'bill' | 'contract'
 
 export default function NotificationsModal({
   visible,
@@ -73,17 +73,15 @@ export default function NotificationsModal({
           n.type === 'bill' ||
           n.type === 'payment' ||
           n.title.toLowerCase().includes('hóa đơn') ||
+          n.title.toLowerCase().includes('quá hạn') ||
+          n.title.toLowerCase().includes('đến hạn') ||
           n.title.toLowerCase().includes('thanh toán') ||
           n.title.toLowerCase().includes('điện')
       )
     }
-    if (activeFilter === 'system') {
+    if (activeFilter === 'contract') {
       return notifications.filter(
-        (n) =>
-          n.type === 'system' ||
-          n.type === 'approved' ||
-          n.type === 'rejected' ||
-          n.type === 'pending'
+        (n) => n.type === 'contract' || n.title.toLowerCase().includes('hợp đồng')
       )
     }
     return notifications
@@ -96,6 +94,11 @@ export default function NotificationsModal({
 
     // Smart navigation based on notification content/type
     if (onNavigateTab) {
+      if (item.type === 'contract' || item.title.toLowerCase().includes('hợp đồng')) {
+        onClose()
+        onNavigateTab('tenants')
+        return
+      }
       if (item.type === 'appointment' || item.title.toLowerCase().includes('lịch hẹn')) {
         onClose()
         onNavigateTab('appointments')
@@ -105,11 +108,16 @@ export default function NotificationsModal({
         item.type === 'bill' ||
         item.type === 'payment' ||
         item.title.toLowerCase().includes('hóa đơn') ||
+        item.title.toLowerCase().includes('quá hạn') ||
+        item.title.toLowerCase().includes('đến hạn') ||
         item.title.toLowerCase().includes('thanh toán') ||
         item.title.toLowerCase().includes('điện')
       ) {
         onClose()
-        onNavigateTab('bills')
+        const isOverdueOrDue =
+          item.title.toLowerCase().includes('quá hạn') ||
+          item.title.toLowerCase().includes('đến hạn')
+        onNavigateTab('bills', isOverdueOrDue ? { action: 'filterUnpaid' } : undefined)
         return
       }
       if (item.title.toLowerCase().includes('phòng')) {
@@ -121,13 +129,22 @@ export default function NotificationsModal({
   }
 
   const getCategoryMeta = (item: AppNotification) => {
+    if (item.type === 'contract' || item.title.toLowerCase().includes('hợp đồng')) {
+      return { label: 'HỢP ĐỒNG', badgeStyle: styles.badgeContract, textStyle: styles.badgeTextContract }
+    }
     if (item.type === 'appointment' || item.title.toLowerCase().includes('lịch hẹn')) {
       return { label: 'LỊCH HẸN', badgeStyle: styles.badgeAppointment, textStyle: styles.badgeTextAppointment }
     }
     if (item.type === 'payment' || item.title.toLowerCase().includes('thanh toán')) {
       return { label: 'THANH TOÁN', badgeStyle: styles.badgePayment, textStyle: styles.badgeTextPayment }
     }
-    if (item.type === 'bill' || item.title.toLowerCase().includes('hóa đơn') || item.title.toLowerCase().includes('điện')) {
+    if (
+      item.type === 'bill' ||
+      item.title.toLowerCase().includes('hóa đơn') ||
+      item.title.toLowerCase().includes('quá hạn') ||
+      item.title.toLowerCase().includes('đến hạn') ||
+      item.title.toLowerCase().includes('điện')
+    ) {
       return { label: 'HÓA ĐƠN', badgeStyle: styles.badgeBill, textStyle: styles.badgeTextBill }
     }
     return { label: 'HỆ THỐNG', badgeStyle: styles.badgeSystem, textStyle: styles.badgeTextSystem }
@@ -181,7 +198,7 @@ export default function NotificationsModal({
                 { id: 'all', label: 'Tất cả' },
                 { id: 'appointment', label: 'Lịch hẹn' },
                 { id: 'bill', label: 'Hóa đơn' },
-                { id: 'system', label: 'Hệ thống' },
+                { id: 'contract', label: 'Hợp đồng' },
               ] as const
             ).map((tab) => {
               const isActive = activeFilter === tab.id
@@ -381,8 +398,8 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: 16,
     paddingTop: 4,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 24,
-    gap: 10,
+    paddingBottom: Platform.OS === 'ios' ? 32 : 20,
+    gap: 7,
   },
   emptyContainer: {
     alignItems: 'center',
@@ -404,8 +421,9 @@ const styles = StyleSheet.create({
   },
   notifCard: {
     backgroundColor: '#ffffff',
-    borderRadius: 12,
-    padding: 14,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     shadowColor: '#000',
@@ -424,7 +442,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 5,
   },
   cardHeaderLeft: {
     flexDirection: 'row',
@@ -459,6 +477,12 @@ const styles = StyleSheet.create({
   badgeTextBill: {
     color: '#b45309',
   },
+  badgeContract: {
+    backgroundColor: '#fef2f2',
+  },
+  badgeTextContract: {
+    color: '#dc2626',
+  },
   badgeSystem: {
     backgroundColor: '#f1f5f9',
   },
@@ -477,26 +501,26 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   notifTitle: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '600',
     color: '#1e293b',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   notifTitleUnread: {
     fontWeight: '800',
     color: '#0f172a',
   },
   notifMessage: {
-    fontSize: 12.5,
+    fontSize: 12,
     color: '#475569',
-    lineHeight: 18,
+    lineHeight: 16.5,
   },
   cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 10,
-    paddingTop: 8,
+    marginTop: 7,
+    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: '#f1f5f9',
   },

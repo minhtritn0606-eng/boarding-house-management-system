@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  Alert,
   Share,
   Platform,
   RefreshControl,
@@ -24,6 +23,8 @@ import { useAuth } from '../context/AuthContext'
 import { mobilePaymentApi } from '../services/api'
 import PaginationControl from '../components/PaginationControl'
 import NotificationBellButton from '../components/NotificationBellButton'
+import BillReceiptImageModal from '../components/BillReceiptImageModal'
+import BatchSendBillsModal from '../components/BatchSendBillsModal'
 import type { BillItem, BillStatus } from '../types/bill'
 
 import type { TabType } from '../components/BottomTabBar'
@@ -38,14 +39,11 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   const {
     bills,
     utilitySettings,
-    updateUtilitySettings,
     addBill,
     updateBill,
     deleteBill,
     markAsPaid,
     getLastBillForRoom,
-    totalUnpaidAmount,
-    totalPaidAmount,
     refreshBills,
   } = useBills()
   const { tenants } = useTenants()
@@ -117,6 +115,12 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   // Delete Confirmation Modal State (Đồng bộ giao diện)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false)
   const [deletingBill, setDeletingBill] = useState<BillItem | null>(null)
+
+  // Receipt Image Modal State (Xuất phiếu thu hình ảnh kèm VietQR)
+  const [receiptBill, setReceiptBill] = useState<BillItem | null>(null)
+
+  // Batch Send Bills Modal State (Gửi bill tổng qua Zalo)
+  const [isBatchSendModalOpen, setIsBatchSendModalOpen] = useState(false)
 
   // Batch Meter Reading State (Ghi chỉ số điện nước hàng loạt)
   type BatchRoomItem = {
@@ -290,7 +294,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       for (const item of validRooms) {
         const newE = Number(item.newElectric)
         const newW = item.newWater.trim() !== '' ? Number(item.newWater) : item.oldWater
-        const dueDate = `${batchYear}-${String(batchMonth).padStart(2, '0')}-25`
+        const dueDate = buildDefaultDueDate(batchYear, batchMonth)
 
         await addBill({
           roomNumber: item.roomNumber,
@@ -335,6 +339,13 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     }, 2600)
   }
 
+  const buildDefaultDueDate = (year: number, month: number) => {
+    const preferredDay = utilitySettings.paymentDueDay || 25
+    const daysInMonth = new Date(year, month, 0).getDate()
+    const safeDay = Math.min(daysInMonth, Math.max(1, preferredDay))
+    return `${year}-${String(month).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`
+  }
+
   // Form State
   const [formRoomNumber, setFormRoomNumber] = useState('P.101')
   const [formTenantName, setFormTenantName] = useState('')
@@ -342,17 +353,17 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   const [formMonth, setFormMonth] = useState(currentMonth)
   const [formYear, setFormYear] = useState(currentYear)
   const [formRoomFee, setFormRoomFee] = useState('2500000')
-  const [formOldElectric, setFormOldElectric] = useState('1400')
-  const [formNewElectric, setFormNewElectric] = useState('1470')
+  const [formOldElectric, setFormOldElectric] = useState('0')
+  const [formNewElectric, setFormNewElectric] = useState('')
   const [formElectricRate, setFormElectricRate] = useState(String(utilitySettings.electricRate))
-  const [formOldWater, setFormOldWater] = useState('100')
-  const [formNewWater, setFormNewWater] = useState('106')
+  const [formOldWater, setFormOldWater] = useState('0')
+  const [formNewWater, setFormNewWater] = useState('')
   const [formWaterRate, setFormWaterRate] = useState(String(utilitySettings.waterRate))
   const [formInternetFee, setFormInternetFee] = useState(String(utilitySettings.internetFee))
   const [formTrashFee, setFormTrashFee] = useState(String(utilitySettings.trashFee))
   const [formOtherFee, setFormOtherFee] = useState('0')
   const [formOtherFeeNote, setFormOtherFeeNote] = useState('')
-  const [formDueDate, setFormDueDate] = useState('2026-08-25')
+  const [formDueDate, setFormDueDate] = useState(buildDefaultDueDate(currentYear, currentMonth))
   const [formStatus, setFormStatus] = useState<BillStatus>('unpaid')
   const [formNote, setFormNote] = useState('')
 
@@ -373,15 +384,13 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
         const lastBill = getLastBillForRoom(rNum)
         if (lastBill) {
           setFormOldElectric(String(lastBill.newElectricMeter))
-          setFormNewElectric(String(lastBill.newElectricMeter + 55))
           setFormOldWater(String(lastBill.newWaterMeter))
-          setFormNewWater(String(lastBill.newWaterMeter + 5))
         } else {
-          setFormOldElectric('1200')
-          setFormNewElectric('1265')
-          setFormOldWater('80')
-          setFormNewWater('86')
+          setFormOldElectric('0')
+          setFormOldWater('0')
         }
+        setFormNewElectric('')
+        setFormNewWater('')
 
         const roomObj = myRooms.find((r) => r.roomNumber.toLowerCase() === rNum.toLowerCase())
         setFormElectricRate(String(roomObj?.electricRate != null ? roomObj.electricRate : utilitySettings.electricRate))
@@ -390,7 +399,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
         setFormTrashFee(String(roomObj?.trashFee != null ? roomObj.trashFee : utilitySettings.trashFee))
         setFormOtherFee('0')
         setFormOtherFeeNote('')
-        setFormDueDate('2026-08-25')
+        setFormDueDate(buildDefaultDueDate(selectedYear, targetM))
         setFormStatus('unpaid')
         setFormNote('')
         setIsModalOpen(true)
@@ -509,17 +518,15 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
 
     const lastBill = getLastBillForRoom(roomNum)
     if (lastBill) {
-      // Chỉ số cũ của kỳ mới kế thừa chính xác từ chỉ số mới của kỳ liền trước
+      // Chỉ số cũ của kỳ mới kế thừa chính xác từ chỉ số mới của kỳ liền trước, chỉ số mới để trống
       setFormOldElectric(String(lastBill.newElectricMeter))
-      setFormNewElectric(String(lastBill.newElectricMeter + 50))
       setFormOldWater(String(lastBill.newWaterMeter))
-      setFormNewWater(String(lastBill.newWaterMeter + 5))
     } else {
-      setFormOldElectric('1200')
-      setFormNewElectric('1265')
-      setFormOldWater('80')
-      setFormNewWater('86')
+      setFormOldElectric('0')
+      setFormOldWater('0')
     }
+    setFormNewElectric('')
+    setFormNewWater('')
   }
 
   // Open modal create
@@ -536,7 +543,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     setFormYear(selectedYear)
     setFormOtherFee('0')
     setFormOtherFeeNote('')
-    setFormDueDate('2026-08-25')
+    setFormDueDate(buildDefaultDueDate(selectedYear, targetM))
     setFormStatus('unpaid')
     setFormNote('')
     setIsModalOpen(true)
@@ -583,16 +590,21 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       return
     }
 
-    const oldE = Number(formOldElectric) || 0
-    const newE = Number(formNewElectric) || 0
-    const oldW = Number(formOldWater) || 0
-    const newW = Number(formNewWater) || 0
+    if (!formNewElectric.trim()) {
+      showToast('Vui lòng nhập chỉ số điện mới!')
+      return
+    }
 
-    if (newE < oldE) {
+    const oldE = Number(formOldElectric) || 0
+    const newE = Number(formNewElectric)
+    const oldW = Number(formOldWater) || 0
+    const newW = formNewWater.trim() !== '' ? Number(formNewWater) : oldW
+
+    if (isNaN(newE) || newE < oldE) {
       showToast('Chỉ số điện mới phải lớn hơn hoặc bằng chỉ số cũ!')
       return
     }
-    if (newW < oldW) {
+    if (isNaN(newW) || newW < oldW) {
       showToast('Chỉ số nước mới phải lớn hơn hoặc bằng chỉ số cũ!')
       return
     }
@@ -671,42 +683,25 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   // Mở Popup mã VietQR động
   const handleOpenQrModal = async (bill: BillItem) => {
     setQrModalBill(bill)
+    setQrInfo(null)
     setIsQrModalOpen(true)
     setIsLoadingQr(true)
 
-    const roomClean = bill.roomNumber.replace(/[^\d]/g, '') || '101'
-    const fallbackCode = `HD${roomClean}T${bill.month}`
-    const fallbackUrl = `https://img.vietqr.io/image/970422-0905888999-compact2.png?amount=${bill.totalAmount}&addInfo=${fallbackCode}&accountName=TRAN%20VAN%20NAM`
-
     try {
       const res = await mobilePaymentApi.getBillQr(bill.id)
-      if (res && res.qrUrl) {
+      if (res && res.qrUrl && res.banking?.bankAccount) {
         setQrInfo({
           qrUrl: res.qrUrl,
           paymentCode: res.paymentCode,
           banking: res.banking,
         })
       } else {
-        setQrInfo({
-          qrUrl: fallbackUrl,
-          paymentCode: fallbackCode,
-          banking: {
-            bankName: 'MB Bank',
-            bankAccount: '0905888999',
-            bankHolderName: 'TRAN VAN NAM',
-          },
-        })
+        setQrInfo(null)
+        showToast('Chưa thiết lập tài khoản ngân hàng (vào Cài đặt → Tài khoản ngân hàng).')
       }
     } catch {
-      setQrInfo({
-        qrUrl: fallbackUrl,
-        paymentCode: fallbackCode,
-        banking: {
-          bankName: 'MB Bank',
-          bankAccount: '0905888999',
-          bankHolderName: 'TRAN VAN NAM',
-        },
-      })
+      setQrInfo(null)
+      showToast('Không thể tải mã VietQR từ máy chủ.')
     } finally {
       setIsLoadingQr(false)
     }
@@ -737,11 +732,26 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     }
   }
 
-  // Share bill via SMS / Zalo kèm mã VietQR
+  // Mở modal xem trước & xuất ảnh phiếu thu kèm VietQR
   const handleShareBill = (bill: BillItem) => {
+    setReceiptBill(bill)
+  }
+
+  // Dự phòng chia sẻ hóa đơn dạng văn bản thuần
+  const handleShareBillText = async (bill: BillItem) => {
     const roomClean = bill.roomNumber.replace(/[^\d]/g, '') || '101'
-    const paymentCode = `HD${roomClean}T${bill.month}`
-    const qrUrl = `https://img.vietqr.io/image/970422-0905888999-compact2.png?amount=${bill.totalAmount}&addInfo=${paymentCode}&accountName=TRAN%20VAN%20NAM`
+    let paymentCode = `HD${roomClean}T${bill.month}`
+    let qrSection = ''
+
+    try {
+      const res = await mobilePaymentApi.getBillQr(bill.id)
+      if (res?.qrUrl && res?.banking?.bankAccount) {
+        paymentCode = res.paymentCode || paymentCode
+        qrSection = `\n\nQUÉT MÃ VIETQR ĐỂ THANH TOÁN:\n${res.qrUrl}\n(Nội dung chuyển khoản: ${paymentCode})`
+      }
+    } catch {
+      // Bỏ qua nếu chưa cấu hình ngân hàng hoặc mất mạng
+    }
 
     const text = `[HÓA ĐƠN TIỀN TRỌ T${bill.month}/${bill.year}]
 Phòng: ${bill.roomNumber}
@@ -751,12 +761,8 @@ Khách thuê: ${bill.tenantName}
 - Nước (${bill.newWaterMeter} - ${bill.oldWaterMeter} = ${bill.waterUsage} m3): ${formatVND(bill.waterAmount)}
 - Internet: ${formatVND(bill.internetFee)}
 - Rác: ${formatVND(bill.trashFee)}
-${bill.otherFee ? `- Phụ phí: ${formatVND(bill.otherFee)} (${bill.otherFeeNote})\n` : ''}👉 TỔNG CỘNG: ${formatVND(bill.totalAmount)}
-Hạn đóng tiền: ${bill.dueDate}
-
-📱 QUÉT MÃ VIETQR ĐỂ THANH TOÁN TỰ ĐỘNG:
-${qrUrl}
-(Mã quét tự điền số tiền ${formatVND(bill.totalAmount)} & nội dung: ${paymentCode})`
+${bill.otherFee ? `- Phụ phí: ${formatVND(bill.otherFee)} (${bill.otherFeeNote})\n` : ''}TỔNG CỘNG: ${formatVND(bill.totalAmount)}
+Hạn đóng tiền: ${bill.dueDate}${qrSection}`
 
     Share.share({
       message: text,
@@ -940,22 +946,29 @@ ${qrUrl}
           </View>
         </View>
 
-        {/* Quick Actions Row: Ghi chỉ số & Báo cáo doanh thu */}
+        {/* Quick Actions Row: Ghi chỉ số, Gửi bill tổng & Báo cáo */}
         <View style={styles.bannerActionsRow}>
           <TouchableOpacity
             style={styles.batchBannerBtn}
             onPress={handleOpenBatchModal}
             activeOpacity={0.8}
           >
-            <Text style={styles.batchBannerBtnText}>Ghi chỉ số điện nước</Text>
+            <Text style={styles.batchBannerBtnText} numberOfLines={1}>Ghi chỉ số</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.batchBannerBtn}
+            onPress={() => setIsBatchSendModalOpen(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.batchBannerBtnText} numberOfLines={1}>Gửi bill tổng</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.exportReportBannerBtn}
             onPress={() => setIsReportModalOpen(true)}
             activeOpacity={0.8}
           >
-            <Text style={styles.exportReportBannerText}>
-              Báo cáo {selectedMonth === 'all' ? `năm ${selectedYear}` : `tháng ${selectedMonth}`}
+            <Text style={styles.exportReportBannerText} numberOfLines={1}>
+              Báo cáo {selectedMonth === 'all' ? `${selectedYear}` : `T${selectedMonth}`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -1187,7 +1200,7 @@ ${qrUrl}
       </ScrollView>
 
       {/* Modal Add / Edit Bill */}
-      <Modal visible={isModalOpen} animationType="slide" transparent onRequestClose={() => setIsModalOpen(false)}>
+      <Modal visible={isModalOpen} animationType="none" transparent statusBarTranslucent onRequestClose={() => setIsModalOpen(false)}>
         <SafeAreaView style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
@@ -1202,12 +1215,17 @@ ${qrUrl}
             <ScrollView contentContainerStyle={styles.modalScroll}>
               {/* Select Month & Year */}
               <Text style={styles.fieldLabel}>Kỳ hóa đơn (Tháng / Năm) *</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => (
                   <TouchableOpacity
                     key={m}
                     style={[styles.modalChip, formMonth === m && styles.modalChipActive]}
-                    onPress={() => setFormMonth(m)}
+                    onPress={() => {
+                      setFormMonth(m)
+                      if (!editingBill) {
+                        setFormDueDate(buildDefaultDueDate(formYear, m))
+                      }
+                    }}
                   >
                     <Text style={[styles.modalChipText, formMonth === m && styles.modalChipTextActive]}>
                       Tháng {m}
@@ -1215,16 +1233,21 @@ ${qrUrl}
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
                 {[2025, 2026, 2027].map((y) => (
                   <TouchableOpacity
                     key={y}
                     style={[
                       styles.modalChip,
-                      { paddingHorizontal: 16 },
+                      { paddingHorizontal: 14 },
                       formYear === y && styles.modalChipActive,
                     ]}
-                    onPress={() => setFormYear(y)}
+                    onPress={() => {
+                      setFormYear(y)
+                      if (!editingBill) {
+                        setFormDueDate(buildDefaultDueDate(y, formMonth))
+                      }
+                    }}
                   >
                     <Text style={[styles.modalChipText, formYear === y && styles.modalChipTextActive]}>
                       Năm {y}
@@ -1235,7 +1258,7 @@ ${qrUrl}
 
               {/* Select Room */}
               <Text style={styles.fieldLabel}>Chọn phòng lập hóa đơn</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
                 {myRooms.map((r) => (
                   <TouchableOpacity
                     key={r.id}
@@ -1326,6 +1349,8 @@ ${qrUrl}
                     <TextInput
                       style={styles.formInput}
                       keyboardType="number-pad"
+                      placeholder="Nhập số mới"
+                      placeholderTextColor="#94a3b8"
                       value={formNewElectric}
                       onChangeText={setFormNewElectric}
                     />
@@ -1360,6 +1385,8 @@ ${qrUrl}
                     <TextInput
                       style={styles.formInput}
                       keyboardType="number-pad"
+                      placeholder="Để trống = số cũ"
+                      placeholderTextColor="#94a3b8"
                       value={formNewWater}
                       onChangeText={setFormNewWater}
                     />
@@ -1414,54 +1441,16 @@ ${qrUrl}
                 </View>
               </View>
 
-              <View style={styles.formRow}>
-                <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.fieldLabel}>Hạn nộp tiền</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="YYYY-MM-DD"
-                    value={formDueDate}
-                    onChangeText={setFormDueDate}
-                  />
-                </View>
-                <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Text style={styles.fieldLabel}>Trạng thái</Text>
-                  <View style={{ flexDirection: 'row', gap: 6, marginTop: 4 }}>
-                    <TouchableOpacity
-                      style={[
-                        styles.statusToggleBtn,
-                        formStatus === 'unpaid' && styles.statusToggleBtnActiveUnpaid,
-                      ]}
-                      onPress={() => setFormStatus('unpaid')}
-                    >
-                      <Text
-                        style={[
-                          styles.statusToggleText,
-                          formStatus === 'unpaid' && styles.statusToggleTextActive,
-                        ]}
-                      >
-                        Chưa thu
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[
-                        styles.statusToggleBtn,
-                        formStatus === 'paid' && styles.statusToggleBtnActivePaid,
-                      ]}
-                      onPress={() => setFormStatus('paid')}
-                    >
-                      <Text
-                        style={[
-                          styles.statusToggleText,
-                          formStatus === 'paid' && styles.statusToggleTextActive,
-                        ]}
-                      >
-                        Đã thu
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </View>
+              <Text style={styles.fieldLabel}>
+                Hạn nộp tiền (Đồng bộ ngày {utilitySettings.paymentDueDay || 25} hàng tháng)
+              </Text>
+              <TextInput
+                style={[styles.formInput, !editingBill && styles.formInputLocked]}
+                placeholder="YYYY-MM-DD"
+                value={formDueDate}
+                onChangeText={setFormDueDate}
+                editable={Boolean(editingBill)}
+              />
 
               {/* Total Calculation Display */}
               <View style={styles.totalPreviewBox}>
@@ -1497,8 +1486,9 @@ ${qrUrl}
       {/* ============================================================== */}
       <Modal
         visible={isReportModalOpen}
-        animationType="slide"
+        animationType="none"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setIsReportModalOpen(false)}
       >
         <SafeAreaView style={styles.modalOverlay}>
@@ -1695,8 +1685,9 @@ ${qrUrl}
       {/* ============================================================== */}
       <Modal
         visible={isQrModalOpen}
-        animationType="slide"
+        animationType="none"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setIsQrModalOpen(false)}
       >
         <SafeAreaView style={styles.modalOverlay}>
@@ -1746,20 +1737,20 @@ ${qrUrl}
               <View style={styles.qrInfoCard}>
                 <View style={styles.qrInfoRow}>
                   <Text style={styles.qrInfoLabel}>Ngân hàng thụ hưởng:</Text>
-                  <Text style={styles.qrInfoValBold}>{qrInfo?.banking?.bankName || 'MB Bank'}</Text>
+                  <Text style={styles.qrInfoValBold}>{qrInfo?.banking?.bankName || '—'}</Text>
                 </View>
 
                 <View style={styles.qrInfoRow}>
                   <Text style={styles.qrInfoLabel}>Số tài khoản:</Text>
                   <Text style={[styles.qrInfoValBold, { color: '#2563eb' }]}>
-                    {qrInfo?.banking?.bankAccount || '0905888999'}
+                    {qrInfo?.banking?.bankAccount || '—'}
                   </Text>
                 </View>
 
                 <View style={styles.qrInfoRow}>
                   <Text style={styles.qrInfoLabel}>Chủ tài khoản:</Text>
                   <Text style={styles.qrInfoValBold}>
-                    {qrInfo?.banking?.bankHolderName || 'TRAN VAN NAM'}
+                    {qrInfo?.banking?.bankHolderName || '—'}
                   </Text>
                 </View>
 
@@ -2267,6 +2258,39 @@ ${qrUrl}
       </Modal>
 
       {/* ============================================================== */}
+      {/* MODAL: Xuất phiếu thu hình ảnh kèm VietQR                      */}
+      {/* ============================================================== */}
+      <BillReceiptImageModal
+        visible={Boolean(receiptBill)}
+        bill={receiptBill}
+        houseName={houseName}
+        houseAddress={houseAddress}
+        onClose={() => setReceiptBill(null)}
+        onShareTextFallback={handleShareBillText}
+        onShowToast={showToast}
+      />
+
+      {/* ============================================================== */}
+      {/* MODAL: Gửi bill tổng qua Zalo tới khách đứng tên hợp đồng     */}
+      {/* ============================================================== */}
+      <BatchSendBillsModal
+        visible={isBatchSendModalOpen}
+        bills={periodBills}
+        tenants={tenants}
+        periodLabel={
+          selectedMonth === 'all'
+            ? `Cả năm ${selectedYear}`
+            : `Tháng ${selectedMonth}/${selectedYear}`
+        }
+        onClose={() => setIsBatchSendModalOpen(false)}
+        onOpenReceiptImage={(bill) => {
+          setIsBatchSendModalOpen(false)
+          setReceiptBill(bill)
+        }}
+        onShowToast={showToast}
+      />
+
+      {/* ============================================================== */}
       {/* TOAST THÔNG BÁO ĐỒNG BỘ GIAO DIỆN */}
       {/* ============================================================== */}
       {toastMessage && (
@@ -2389,34 +2413,34 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: '#ffffff',
     marginHorizontal: 16,
-    marginTop: 8,
+    marginTop: 6,
     marginBottom: 4,
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     overflow: 'hidden',
   },
   statCol: {
     flex: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
     alignItems: 'center',
   },
   statColLabel: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '800',
     color: '#64748b',
-    marginBottom: 4,
+    marginBottom: 1,
   },
   statColValue: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
   },
   monthRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    marginTop: 6,
+    marginTop: 2,
     marginBottom: 4,
   },
   sectionLabel: {
@@ -2426,9 +2450,9 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   monthChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4.5,
+    borderRadius: 7,
     backgroundColor: '#ffffff',
     borderWidth: 1,
     borderColor: '#cbd5e1',
@@ -2438,7 +2462,7 @@ const styles = StyleSheet.create({
     borderColor: '#2563eb',
   },
   monthChipText: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: '#475569',
     fontWeight: '600',
   },
@@ -2451,26 +2475,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#ffffff',
     marginHorizontal: 16,
-    marginTop: 4,
-    marginBottom: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
+    marginTop: 2,
+    marginBottom: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9,
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
   searchIcon: {
-    fontSize: 16,
+    fontSize: 15,
     marginRight: 8,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 12.5,
     color: '#0f172a',
     padding: 0,
   },
   clearSearchText: {
-    fontSize: 14,
+    fontSize: 13,
     color: '#94a3b8',
     paddingHorizontal: 4,
   },
@@ -2478,15 +2502,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginHorizontal: 16,
     backgroundColor: '#f1f5f9',
-    borderRadius: 10,
-    padding: 3,
-    marginBottom: 8,
+    borderRadius: 9,
+    padding: 2,
+    marginBottom: 6,
   },
   filterTab: {
     flex: 1,
-    paddingVertical: 7,
+    paddingVertical: 5.5,
     alignItems: 'center',
-    borderRadius: 8,
+    borderRadius: 7,
   },
   filterTabActive: {
     backgroundColor: '#ffffff',
@@ -2497,7 +2521,7 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   filterTabText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     color: '#64748b',
   },
@@ -2507,7 +2531,7 @@ const styles = StyleSheet.create({
   },
   listContainer: {
     paddingHorizontal: 16,
-    gap: 8,
+    gap: 6,
   },
   billCard: {
     backgroundColor: '#ffffff',
@@ -2748,55 +2772,55 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
   },
   fieldLabel: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#334155',
-    marginBottom: 6,
-    marginTop: 6,
+    marginBottom: 4,
+    marginTop: 3,
   },
   fieldSubLabel: {
-    fontSize: 11,
+    fontSize: 10.5,
     color: '#64748b',
-    marginBottom: 4,
+    marginBottom: 2,
   },
   formInput: {
     backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#cbd5e1',
     borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     fontSize: 13,
     color: '#0f172a',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   formRow: {
     flexDirection: 'row',
   },
   subCard: {
     backgroundColor: '#f1f5f9',
-    padding: 12,
+    padding: 9,
     borderRadius: 10,
-    marginBottom: 10,
+    marginBottom: 6,
   },
   subCardTitle: {
     fontSize: 12,
     fontWeight: '700',
     color: '#1e293b',
-    marginBottom: 6,
+    marginBottom: 2,
   },
   calcPreviewText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#2563eb',
     textAlign: 'right',
   },
   modalChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 7,
     backgroundColor: '#f1f5f9',
-    marginRight: 8,
+    marginRight: 6,
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
@@ -2837,22 +2861,23 @@ const styles = StyleSheet.create({
   },
   totalPreviewBox: {
     backgroundColor: '#eff6ff',
-    padding: 14,
-    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: '#bfdbfe',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 8,
+    marginTop: 4,
   },
   totalPreviewLabel: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#1e40af',
   },
   totalPreviewValue: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '900',
     color: '#1d4ed8',
   },
@@ -2878,7 +2903,7 @@ const styles = StyleSheet.create({
     flex: 2,
     paddingVertical: 12,
     borderRadius: 10,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#0f172a',
     alignItems: 'center',
   },
   modalSubmitText: {
@@ -2889,7 +2914,7 @@ const styles = StyleSheet.create({
   bannerActionsRow: {
     flexDirection: 'row',
     marginHorizontal: 16,
-    marginTop: 4,
+    marginTop: 2,
     marginBottom: 4,
     gap: 8,
   },
@@ -2898,14 +2923,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     borderWidth: 1,
     borderColor: '#cbd5e1',
-    borderRadius: 10,
-    paddingVertical: 9,
+    borderRadius: 8,
+    paddingVertical: 6.5,
     paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   batchBannerBtnText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#334155',
   },
@@ -2914,14 +2939,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     borderWidth: 1,
     borderColor: '#cbd5e1',
-    borderRadius: 10,
-    paddingVertical: 9,
+    borderRadius: 8,
+    paddingVertical: 6.5,
     paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   exportReportBannerText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#334155',
   },
@@ -3099,7 +3124,7 @@ const styles = StyleSheet.create({
   },
   excelShareSummaryBtn: {
     flex: 1,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#0f172a',
     paddingVertical: 12,
     borderRadius: 10,
     alignItems: 'center',
@@ -3251,7 +3276,7 @@ const styles = StyleSheet.create({
   },
   qrShareBtn: {
     flex: 1,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#0f172a',
     paddingVertical: 12,
     borderRadius: 10,
     alignItems: 'center',
@@ -3435,7 +3460,7 @@ const styles = StyleSheet.create({
   },
   dialogConfirmBtn: {
     flex: 1.5,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#0f172a',
     paddingVertical: 12,
     borderRadius: 10,
     alignItems: 'center',

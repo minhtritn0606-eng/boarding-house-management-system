@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { View, StyleSheet } from 'react-native'
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { AuthProvider, useAuth } from './src/context/AuthContext'
@@ -18,14 +18,16 @@ import BillsScreen from './src/screens/BillsScreen'
 import SettingsScreen from './src/screens/SettingsScreen'
 import BottomTabBar, { type TabType } from './src/components/BottomTabBar'
 import NotificationsModal from './src/components/NotificationsModal'
+import LandlordAiModal from './src/components/LandlordAiModal'
 
 function MainApp() {
   const { user, isAuthenticated } = useAuth()
-  const { rooms, getRoomsByOwner } = useRooms()
+  const { getRoomsByOwner } = useRooms()
   const { pendingCount: pendingAppointmentsCount } = useAppointments()
   const { isModalOpen, closeNotifications } = useNotifications()
   const [activeTab, setActiveTab] = useState<TabType>('dashboard')
   const [tabPayload, setTabPayload] = useState<any>(null)
+  const [isAiChatOpen, setIsAiChatOpen] = useState(false)
 
   const handleNavigate = (tab: TabType, payload?: any) => {
     setTabPayload(payload || null)
@@ -76,7 +78,20 @@ function MainApp() {
   return (
     <SafeAreaView style={styles.mainContainer} edges={['top', 'left', 'right']}>
       <StatusBar style="light" />
-      <View style={styles.screenWrapper}>{renderActiveScreen()}</View>
+      <View style={styles.screenWrapper}>
+        {renderActiveScreen()}
+
+        {/* Floating Minimalist AI Chat Bubble */}
+        {activeTab !== 'settings' && !isAiChatOpen && (
+          <TouchableOpacity
+            style={styles.aiBubbleBtn}
+            onPress={() => setIsAiChatOpen(true)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.aiBubbleText}>AI</Text>
+          </TouchableOpacity>
+        )}
+      </View>
       <BottomTabBar
         activeTab={activeTab}
         onTabChange={handleTabChange}
@@ -86,6 +101,11 @@ function MainApp() {
       <NotificationsModal
         visible={isModalOpen}
         onClose={closeNotifications}
+        onNavigateTab={handleNavigate}
+      />
+      <LandlordAiModal
+        visible={isAiChatOpen}
+        onClose={() => setIsAiChatOpen(false)}
         onNavigateTab={handleNavigate}
       />
     </SafeAreaView>
@@ -119,5 +139,31 @@ const styles = StyleSheet.create({
   },
   screenWrapper: {
     flex: 1,
+    position: 'relative',
+  },
+  aiBubbleBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#0037aeff',
+    borderWidth: 1.5,
+    borderColor: '#60a5fa',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#2563eb',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 6,
+    zIndex: 50,
+  },
+  aiBubbleText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: 0.5,
   },
 })

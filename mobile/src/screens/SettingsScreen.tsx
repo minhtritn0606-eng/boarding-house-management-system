@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   TextInput,
   Switch,
-  Alert,
   Modal,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -17,6 +16,7 @@ import InAppToast from '../components/InAppToast'
 import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
 import { useBills } from '../context/BillContext'
+import { useNotifications } from '../context/NotificationContext'
 import { mobileHouseApi, mobileAuthApi, mobilePaymentApi } from '../services/api'
 import type { TabType } from '../components/BottomTabBar'
 
@@ -31,6 +31,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
   const { user, logout } = useAuth()
   const { rooms, branches, refreshRooms } = useRooms()
   const { utilitySettings, updateUtilitySettings } = useBills()
+  const { notificationPrefs, updateNotificationPrefs } = useNotifications()
 
   // Modal State
   const [activeModal, setActiveModal] = useState<ModalType>('none')
@@ -55,8 +56,8 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
   }
 
   // 1. Tài khoản & Hồ sơ chủ trọ
-  const [ownerName, setOwnerName] = useState(user?.name || 'Trần Văn Nam')
-  const [ownerPhone, setOwnerPhone] = useState(user?.phone || '0905 888 999')
+  const [ownerName, setOwnerName] = useState(user?.name || '')
+  const [ownerPhone, setOwnerPhone] = useState(user?.phone || '')
 
   // 2. Thông tin cơ sở trọ (Đồng bộ trực tiếp từ bảng boarding_houses trong MySQL)
   const primaryHouse = branches.length > 0 ? branches[0] : null
@@ -75,25 +76,20 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
     }
   }, [primaryHouse, rooms])
 
-  const [houseRulesText, setHouseRulesText] = useState(
-    '1. Giờ đóng cổng dãy trọ: 23:00 - 05:00 sáng.\n' +
-    '2. Giữ gìn an ninh trật tự chung, không làm ồn sau 22:00.\n' +
-    '3. Để xe đúng nơi quy định, khóa cổ cẩn thận.\n' +
-    '4. Nghiêm cấm tàng trữ chất cấm, cờ bạc, chất dễ cháy nổ.\n' +
-    '5. Đóng tiền trọ và tiền dịch vụ từ ngày 01 đến 05 hàng tháng.'
-  )
-
-  // 3. Cấu hình đơn giá dịch vụ dãy trọ
+  // 3. Cấu hình đơn giá dịch vụ & hạn thanh toán dãy trọ
   const [settingElectricRate, setSettingElectricRate] = useState(String(utilitySettings.electricRate))
   const [settingWaterRate, setSettingWaterRate] = useState(String(utilitySettings.waterRate))
   const [settingInternetFee, setSettingInternetFee] = useState(String(utilitySettings.internetFee))
   const [settingTrashFee, setSettingTrashFee] = useState(String(utilitySettings.trashFee))
+  const [settingPaymentDueDay, setSettingPaymentDueDay] = useState(
+    String(utilitySettings.paymentDueDay || 25)
+  )
   const [isSavingUtility, setIsSavingUtility] = useState(false)
 
   // 4. Thông tin ngân hàng nhận thanh toán (VietQR)
-  const [bankName, setBankName] = useState('MB Bank')
-  const [bankAccount, setBankAccount] = useState('0905888999')
-  const [bankAccountHolder, setBankAccountHolder] = useState('TRAN VAN NAM')
+  const [bankName, setBankName] = useState('')
+  const [bankAccount, setBankAccount] = useState('')
+  const [bankAccountHolder, setBankAccountHolder] = useState('')
   const [isSavingBanking, setIsSavingBanking] = useState(false)
 
   // Tải cài đặt ngân hàng thực tế từ database
@@ -104,7 +100,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         if (res.settings.bankAccount) setBankAccount(res.settings.bankAccount)
         if (res.settings.bankHolderName) setBankAccountHolder(res.settings.bankHolderName)
       }
-    }).catch(() => {})
+    }).catch(() => { })
   }, [])
 
   const handleSaveBanking = async () => {
@@ -124,7 +120,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         bankAccount: bankAccount.trim(),
         bankHolderName: bankAccountHolder.trim().toUpperCase(),
       })
-      showToast('Đã lưu thông tin tài khoản ngân hàng & đồng bộ cấu hình VietQR!')
+      showToast('Đã lưu thông tin tài khoản ngân hàng')
       setActiveModal('none')
     } catch (err: any) {
       showToast(err?.message || 'Không thể lưu thông tin ngân hàng.')
@@ -133,11 +129,38 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
     }
   }
 
-  // 5. Thông báo & Nhắc nhở tự động
-  const [remindBillDueDate, setRemindBillDueDate] = useState(true)
-  const [remindDaysBefore, setRemindDaysBefore] = useState<3 | 5 | 7>(3)
-  const [remindMeterRecord, setRemindMeterRecord] = useState(true)
-  const [remindContractExpiry, setRemindContractExpiry] = useState(true)
+  // 5. Thông báo & Nhắc nhở tự động (Đồng bộ 100% với NotificationContext & CSDL)
+  const [remindBillDueDate, setRemindBillDueDate] = useState(notificationPrefs.remindOverdueBill)
+  const [remindNewAppointment, setRemindNewAppointment] = useState(notificationPrefs.remindNewAppointment)
+  const [remindMeterRecord, setRemindMeterRecord] = useState(notificationPrefs.remindMeterRecord)
+  const [remindContractExpiry, setRemindContractExpiry] = useState(notificationPrefs.remindContractExpiry)
+  const [isSavingNotif, setIsSavingNotif] = useState(false)
+
+  const handleOpenNotificationModal = () => {
+    setRemindBillDueDate(notificationPrefs.remindOverdueBill)
+    setRemindNewAppointment(notificationPrefs.remindNewAppointment)
+    setRemindMeterRecord(notificationPrefs.remindMeterRecord)
+    setRemindContractExpiry(notificationPrefs.remindContractExpiry)
+    setActiveModal('notification')
+  }
+
+  const handleSaveNotificationPrefs = async () => {
+    setIsSavingNotif(true)
+    try {
+      await updateNotificationPrefs({
+        remindOverdueBill: remindBillDueDate,
+        remindNewAppointment,
+        remindMeterRecord,
+        remindContractExpiry,
+      })
+      showToast('Đã lưu & áp dụng cấu hình thông báo!')
+      setActiveModal('none')
+    } catch {
+      showToast('Không thể lưu cấu hình thông báo.')
+    } finally {
+      setIsSavingNotif(false)
+    }
+  }
 
   // 6. Đổi mật khẩu
   const [oldPassword, setOldPassword] = useState('')
@@ -153,6 +176,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
     setSettingWaterRate(String(utilitySettings.waterRate))
     setSettingInternetFee(String(utilitySettings.internetFee))
     setSettingTrashFee(String(utilitySettings.trashFee))
+    setSettingPaymentDueDay(String(utilitySettings.paymentDueDay || 25))
     setActiveModal('utilities')
   }
 
@@ -161,9 +185,15 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
     const wRate = Number(settingWaterRate) || 0
     const netFee = Number(settingInternetFee) || 0
     const trFee = Number(settingTrashFee) || 0
+    const dueDay = Math.floor(Number(settingPaymentDueDay) || 0)
 
     if (eRate <= 0 || wRate <= 0) {
       showToast('Đơn giá điện và nước phải lớn hơn 0!')
+      return
+    }
+
+    if (dueDay < 1 || dueDay > 31) {
+      showToast('Ngày hạn thanh toán phải từ ngày 1 đến ngày 31!')
       return
     }
 
@@ -174,8 +204,9 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         waterRate: wRate,
         internetFee: netFee,
         trashFee: trFee,
+        paymentDueDay: dueDay,
       })
-      showToast('Đã lưu đơn giá dịch vụ của dãy trọ vào CSDL!')
+      showToast(`Đã lưu đơn giá & hạn thanh toán (ngày ${dueDay} hàng tháng)!`)
       setActiveModal('none')
     } catch (err: any) {
       showToast(err?.message || 'Không thể lưu cài đặt đơn giá.')
@@ -204,7 +235,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         address: houseAddress.trim(),
       })
       if (refreshRooms) await refreshRooms()
-      showToast('Đã cập nhật thông tin nhà trọ vào cơ sở dữ liệu!')
+      showToast('Đã cập nhật thông tin nhà trọ!')
       setActiveModal('none')
     } catch (err: any) {
       showToast(err?.message || 'Không thể cập nhật thông tin nhà trọ.')
@@ -236,13 +267,13 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
 
     setIsChangingPassword(true)
     try {
-      const email = user?.email || 'admin@example.com'
+      const email = user?.email || ''
       await mobileAuthApi.changePassword({
         email,
         oldPassword: oldPassword.trim(),
         newPassword: newPassword.trim(),
       })
-      showToast('Đã cập nhật mật khẩu mới cho tài khoản vào CSDL!')
+      showToast('Đã cập nhật mật khẩu mới!')
       setOldPassword('')
       setNewPassword('')
       setConfirmPassword('')
@@ -303,7 +334,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               {ownerName || 'Chủ trọ'}
             </Text>
             <Text style={styles.profileEmail} numberOfLines={1}>
-              {user?.email || 'nam.owner@example.com'}
+              {user?.email || ''}
             </Text>
             <View style={styles.roleBadge}>
               <Text style={styles.roleBadgeText}>Quản trị viên cơ sở</Text>
@@ -335,7 +366,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
             activeOpacity={0.7}
           >
             <View style={styles.rowLeft}>
-              <Text style={styles.rowTitle}>Tài khoản ngân hàng & VietQR</Text>
+              <Text style={styles.rowTitle}>Tài khoản ngân hàng</Text>
 
             </View>
             <Text style={styles.chevronIcon}>›</Text>
@@ -349,7 +380,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
             activeOpacity={0.7}
           >
             <View style={styles.rowLeft}>
-              <Text style={styles.rowTitle}>Đơn giá điện nước dãy trọ</Text>
+              <Text style={styles.rowTitle}>Đơn giá sinh hoạt</Text>
 
             </View>
             <Text style={styles.chevronIcon}>›</Text>
@@ -361,11 +392,11 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         <View style={styles.groupCard}>
           <TouchableOpacity
             style={styles.settingRow}
-            onPress={() => setActiveModal('notification')}
+            onPress={handleOpenNotificationModal}
             activeOpacity={0.7}
           >
             <View style={styles.rowLeft}>
-              <Text style={styles.rowTitle}>Cài đặt thông báo & Nhắc nợ</Text>
+              <Text style={styles.rowTitle}>Cài đặt thông báo</Text>
 
             </View>
             <Text style={styles.chevronIcon}>›</Text>
@@ -435,8 +466,9 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       {/* ============================================================== */}
       <Modal
         visible={activeModal === 'account'}
-        animationType="slide"
+        animationType="none"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={handleCloseModal}
       >
         <SafeAreaView style={styles.modalOverlay}>
@@ -470,7 +502,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               <TextInput
                 style={[styles.formInput, styles.formInputDisabled]}
                 editable={false}
-                value={user?.email || 'nam.owner@example.com'}
+                value={user?.email || ''}
               />
 
               <TouchableOpacity
@@ -501,8 +533,9 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       {/* ============================================================== */}
       <Modal
         visible={activeModal === 'house'}
-        animationType="slide"
+        animationType="none"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={handleCloseModal}
       >
         <SafeAreaView style={styles.modalOverlay}>
@@ -554,14 +587,15 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       {/* ============================================================== */}
       <Modal
         visible={activeModal === 'banking'}
-        animationType="slide"
+        animationType="none"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={handleCloseModal}
       >
         <SafeAreaView style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Tài khoản nhận thanh toán & VietQR</Text>
+              <Text style={styles.modalTitle}>Tài khoản nhận thanh toán</Text>
               <TouchableOpacity onPress={handleCloseModal}>
                 <Text style={styles.modalCloseText}>✕</Text>
               </TouchableOpacity>
@@ -639,8 +673,9 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       {/* ============================================================== */}
       <Modal
         visible={activeModal === 'notification'}
-        animationType="slide"
+        animationType="none"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={handleCloseModal}
       >
         <SafeAreaView style={styles.modalOverlay}>
@@ -654,10 +689,10 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
 
             <ScrollView style={styles.modalScroll}>
               <View style={styles.switchRow}>
-                <View style={{ flex: 1, paddingRight: 12 }}>
-                  <Text style={styles.switchLabel}>Tự động nhắc tiền trọ</Text>
-                  <Text style={styles.switchSubLabel}>
-                    Hiển thị thông báo và tổng hợp danh sách phòng đến hạn thu tiền
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={styles.switchLabel}>Thông báo quá hạn nộp tiền</Text>
+                  <Text style={styles.switchSubLabel} numberOfLines={2}>
+                    Cảnh báo các phòng đã quá hạn thanh toán tiền trọ
                   </Text>
                 </View>
                 <Switch
@@ -668,30 +703,26 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 />
               </View>
 
-              {remindBillDueDate && (
-                <View style={styles.subChoiceBox}>
-                  <Text style={styles.subChoiceLabel}>Thời điểm gửi nhắc nhở:</Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-                    {([3, 5, 7] as const).map((d) => (
-                      <TouchableOpacity
-                        key={d}
-                        style={[styles.choiceBtn, remindDaysBefore === d && styles.choiceBtnActive]}
-                        onPress={() => setRemindDaysBefore(d)}
-                      >
-                        <Text style={[styles.choiceBtnText, remindDaysBefore === d && styles.choiceBtnTextActive]}>
-                          Trước {d} ngày
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
+              <View style={[styles.switchRow, { marginTop: 7 }]}>
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={styles.switchLabel}>Lịch hẹn mới & Nhắc lịch 22h</Text>
+                  <Text style={styles.switchSubLabel} numberOfLines={2}>
+                    Báo lịch hẹn chờ duyệt và nhắc số lịch ngày mai lúc 22:00
+                  </Text>
                 </View>
-              )}
+                <Switch
+                  value={remindNewAppointment}
+                  onValueChange={setRemindNewAppointment}
+                  trackColor={{ false: '#cbd5e1', true: '#93c5fd' }}
+                  thumbColor={remindNewAppointment ? '#2563eb' : '#f8fafc'}
+                />
+              </View>
 
-              <View style={[styles.switchRow, { marginTop: 14 }]}>
-                <View style={{ flex: 1, paddingRight: 12 }}>
+              <View style={[styles.switchRow, { marginTop: 7 }]}>
+                <View style={{ flex: 1, paddingRight: 10 }}>
                   <Text style={styles.switchLabel}>Nhắc chốt chỉ số Điện & Nước</Text>
-                  <Text style={styles.switchSubLabel}>
-                    Nhắc nhở ghi công tơ điện nước vào ngày 28 đến 30 hàng tháng
+                  <Text style={styles.switchSubLabel} numberOfLines={2}>
+                    Nhắc chốt công tơ cho phòng đang thuê chưa lập HĐ cuối tháng
                   </Text>
                 </View>
                 <Switch
@@ -702,11 +733,11 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 />
               </View>
 
-              <View style={[styles.switchRow, { marginTop: 14 }]}>
-                <View style={{ flex: 1, paddingRight: 12 }}>
+              <View style={[styles.switchRow, { marginTop: 7 }]}>
+                <View style={{ flex: 1, paddingRight: 10 }}>
                   <Text style={styles.switchLabel}>Cảnh báo hợp đồng sắp hết hạn</Text>
-                  <Text style={styles.switchSubLabel}>
-                    Cảnh báo trước 15 ngày khi hợp đồng thuê phòng của khách sắp kết thúc
+                  <Text style={styles.switchSubLabel} numberOfLines={2}>
+                    Cảnh báo trước 15 ngày hoặc khi hợp đồng đã hết hạn
                   </Text>
                 </View>
                 <Switch
@@ -719,14 +750,21 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
             </ScrollView>
 
             <View style={styles.modalFooter}>
-              <TouchableOpacity style={styles.modalCancelBtn} onPress={handleCloseModal}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={handleCloseModal}
+                disabled={isSavingNotif}
+              >
                 <Text style={styles.modalCancelText}>Hủy</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={styles.modalSubmitBtn}
-                onPress={() => handleSaveModal('Đã lưu cấu hình thông báo!')}
+                style={[styles.modalSubmitBtn, isSavingNotif && { opacity: 0.6 }]}
+                onPress={handleSaveNotificationPrefs}
+                disabled={isSavingNotif}
               >
-                <Text style={styles.modalSubmitText}>Lưu cấu hình</Text>
+                <Text style={styles.modalSubmitText}>
+                  {isSavingNotif ? 'Đang lưu...' : 'Lưu cấu hình'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -738,8 +776,9 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       {/* ============================================================== */}
       <Modal
         visible={activeModal === 'appInfo'}
-        animationType="slide"
+        animationType="none"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={handleCloseModal}
       >
         <SafeAreaView style={styles.modalOverlay}>
@@ -786,8 +825,9 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       {/* ============================================================== */}
       <Modal
         visible={activeModal === 'password'}
-        animationType="slide"
+        animationType="none"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={handleCloseModal}
       >
         <SafeAreaView style={styles.modalOverlay}>
@@ -851,26 +891,22 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       {/* ============================================================== */}
       <Modal
         visible={activeModal === 'utilities'}
-        animationType="slide"
+        animationType="none"
         transparent={true}
+        statusBarTranslucent
         onRequestClose={handleCloseModal}
       >
         <SafeAreaView style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Đơn giá điện nước dãy trọ</Text>
+              <Text style={styles.modalTitle}>Đơn giá sinh hoạt</Text>
               <TouchableOpacity onPress={handleCloseModal}>
                 <Text style={styles.modalCloseText}>✕</Text>
               </TouchableOpacity>
             </View>
 
             <ScrollView style={styles.modalScroll}>
-              <View style={styles.infoBanner}>
-                <Text style={styles.infoBannerTitle}>Đơn giá mặc định toàn dãy:</Text>
-                <Text style={styles.infoBannerDesc}>
-                  Đơn giá này được lưu vào CSDL và tự động điền khi tạo phòng mới cũng như khi lập hóa đơn hàng tháng.
-                </Text>
-              </View>
+
 
               <Text style={styles.fieldLabel}>Đơn giá điện sinh hoạt (VNĐ / kWh)</Text>
               <TextInput
@@ -907,6 +943,16 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 onChangeText={setSettingTrashFee}
                 placeholder="VD: 30000"
               />
+
+              <Text style={styles.fieldLabel}>Ngày hạn thanh toán mặc định hàng tháng (1 - 31)</Text>
+              <TextInput
+                style={styles.formInput}
+                keyboardType="number-pad"
+                value={settingPaymentDueDay}
+                onChangeText={setSettingPaymentDueDay}
+                placeholder="Nhập ngày (1 - 31), VD: 25"
+                maxLength={2}
+              />
             </ScrollView>
 
             <View style={styles.modalFooter}>
@@ -923,7 +969,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 disabled={isSavingUtility}
               >
                 <Text style={styles.modalSubmitText}>
-                  {isSavingUtility ? 'Đang lưu...' : 'Lưu đơn giá CSDL'}
+                  {isSavingUtility ? 'Đang lưu...' : 'Lưu đơn giá'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -959,10 +1005,10 @@ const styles = StyleSheet.create({
   },
   header: {
     backgroundColor: '#0f172a',
-    paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingHorizontal: 20,
+    paddingTop: 10,
     paddingBottom: 14,
-    minHeight: 64,
+    height: 68,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -970,8 +1016,8 @@ const styles = StyleSheet.create({
     borderBottomColor: '#1e293b',
   },
   backBtn: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 8,
     backgroundColor: '#1e293b',
     borderWidth: 1,
@@ -980,7 +1026,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   backBtnText: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '700',
     color: '#f8fafc',
   },
@@ -988,31 +1034,33 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '700',
     color: '#f8fafc',
     letterSpacing: -0.3,
   },
   headerSubtitle: {
-    fontSize: 11,
+    fontSize: 12,
     color: '#94a3b8',
     marginTop: 2,
   },
   container: {
     flexGrow: 1,
     backgroundColor: '#f8fafc',
-    padding: 16,
-    paddingBottom: 40,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 14,
   },
   profileBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderWidth: 1,
     borderColor: '#e2e8f0',
-    marginBottom: 18,
+    marginBottom: 10,
     shadowColor: '#0f172a',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04,
@@ -1020,56 +1068,56 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   avatarCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: '#2563eb',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: 10,
   },
   avatarText: {
     color: '#ffffff',
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '800',
   },
   profileName: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
     color: '#0f172a',
   },
   profileEmail: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: '#64748b',
-    marginTop: 1,
+    marginTop: 0,
   },
   roleBadge: {
     alignSelf: 'flex-start',
     backgroundColor: '#eff6ff',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-    marginTop: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: 5,
+    marginTop: 3,
   },
   roleBadgeText: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '700',
     color: '#1d4ed8',
   },
   groupHeader: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
     color: '#64748b',
     letterSpacing: 0.6,
-    marginBottom: 8,
+    marginBottom: 4,
     marginLeft: 4,
   },
   groupCard: {
     backgroundColor: '#ffffff',
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
-    marginBottom: 16,
+    marginBottom: 10,
     overflow: 'hidden',
     shadowColor: '#0f172a',
     shadowOffset: { width: 0, height: 1 },
@@ -1081,8 +1129,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
   rowLeft: {
     flex: 1,
@@ -1238,8 +1286,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: '#f8fafc',
-    padding: 12,
-    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 9,
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
@@ -1252,7 +1301,7 @@ const styles = StyleSheet.create({
   switchSubLabel: {
     fontSize: 10,
     color: '#64748b',
-    lineHeight: 14,
+    lineHeight: 13.5,
   },
   subChoiceBox: {
     backgroundColor: '#f1f5f9',
@@ -1345,7 +1394,7 @@ const styles = StyleSheet.create({
     flex: 1.5,
     paddingVertical: 11,
     borderRadius: 8,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#0f172a',
     alignItems: 'center',
   },
   modalSubmitText: {

@@ -14,6 +14,7 @@ const appointmentRoutes = require('./routes/appointmentRoutes');
 const postRoutes = require('./routes/postRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
+const landlordAiRoutes = require('./routes/landlordAiRoutes');
 
 dotenv.config();
 
@@ -50,6 +51,7 @@ app.use('/api/appointments', appointmentRoutes);
 app.use('/api/posts', postRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/landlord-ai', landlordAiRoutes);
 
 if (require.main === module) {
   app.listen(PORT, async () => {

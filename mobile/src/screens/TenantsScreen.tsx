@@ -8,9 +8,7 @@ import {
   TouchableOpacity,
   TextInput,
   Modal,
-  Alert,
   Linking,
-  Platform,
   RefreshControl,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -351,14 +349,6 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
     })
   }
 
-  // SMS Tenant
-  const handleSmsTenant = (phone: string, name: string, roomNumber: string) => {
-    const cleanPhone = phone.replace(/\s+/g, '')
-    Linking.openURL(`sms:${cleanPhone}?body=Chào bạn ${name} (${roomNumber}), chủ trọ liên hệ bạn về phòng trọ...`).catch(() => {
-      showToast(`Không thể mở ứng dụng tin nhắn: ${phone}`)
-    })
-  }
-
   // Terminate Contract
   const handleTerminateContract = (tenant: Tenant) => {
     setConfirmConfig({
@@ -460,7 +450,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
 
         <View style={styles.headerRightGroup}>
           <TouchableOpacity style={styles.addBtn} onPress={handleOpenAddModal} activeOpacity={0.8}>
-            <Text style={styles.addBtnText}>+ Thêm khách</Text>
+            <Text style={styles.addBtnText}>Thêm khách</Text>
           </TouchableOpacity>
           <NotificationBellButton />
         </View>
@@ -676,9 +666,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
 
                             {(!item.roommates || item.roommates.length === 0) ? (
                               <View style={styles.emptyRoommatesBox}>
-                                <Text style={styles.emptyRoommatesText}>
-                                  Phòng hiện chỉ có 1 khách đại diện ký hợp đồng. Bấm "+ Thêm người" để lưu thông tin người ở cùng/ở ghép.
-                                </Text>
+
                               </View>
                             ) : (
                               <View style={styles.roommateList}>
@@ -708,7 +696,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                                             onPress={() => handleCallTenant(rm.phone!)}
                                             activeOpacity={0.7}
                                           >
-                                            <Text style={styles.roommateTagCallText}>📞 {rm.phone}</Text>
+                                            <Text style={styles.roommateTagCallText}>{rm.phone}</Text>
                                           </TouchableOpacity>
                                         ) : null}
 
@@ -748,7 +736,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                               }
                               activeOpacity={0.8}
                             >
-                              <Text style={styles.actionBillBtnText}>🧾 Lập hóa đơn tháng này</Text>
+                              <Text style={styles.actionBillBtnText}>Lập hóa đơn tháng này</Text>
                             </TouchableOpacity>
 
                             <View style={styles.cardActionsRow}>
@@ -757,7 +745,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                                 onPress={() => handleCallTenant(item.phone)}
                                 activeOpacity={0.8}
                               >
-                                <Text style={styles.actionCallBtnText}>📞 Gọi điện</Text>
+                                <Text style={styles.actionCallBtnText}>Gọi điện</Text>
                               </TouchableOpacity>
 
                               <TouchableOpacity
@@ -765,7 +753,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                                 onPress={() => handleOpenEditModal(item)}
                                 activeOpacity={0.8}
                               >
-                                <Text style={styles.actionEditBtnText}>✏️ Sửa HĐ</Text>
+                                <Text style={styles.actionEditBtnText}>Sửa HĐ</Text>
                               </TouchableOpacity>
 
                               <TouchableOpacity
@@ -773,7 +761,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                                 onPress={() => handleTerminateContract(item)}
                                 activeOpacity={0.8}
                               >
-                                <Text style={styles.actionEndBtnText}>🚪 Trả phòng</Text>
+                                <Text style={styles.actionEndBtnText}>Trả phòng</Text>
                               </TouchableOpacity>
                             </View>
                           </View>
@@ -797,32 +785,30 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                             </View>
                           </View>
 
-                          <View style={styles.terminatedActionsContainer}>
+                          <View style={styles.terminatedActionsRow}>
                             <TouchableOpacity
                               style={styles.actionReRentBtn}
                               onPress={() => handleReRentTenant(item)}
                               activeOpacity={0.8}
                             >
-                              <Text style={styles.actionReRentBtnText}>🔄 Thuê lại phòng (Tái ký HĐ)</Text>
+                              <Text style={styles.actionReRentBtnText}>Thuê lại</Text>
                             </TouchableOpacity>
 
-                            <View style={styles.terminatedActionsRow}>
-                              <TouchableOpacity
-                                style={styles.actionCallBtn}
-                                onPress={() => handleCallTenant(item.phone)}
-                                activeOpacity={0.8}
-                              >
-                                <Text style={styles.actionCallBtnText}>📞 Gọi lại</Text>
-                              </TouchableOpacity>
+                            <TouchableOpacity
+                              style={styles.actionCallBtn}
+                              onPress={() => handleCallTenant(item.phone)}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={styles.actionCallBtnText}>Gọi</Text>
+                            </TouchableOpacity>
 
-                              <TouchableOpacity
-                                style={[styles.actionDeleteBtn, { flex: 1.6, marginLeft: 8 }]}
-                                onPress={() => handleDeleteTenant(item)}
-                                activeOpacity={0.8}
-                              >
-                                <Text style={styles.actionDeleteBtnText}>🗑️ Xóa hồ sơ</Text>
-                              </TouchableOpacity>
-                            </View>
+                            <TouchableOpacity
+                              style={[styles.actionDeleteBtn, { flex: 1 }]}
+                              onPress={() => handleDeleteTenant(item)}
+                              activeOpacity={0.8}
+                            >
+                              <Text style={styles.actionDeleteBtnText}>Xóa</Text>
+                            </TouchableOpacity>
                           </View>
                         </>
                       )}
@@ -845,7 +831,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
       </ScrollView>
 
       {/* Add / Edit Tenant Modal */}
-      <Modal visible={isModalOpen} animationType="slide" transparent onRequestClose={() => setIsModalOpen(false)}>
+      <Modal visible={isModalOpen} animationType="none" transparent statusBarTranslucent onRequestClose={() => setIsModalOpen(false)}>
         <SafeAreaView style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
@@ -1049,8 +1035,9 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
       {/* Add Roommate Modal */}
       <Modal
         visible={isRoommateModalOpen}
-        animationType="slide"
+        animationType="none"
         transparent
+        statusBarTranslucent
         onRequestClose={() => setIsRoommateModalOpen(false)}
       >
         <SafeAreaView style={styles.modalOverlay}>
@@ -1115,7 +1102,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
 
               <View style={{ backgroundColor: '#eff6ff', borderRadius: 8, padding: 10, marginTop: 4, borderWidth: 1, borderColor: '#bfdbfe' }}>
                 <Text style={{ fontSize: 11, color: '#1e40af', lineHeight: 16 }}>
-                  💡 Thông tin người ở cùng được lưu vào cơ sở dữ liệu riêng, phục vụ khai báo tạm trú chính xác theo quy định.
+                  Thông tin người ở cùng được lưu vào cơ sở dữ liệu riêng, phục vụ khai báo tạm trú chính xác theo quy định.
                 </Text>
               </View>
             </ScrollView>
@@ -1577,31 +1564,24 @@ const styles = StyleSheet.create({
     color: '#0f172a',
     fontWeight: '700',
   },
-  terminatedActionsContainer: {
-    marginTop: 4,
-  },
   actionReRentBtn: {
-    backgroundColor: '#10b981',
-    paddingVertical: 10,
+    flex: 1.3,
+    backgroundColor: '#195effff',
+    paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
-    shadowColor: '#10b981',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 2,
   },
   actionReRentBtnText: {
     color: '#ffffff',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   terminatedActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    marginTop: 4,
   },
   emptyBox: {
     alignItems: 'center',
@@ -1725,7 +1705,7 @@ const styles = StyleSheet.create({
     flex: 2,
     paddingVertical: 12,
     borderRadius: 10,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#0f172a',
     alignItems: 'center',
   },
   modalSubmitText: {

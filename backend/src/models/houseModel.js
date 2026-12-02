@@ -122,11 +122,23 @@ async function ensureHouseUtilitySettingsTable() {
       water_rate DECIMAL(10,2) DEFAULT 15000.00,
       internet_fee DECIMAL(10,2) DEFAULT 100000.00,
       trash_fee DECIMAL(10,2) DEFAULT 30000.00,
+      payment_due_day INT DEFAULT 25,
+      notification_prefs TEXT DEFAULT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX idx_house_id (house_id)
     )
   `);
+  try {
+    await pool.query('ALTER TABLE house_utility_settings ADD COLUMN payment_due_day INT DEFAULT 25');
+  } catch (e) {
+    // Column already exists
+  }
+  try {
+    await pool.query('ALTER TABLE house_utility_settings ADD COLUMN notification_prefs TEXT DEFAULT NULL');
+  } catch (e) {
+    // Column already exists
+  }
 }
 
 async function getHouseUtilitySettings(houseId) {
@@ -143,9 +155,21 @@ async function getHouseUtilitySettings(houseId) {
       waterRate: 15000,
       internetFee: 100000,
       trashFee: 30000,
+      paymentDueDay: 25,
+      notificationPrefs: null,
     };
   }
   const r = rows[0];
+  let parsedPrefs = null;
+  if (r.notification_prefs) {
+    try {
+      parsedPrefs = typeof r.notification_prefs === 'string'
+        ? JSON.parse(r.notification_prefs)
+        : r.notification_prefs;
+    } catch {
+      parsedPrefs = null;
+    }
+  }
   return {
     id: r.id,
     houseId: r.house_id,
@@ -153,6 +177,8 @@ async function getHouseUtilitySettings(houseId) {
     waterRate: Number(r.water_rate) || 15000,
     internetFee: Number(r.internet_fee) || 100000,
     trashFee: Number(r.trash_fee) || 30000,
+    paymentDueDay: Number(r.payment_due_day) || 25,
+    notificationPrefs: parsedPrefs,
     updatedAt: r.updated_at,
   };
 }
@@ -160,22 +186,32 @@ async function getHouseUtilitySettings(houseId) {
 async function saveHouseUtilitySettings(houseId, settings) {
   await ensureHouseUtilitySettingsTable();
   const pool = await getPool();
+  const current = await getHouseUtilitySettings(houseId);
 
-  const electricRate = settings.electricRate !== undefined ? Number(settings.electricRate) : 3500;
-  const waterRate = settings.waterRate !== undefined ? Number(settings.waterRate) : 15000;
-  const internetFee = settings.internetFee !== undefined ? Number(settings.internetFee) : 100000;
-  const trashFee = settings.trashFee !== undefined ? Number(settings.trashFee) : 30000;
+  const electricRate = settings.electricRate !== undefined ? Number(settings.electricRate) : current.electricRate;
+  const waterRate = settings.waterRate !== undefined ? Number(settings.waterRate) : current.waterRate;
+  const internetFee = settings.internetFee !== undefined ? Number(settings.internetFee) : current.internetFee;
+  const trashFee = settings.trashFee !== undefined ? Number(settings.trashFee) : current.trashFee;
+  const rawDueDay = settings.paymentDueDay !== undefined ? Number(settings.paymentDueDay) : current.paymentDueDay;
+  const paymentDueDay = Math.min(31, Math.max(1, isNaN(rawDueDay) ? 25 : Math.floor(rawDueDay)));
+
+  const nextPrefs = settings.notificationPrefs !== undefined
+    ? settings.notificationPrefs
+    : current.notificationPrefs;
+  const prefsJson = nextPrefs ? JSON.stringify(nextPrefs) : null;
 
   await pool.query(
-    `INSERT INTO house_utility_settings (house_id, electric_rate, water_rate, internet_fee, trash_fee)
-     VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO house_utility_settings (house_id, electric_rate, water_rate, internet_fee, trash_fee, payment_due_day, notification_prefs)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        electric_rate = VALUES(electric_rate),
        water_rate = VALUES(water_rate),
        internet_fee = VALUES(internet_fee),
        trash_fee = VALUES(trash_fee),
+       payment_due_day = VALUES(payment_due_day),
+       notification_prefs = VALUES(notification_prefs),
        updated_at = CURRENT_TIMESTAMP`,
-    [houseId, electricRate, waterRate, internetFee, trashFee]
+    [houseId, electricRate, waterRate, internetFee, trashFee, paymentDueDay, prefsJson]
   );
 
   return await getHouseUtilitySettings(houseId);

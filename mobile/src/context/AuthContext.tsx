@@ -43,7 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           id: String(res.user.id),
           name: res.user.fullName || res.user.name || cleanEmail.split('@')[0],
           email: res.user.email,
-          phone: res.user.phone || '0905 888 999',
+          phone: res.user.phone || '',
           role: res.user.role || 'landlord',
           avatar: res.user.avatar || `https://api.dicebear.com/7.x/bottts/png?seed=${cleanEmail}`,
         })

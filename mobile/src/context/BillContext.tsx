@@ -24,6 +24,7 @@ const DEFAULT_UTILITY_SETTINGS: UtilitySettings = {
   waterRate: 15000,
   internetFee: 100000,
   trashFee: 30000,
+  paymentDueDay: 25,
 }
 
 const BillContext = createContext<BillContextType | undefined>(undefined)
@@ -85,6 +86,7 @@ export function BillProvider({ children }: { children: React.ReactNode }) {
           waterRate: Number(utilRes.settings.waterRate) || 15000,
           internetFee: Number(utilRes.settings.internetFee) || 100000,
           trashFee: Number(utilRes.settings.trashFee) || 30000,
+          paymentDueDay: Number(utilRes.settings.paymentDueDay) || 25,
         })
       }
     } catch (e: any) {

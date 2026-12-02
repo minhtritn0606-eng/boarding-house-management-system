@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   View,
   Text,
@@ -10,19 +10,114 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Modal,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../context/AuthContext'
+import { mobileAuthApi } from '../services/api'
+import InAppToast from '../components/InAppToast'
 
 export default function AuthScreen() {
   const { login, register, isLoading } = useAuth()
 
   const [activeTab, setActiveTab] = useState<'login' | 'register'>('login')
   const [errorMessage, setErrorMessage] = useState('')
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
+  const showToast = (msg: string) => {
+    setToastMessage(msg)
+    setTimeout(() => setToastMessage(null), 3000)
+  }
 
   // Login form state
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPassword, setLoginPassword] = useState('')
+
+  // Forgot password modal state
+  const [isForgotOpen, setIsForgotOpen] = useState(false)
+  const [forgotStep, setForgotStep] = useState<1 | 2>(1)
+  const [forgotEmail, setForgotEmail] = useState('')
+  const [forgotOtp, setForgotOtp] = useState('')
+  const [forgotNewPassword, setForgotNewPassword] = useState('')
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('')
+  const [forgotLoading, setForgotLoading] = useState(false)
+  const [forgotInfo, setForgotInfo] = useState('')
+  const [forgotDevOtp, setForgotDevOtp] = useState<string | null>(null)
+  const [resendCooldown, setResendCooldown] = useState(0)
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [resendCooldown])
+
+  const handleOpenForgot = () => {
+    setForgotEmail(loginEmail.trim())
+    setForgotOtp('')
+    setForgotNewPassword('')
+    setForgotConfirmPassword('')
+    setForgotInfo('')
+    setForgotDevOtp(null)
+    setForgotStep(1)
+    setIsForgotOpen(true)
+  }
+
+  const handleSendOtp = async () => {
+    const cleanEmail = forgotEmail.trim().toLowerCase()
+    if (!cleanEmail) {
+      showToast('Vui lòng nhập email đã đăng ký')
+      return
+    }
+    setForgotLoading(true)
+    try {
+      const res = await mobileAuthApi.forgotPassword(cleanEmail)
+      setForgotInfo(res.message || 'Đã gửi mã OTP 6 số tới email của bạn.')
+      setForgotDevOtp(res.devOtp || null)
+      setForgotStep(2)
+      setResendCooldown(60)
+      showToast('Đã gửi mã OTP tới email của bạn')
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể gửi mã OTP lúc này')
+    } finally {
+      setForgotLoading(false)
+    }
+  }
+
+  const handleResetPassword = async () => {
+    const cleanEmail = forgotEmail.trim().toLowerCase()
+    const cleanOtp = forgotOtp.trim()
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      showToast('Mã OTP phải gồm đúng 6 chữ số')
+      return
+    }
+    if (forgotNewPassword.length < 6) {
+      showToast('Mật khẩu mới phải có ít nhất 6 ký tự')
+      return
+    }
+    if (forgotNewPassword !== forgotConfirmPassword) {
+      showToast('Mật khẩu xác nhận không khớp')
+      return
+    }
+
+    setForgotLoading(true)
+    try {
+      const res = await mobileAuthApi.resetPassword({
+        email: cleanEmail,
+        otp: cleanOtp,
+        newPassword: forgotNewPassword,
+      })
+      setIsForgotOpen(false)
+      setLoginEmail(cleanEmail)
+      setLoginPassword('')
+      setErrorMessage('')
+      showToast(res.message || 'Đặt lại mật khẩu thành công!')
+    } catch (err: any) {
+      showToast(err?.message || 'Đặt lại mật khẩu thất bại')
+    } finally {
+      setForgotLoading(false)
+    }
+  }
 
   // Register form state
   const [regName, setRegName] = useState('')
@@ -166,6 +261,13 @@ export default function AuthScreen() {
                     onChangeText={setLoginPassword}
                     secureTextEntry
                   />
+                  <TouchableOpacity
+                    style={styles.forgotLinkBtn}
+                    onPress={handleOpenForgot}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={styles.forgotLinkText}>Quên mật khẩu?</Text>
+                  </TouchableOpacity>
                 </View>
 
                 <TouchableOpacity
@@ -354,6 +456,173 @@ export default function AuthScreen() {
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Modal Quên mật khẩu (OTP 6 số qua Email) */}
+      <Modal
+        visible={isForgotOpen}
+        animationType="none"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (!forgotLoading) setIsForgotOpen(false)
+        }}
+      >
+        <SafeAreaView style={styles.forgotOverlay}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.forgotKeyboardWrap}
+          >
+            <View style={styles.forgotCard}>
+              <View style={styles.forgotHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.forgotTitle}>Quên mật khẩu</Text>
+                  <Text style={styles.forgotSubtitle}>
+                    {forgotStep === 1
+                      ? 'Nhập email tài khoản để nhận mã xác nhận'
+                      : `Mã xác nhận đã gửi tới ${forgotEmail.trim().toLowerCase()}`}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.forgotCloseBtn}
+                  onPress={() => !forgotLoading && setIsForgotOpen(false)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Text style={styles.forgotCloseText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Step progress bar */}
+              <View style={styles.forgotStepBar}>
+                <View style={[styles.forgotStepSegment, styles.forgotStepSegmentActive]} />
+                <View
+                  style={[
+                    styles.forgotStepSegment,
+                    forgotStep === 2 && styles.forgotStepSegmentActive,
+                  ]}
+                />
+              </View>
+
+              <ScrollView
+                contentContainerStyle={styles.forgotBody}
+                keyboardShouldPersistTaps="handled"
+              >
+                {forgotStep === 1 ? (
+                  <View style={styles.forgotForm}>
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.label}>Email đã đăng ký</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={forgotEmail}
+                        onChangeText={setForgotEmail}
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                      />
+                    </View>
+                    <Text style={styles.forgotHint}>
+                      Hệ thống sẽ gửi mã OTP gồm 6 chữ số (hiệu lực 10 phút) tới hòm thư của bạn.
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.forgotForm}>
+                    {forgotInfo ? (
+                      <View style={styles.forgotInfoBox}>
+                        <Text style={styles.forgotInfoText}>{forgotInfo}</Text>
+                        {forgotDevOtp ? (
+                          <Text style={styles.forgotDevOtpText}>
+                            Mã OTP thử nghiệm: {forgotDevOtp}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ) : null}
+
+                    <View style={styles.inputGroup}>
+                      <View style={styles.otpLabelRow}>
+                        <Text style={styles.label}>Mã xác nhận OTP (6 số)</Text>
+                        <TouchableOpacity
+                          disabled={resendCooldown > 0 || forgotLoading}
+                          onPress={handleSendOtp}
+                        >
+                          <Text
+                            style={[
+                              styles.resendText,
+                              resendCooldown > 0 && { color: '#94a3b8' },
+                            ]}
+                          >
+                            {resendCooldown > 0 ? `Gửi lại (${resendCooldown}s)` : 'Gửi lại mã'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                      <TextInput
+                        style={[styles.input, styles.otpInput]}
+                        value={forgotOtp}
+                        onChangeText={(val) => setForgotOtp(val.replace(/[^\d]/g, '').slice(0, 6))}
+                        keyboardType="number-pad"
+                        maxLength={6}
+                      />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.label}>Mật khẩu mới (tối thiểu 6 ký tự)</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={forgotNewPassword}
+                        onChangeText={setForgotNewPassword}
+                        secureTextEntry
+                      />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.label}>Xác nhận mật khẩu mới</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={forgotConfirmPassword}
+                        onChangeText={setForgotConfirmPassword}
+                        secureTextEntry
+                      />
+                    </View>
+                  </View>
+                )}
+              </ScrollView>
+
+              <View style={styles.forgotFooter}>
+                <TouchableOpacity
+                  style={styles.forgotCancelBtn}
+                  onPress={() => {
+                    if (forgotStep === 2) {
+                      setForgotStep(1)
+                    } else {
+                      setIsForgotOpen(false)
+                    }
+                  }}
+                  disabled={forgotLoading}
+                >
+                  <Text style={styles.forgotCancelText}>
+                    {forgotStep === 2 ? 'Quay lại' : 'Hủy'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.forgotSubmitBtn, forgotLoading && { opacity: 0.65 }]}
+                  onPress={forgotStep === 1 ? handleSendOtp : handleResetPassword}
+                  disabled={forgotLoading}
+                  activeOpacity={0.85}
+                >
+                  {forgotLoading ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Text style={styles.forgotSubmitText}>
+                      {forgotStep === 1 ? 'Gửi mã OTP' : 'Đặt lại mật khẩu'}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+          <InAppToast message={toastMessage} />
+        </SafeAreaView>
+      </Modal>
+
+      <InAppToast message={toastMessage} />
     </SafeAreaView>
   )
 }
@@ -603,5 +872,161 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#64748b',
     lineHeight: 16,
+  },
+  forgotLinkBtn: {
+    alignSelf: 'flex-end',
+    marginTop: 6,
+    paddingVertical: 2,
+  },
+  forgotLinkText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#2563eb',
+  },
+  forgotOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.7)',
+    justifyContent: 'flex-end',
+  },
+  forgotKeyboardWrap: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  forgotCard: {
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '85%',
+    overflow: 'hidden',
+  },
+  forgotHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  forgotTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0f172a',
+  },
+  forgotSubtitle: {
+    fontSize: 11.5,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  forgotCloseBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  forgotCloseText: {
+    fontSize: 13,
+    color: '#64748b',
+    fontWeight: '700',
+  },
+  forgotStepBar: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+  },
+  forgotStepSegment: {
+    flex: 1,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#e2e8f0',
+  },
+  forgotStepSegmentActive: {
+    backgroundColor: '#0f172a',
+  },
+  forgotBody: {
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  forgotForm: {
+    gap: 12,
+  },
+  forgotHint: {
+    fontSize: 12,
+    color: '#64748b',
+    lineHeight: 17,
+  },
+  forgotInfoBox: {
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 12,
+  },
+  forgotInfoText: {
+    fontSize: 12,
+    color: '#1e3a8a',
+    lineHeight: 17,
+  },
+  forgotDevOtpText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0f172a',
+    marginTop: 6,
+  },
+  otpLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  resendText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2563eb',
+  },
+  otpInput: {
+    letterSpacing: 6,
+    fontSize: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  forgotFooter: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: Platform.OS === 'ios' ? 24 : 16,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+    gap: 10,
+  },
+  forgotCancelBtn: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  forgotCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#64748b',
+  },
+  forgotSubmitBtn: {
+    flex: 2,
+    backgroundColor: '#0f172a',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  forgotSubmitText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#ffffff',
   },
 })

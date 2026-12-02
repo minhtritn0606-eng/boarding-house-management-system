@@ -41,10 +41,14 @@ export interface BillItem {
   note?: string
 }
 
+export type UtilityFeeUnit = 'room' | 'person'
+
 export interface UtilitySettings {
-  electricRate: number  // VNĐ / kWh
-  waterRate: number     // VNĐ / m3
-  internetFee: number   // VNĐ / tháng
-  trashFee: number      // VNĐ / tháng
-  paymentDueDay: number // Ngày hạn thanh toán mặc định hàng tháng (1 - 31)
+  electricRate: number         // VNĐ / kWh
+  waterRate: number            // VNĐ / m3
+  internetFee: number          // VNĐ / tháng
+  trashFee: number             // VNĐ / tháng
+  internetUnit: UtilityFeeUnit // Tính theo 'room' (phòng) hoặc 'person' (người)
+  trashUnit: UtilityFeeUnit    // Tính theo 'room' (phòng) hoặc 'person' (người)
+  paymentDueDay: number        // Ngày hạn thanh toán mặc định hàng tháng (1 - 31)
 }

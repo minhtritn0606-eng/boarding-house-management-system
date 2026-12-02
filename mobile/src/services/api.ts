@@ -151,6 +151,25 @@ export const mobileAuthApi = {
       body: JSON.stringify(data),
     })
   },
+
+  forgotPassword: async (email: string) => {
+    return await mobileRequest<{
+      success: boolean
+      message: string
+      mode?: string
+      devOtp?: string
+    }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    })
+  },
+
+  resetPassword: async (data: { email: string; otp: string; newPassword: string }) => {
+    return await mobileRequest<{ success: boolean; message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  },
 }
 
 // ================= HOUSES =================

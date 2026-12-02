@@ -81,6 +81,12 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
   const [settingWaterRate, setSettingWaterRate] = useState(String(utilitySettings.waterRate))
   const [settingInternetFee, setSettingInternetFee] = useState(String(utilitySettings.internetFee))
   const [settingTrashFee, setSettingTrashFee] = useState(String(utilitySettings.trashFee))
+  const [settingInternetUnit, setSettingInternetUnit] = useState<'room' | 'person'>(
+    utilitySettings.internetUnit || 'room'
+  )
+  const [settingTrashUnit, setSettingTrashUnit] = useState<'room' | 'person'>(
+    utilitySettings.trashUnit || 'room'
+  )
   const [settingPaymentDueDay, setSettingPaymentDueDay] = useState(
     String(utilitySettings.paymentDueDay || 25)
   )
@@ -176,6 +182,8 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
     setSettingWaterRate(String(utilitySettings.waterRate))
     setSettingInternetFee(String(utilitySettings.internetFee))
     setSettingTrashFee(String(utilitySettings.trashFee))
+    setSettingInternetUnit(utilitySettings.internetUnit || 'room')
+    setSettingTrashUnit(utilitySettings.trashUnit || 'room')
     setSettingPaymentDueDay(String(utilitySettings.paymentDueDay || 25))
     setActiveModal('utilities')
   }
@@ -204,6 +212,8 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         waterRate: wRate,
         internetFee: netFee,
         trashFee: trFee,
+        internetUnit: settingInternetUnit,
+        trashUnit: settingTrashUnit,
         paymentDueDay: dueDay,
       })
       showToast(`Đã lưu đơn giá & hạn thanh toán (ngày ${dueDay} hàng tháng)!`)
@@ -486,7 +496,6 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 style={styles.formInput}
                 value={ownerName}
                 onChangeText={setOwnerName}
-                placeholder="VD: Trần Văn Nam"
               />
 
               <Text style={styles.fieldLabel}>Số điện thoại liên hệ</Text>
@@ -495,7 +504,6 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 keyboardType="phone-pad"
                 value={ownerPhone}
                 onChangeText={setOwnerPhone}
-                placeholder="VD: 0905 888 999"
               />
 
               <Text style={styles.fieldLabel}>Email đăng nhập (Không thay đổi)</Text>
@@ -509,7 +517,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 style={styles.linkButton}
                 onPress={() => setActiveModal('password')}
               >
-                <Text style={styles.linkButtonText}>Đổi mật khẩu tài khoản ➔</Text>
+                <Text style={styles.linkButtonText}>Đổi mật khẩu tài khoản</Text>
               </TouchableOpacity>
             </ScrollView>
 
@@ -525,6 +533,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -579,6 +588,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -665,6 +675,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -768,6 +779,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -804,7 +816,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 <Text style={styles.infoCardLine}>• Ứng dụng di động: React Native & TypeScript</Text>
                 <Text style={styles.infoCardLine}>• Máy chủ dịch vụ: Node.js, Express REST API</Text>
                 <Text style={styles.infoCardLine}>• Cơ sở dữ liệu: MySQL RDBMS quan hệ</Text>
-                <Text style={styles.infoCardLine}>• Trạng thái máy chủ: 🟢 Hoạt động bình thường</Text>
+                <Text style={styles.infoCardLine}>• Trạng thái máy chủ: Hoạt động bình thường</Text>
               </View>
             </ScrollView>
 
@@ -817,6 +829,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -883,6 +896,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -926,23 +940,103 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 placeholder="VD: 15000"
               />
 
-              <Text style={styles.fieldLabel}>Phí Internet / Wifi (VNĐ / tháng / phòng)</Text>
-              <TextInput
-                style={styles.formInput}
-                keyboardType="numeric"
-                value={settingInternetFee}
-                onChangeText={setSettingInternetFee}
-                placeholder="VD: 100000"
-              />
+              <Text style={styles.fieldLabel}>
+                Phí Internet / Wifi (VNĐ / tháng / {settingInternetUnit === 'person' ? 'người' : 'phòng'})
+              </Text>
+              <View style={styles.feeUnitRow}>
+                <TextInput
+                  style={[styles.formInput, { flex: 1 }]}
+                  keyboardType="numeric"
+                  value={settingInternetFee}
+                  onChangeText={setSettingInternetFee}
+                  placeholder="VD: 100000"
+                />
+                <View style={styles.unitToggleGroup}>
+                  <TouchableOpacity
+                    style={[
+                      styles.unitToggleBtn,
+                      settingInternetUnit === 'room' && styles.unitToggleBtnActive,
+                    ]}
+                    onPress={() => setSettingInternetUnit('room')}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.unitToggleText,
+                        settingInternetUnit === 'room' && styles.unitToggleTextActive,
+                      ]}
+                    >
+                      Phòng
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.unitToggleBtn,
+                      settingInternetUnit === 'person' && styles.unitToggleBtnActive,
+                    ]}
+                    onPress={() => setSettingInternetUnit('person')}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.unitToggleText,
+                        settingInternetUnit === 'person' && styles.unitToggleTextActive,
+                      ]}
+                    >
+                      Người
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
 
-              <Text style={styles.fieldLabel}>Phí thu gom rác & Vệ sinh (VNĐ / tháng / phòng)</Text>
-              <TextInput
-                style={styles.formInput}
-                keyboardType="numeric"
-                value={settingTrashFee}
-                onChangeText={setSettingTrashFee}
-                placeholder="VD: 30000"
-              />
+              <Text style={styles.fieldLabel}>
+                Phí thu gom rác & Vệ sinh (VNĐ / tháng / {settingTrashUnit === 'person' ? 'người' : 'phòng'})
+              </Text>
+              <View style={styles.feeUnitRow}>
+                <TextInput
+                  style={[styles.formInput, { flex: 1 }]}
+                  keyboardType="numeric"
+                  value={settingTrashFee}
+                  onChangeText={setSettingTrashFee}
+                  placeholder="VD: 30000"
+                />
+                <View style={styles.unitToggleGroup}>
+                  <TouchableOpacity
+                    style={[
+                      styles.unitToggleBtn,
+                      settingTrashUnit === 'room' && styles.unitToggleBtnActive,
+                    ]}
+                    onPress={() => setSettingTrashUnit('room')}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.unitToggleText,
+                        settingTrashUnit === 'room' && styles.unitToggleTextActive,
+                      ]}
+                    >
+                      Phòng
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.unitToggleBtn,
+                      settingTrashUnit === 'person' && styles.unitToggleBtnActive,
+                    ]}
+                    onPress={() => setSettingTrashUnit('person')}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.unitToggleText,
+                        settingTrashUnit === 'person' && styles.unitToggleTextActive,
+                      ]}
+                    >
+                      Người
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
 
               <Text style={styles.fieldLabel}>Ngày hạn thanh toán mặc định hàng tháng (1 - 31)</Text>
               <TextInput
@@ -974,6 +1068,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -1219,6 +1314,38 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     fontSize: 13,
     color: '#0f172a',
+  },
+  feeUnitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  unitToggleGroup: {
+    flexDirection: 'row',
+    backgroundColor: '#f1f5f9',
+    borderRadius: 8,
+    padding: 2,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  unitToggleBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unitToggleBtnActive: {
+    backgroundColor: '#0f172a',
+  },
+  unitToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  unitToggleTextActive: {
+    color: '#ffffff',
+    fontWeight: '700',
   },
   formInputDisabled: {
     backgroundColor: '#f1f5f9',

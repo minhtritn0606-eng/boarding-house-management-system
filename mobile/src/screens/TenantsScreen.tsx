@@ -278,7 +278,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   }
 
   // Save Tenant
-  const handleSaveTenant = () => {
+  const handleSaveTenant = async () => {
     if (!formName.trim()) {
       showToast('Vui lòng nhập họ và tên khách thuê!')
       return
@@ -326,20 +326,23 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
       notes: formNotes.trim() || undefined,
     }
 
-    if (editingTenant) {
-      updateTenant(editingTenant.id, tenantPayload)
-      if (isReRenting) {
-        showToast(`Khách ${formName} đã được nhận vào phòng ${formRoomNumber} thành công!`)
+    try {
+      if (editingTenant) {
+        await updateTenant(editingTenant.id, tenantPayload)
+        if (isReRenting) {
+          showToast(`Khách ${formName} đã được nhận vào phòng ${formRoomNumber} thành công!`)
+        } else {
+          showToast('Đã cập nhật thông tin khách thuê!')
+        }
       } else {
-        showToast('Đã cập nhật thông tin khách thuê!')
+        await addTenant(tenantPayload)
+        showToast('Đã thêm khách thuê và hợp đồng mới thành công!')
       }
-    } else {
-      addTenant(tenantPayload)
-      showToast('Đã thêm khách thuê và hợp đồng mới thành công!')
+      setIsModalOpen(false)
+      setIsReRenting(false)
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể lưu hợp đồng khách thuê. Vui lòng thử lại!')
     }
-
-    setIsModalOpen(false)
-    setIsReRenting(false)
   }
 
   // Call Tenant
@@ -488,8 +491,8 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
         <View style={styles.statusFilterBar}>
           {[
             { id: 'all', label: `Tất cả (${tenants.length})` },
-            { id: 'active', label: `🟢 Đang thuê (${activeCount})` },
-            { id: 'terminated', label: `🔴 Đã thanh lý (${terminatedCount})` },
+            { id: 'active', label: `Đang thuê (${activeCount})` },
+            { id: 'terminated', label: `Đã thanh lý (${terminatedCount})` },
           ].map((st) => (
             <TouchableOpacity
               key={st.id}
@@ -632,14 +635,19 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
 
                             {item.notes ? (
                               <View style={styles.noteBox}>
-                                <Text style={styles.noteText}>📝 {item.notes}</Text>
+                                <Text style={styles.noteText}>Ghi chú: {item.notes}</Text>
                               </View>
                             ) : null}
                           </View>
 
                           {/* Người ở cùng (Roommates Section) */}
                           <View style={styles.roommatesSection}>
-                            <View style={styles.roommatesHeaderRow}>
+                            <View
+                              style={[
+                                styles.roommatesHeaderRow,
+                                (!item.roommates || item.roommates.length === 0) && { marginBottom: 0 },
+                              ]}
+                            >
                               <View style={{ flex: 1 }}>
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                   <Text style={styles.roommatesTitle}>
@@ -651,9 +659,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                                     </Text>
                                   </View>
                                 </View>
-                                <Text style={styles.roommatesSubtitle}>
-                                  Khai báo tạm trú & đối chiếu CCCD
-                                </Text>
+
                               </View>
                               <TouchableOpacity
                                 style={styles.addRoommateBtn}
@@ -664,11 +670,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                               </TouchableOpacity>
                             </View>
 
-                            {(!item.roommates || item.roommates.length === 0) ? (
-                              <View style={styles.emptyRoommatesBox}>
-
-                              </View>
-                            ) : (
+                            {item.roommates && item.roommates.length > 0 ? (
                               <View style={styles.roommateList}>
                                 {item.roommates.map((rm) => (
                                   <View key={rm.id} style={styles.roommateItem}>
@@ -716,7 +718,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                                   </View>
                                 ))}
                               </View>
-                            )}
+                            ) : null}
                           </View>
 
                           {/* Action Buttons (Đã bỏ nút nhắn tin) */}
@@ -951,7 +953,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                           isRented && { color: '#94a3b8' },
                         ]}
                       >
-                        {r.roomNumber} {isAvailable ? '• Trống 🟢' : '• Đang thuê 🔒'}
+                        {r.roomNumber} {isAvailable ? '• Trống' : '• Đang thuê'}
                       </Text>
                     </TouchableOpacity>
                   )
@@ -1029,6 +1031,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -1125,6 +1128,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -1464,9 +1468,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actionBillBtn: {
-    backgroundColor: '#eff6ff',
+    backgroundColor: '#f1f5f9',
     borderWidth: 1,
-    borderColor: '#bfdbfe',
+    borderColor: '#e2e8f0',
     paddingVertical: 9,
     borderRadius: 8,
     alignItems: 'center',
@@ -1474,13 +1478,13 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   actionBillBtnText: {
-    color: '#1d4ed8',
+    color: '#334155',
     fontSize: 12,
     fontWeight: '700',
   },
   actionCallBtn: {
     flex: 1,
-    backgroundColor: '#10b981',
+    backgroundColor: '#059669',
     paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',
@@ -1494,6 +1498,8 @@ const styles = StyleSheet.create({
   actionEditBtn: {
     flex: 1,
     backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
     paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',
@@ -1508,12 +1514,14 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: '#fee2e2',
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
     alignItems: 'center',
     justifyContent: 'center',
   },
   actionEndBtnText: {
-    color: '#dc2626',
+    color: '#334155',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1521,7 +1529,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: '#fee2e2',
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1566,7 +1576,7 @@ const styles = StyleSheet.create({
   },
   actionReRentBtn: {
     flex: 1.3,
-    backgroundColor: '#195effff',
+    backgroundColor: '#2563eb',
     paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',

@@ -122,11 +122,26 @@ async function createTenant({
 
   // Create contract record and occupy room
   if (targetRoomId) {
-    const contractNum = `HD-${new Date().getFullYear()}-${targetRoomId}`;
+    const uniqueSuffix = String(Date.now()).slice(-4);
+    const contractNum = `HD-${new Date().getFullYear()}-${targetRoomId}-${uniqueSuffix}`;
     const startDate = rentStartDate || new Date().toISOString().split('T')[0];
     const endDate = rentEndDate || '2027-12-31';
     const depAmt = Number(deposit) || Number(monthlyRent) || 2500000;
     const rentAmt = Number(monthlyRent) || Number(deposit) || 2500000;
+
+    // Resolve actual landlord_id from the room's boarding house if available
+    let effectiveLandlordId = landlordId;
+    try {
+      const [roomHouseRows] = await pool.query(
+        `SELECT h.landlord_id FROM rooms r
+         LEFT JOIN boarding_houses h ON r.boarding_house_id = h.id
+         WHERE r.id = ? LIMIT 1`,
+        [targetRoomId]
+      );
+      if (roomHouseRows.length > 0 && roomHouseRows[0].landlord_id) {
+        effectiveLandlordId = roomHouseRows[0].landlord_id;
+      }
+    } catch {}
 
     try {
       await pool.query(
@@ -137,7 +152,7 @@ async function createTenant({
       await pool.query(
         `INSERT INTO contracts (contract_number, landlord_id, tenant_id, room_id, start_date, end_date, deposit_amount, rent_amount, status, note)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
-        [contractNum, landlordId, tenantId, targetRoomId, startDate, endDate, depAmt, rentAmt, note || null]
+        [contractNum, effectiveLandlordId, tenantId, targetRoomId, startDate, endDate, depAmt, rentAmt, note || null]
       );
 
       await pool.query("UPDATE rooms SET status = 'rented' WHERE id = ?", [targetRoomId]);
@@ -362,8 +377,13 @@ async function updateTenant(id, updates) {
     }
   }
 
-  // Handle room reassignment if roomId or roomNumber provided
-  if (updates.roomId || updates.roomNumber) {
+  const isTerminating =
+    updates.status === 'terminated' ||
+    updates.status === 'expired' ||
+    updates.status === 'cancelled';
+
+  // Handle room assignment / re-rent / contract update when NOT terminating
+  if (!isTerminating && (updates.roomId || updates.roomNumber)) {
     let targetRoomId = null;
     if (updates.roomId && !isNaN(Number(updates.roomId))) {
       targetRoomId = Number(updates.roomId);
@@ -379,41 +399,88 @@ async function updateTenant(id, updates) {
     }
 
     if (targetRoomId) {
-      // Deactivate older contracts
-      const [oldContracts] = await pool.query('SELECT room_id FROM contracts WHERE tenant_id = ?', [id]);
-      await pool.query("UPDATE contracts SET status = 'cancelled' WHERE tenant_id = ?", [id]);
-      for (const c of oldContracts) {
-        if (c.room_id) {
-          await pool.query("UPDATE rooms SET status = 'available' WHERE id = ?", [c.room_id]);
+      // Lấy landlord_id thực tế từ phòng hoặc từ bản ghi tenant (tránh hardcode 1 gây lỗi FK)
+      let effectiveLandlordId = null;
+      const [roomRows] = await pool.query(
+        `SELECT h.landlord_id FROM rooms r
+         LEFT JOIN boarding_houses h ON r.boarding_house_id = h.id
+         WHERE r.id = ? LIMIT 1`,
+        [targetRoomId]
+      );
+      if (roomRows.length > 0 && roomRows[0].landlord_id) {
+        effectiveLandlordId = roomRows[0].landlord_id;
+      } else {
+        const [tenantRows] = await pool.query('SELECT landlord_id FROM tenants WHERE id = ? LIMIT 1', [id]);
+        if (tenantRows.length > 0 && tenantRows[0].landlord_id) {
+          effectiveLandlordId = tenantRows[0].landlord_id;
         }
       }
+      if (!effectiveLandlordId) {
+        const [anyLandlord] = await pool.query('SELECT id FROM landlords ORDER BY id ASC LIMIT 1');
+        effectiveLandlordId = anyLandlord.length > 0 ? anyLandlord[0].id : 1;
+      }
 
-      const contractNum = `HD-${new Date().getFullYear()}-${targetRoomId}`;
       const startDate = updates.rentStartDate || new Date().toISOString().split('T')[0];
       const endDate = updates.rentEndDate || '2027-12-31';
       const depAmt = Number(updates.deposit) || Number(updates.monthlyRent) || 2500000;
       const rentAmt = Number(updates.monthlyRent) || Number(updates.deposit) || 2500000;
 
-      await pool.query(
-        `INSERT INTO contracts (contract_number, landlord_id, tenant_id, room_id, start_date, end_date, deposit_amount, rent_amount, status)
-         VALUES (?, 1, ?, ?, ?, ?, ?, ?, 'active')`,
-        [contractNum, id, targetRoomId, startDate, endDate, depAmt, rentAmt]
+      // Kiểm tra xem khách có đang có hợp đồng active ở CHÍNH phòng này không
+      const [existingActiveSameRoom] = await pool.query(
+        "SELECT id FROM contracts WHERE tenant_id = ? AND room_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1",
+        [id, targetRoomId]
       );
-      await pool.query("UPDATE rooms SET status = 'rented' WHERE id = ?", [targetRoomId]);
-    }
-  }
 
-  if (updates.status === 'active') {
+      if (existingActiveSameRoom.length > 0) {
+        // Cập nhật trực tiếp hợp đồng đang hiệu lực (không tạo bản ghi trùng)
+        await pool.query(
+          `UPDATE contracts
+           SET start_date = ?, end_date = ?, deposit_amount = ?, rent_amount = ?, status = 'active'
+           WHERE id = ?`,
+          [startDate, endDate, depAmt, rentAmt, existingActiveSameRoom[0].id]
+        );
+        await pool.query("UPDATE rooms SET status = 'rented' WHERE id = ?", [targetRoomId]);
+      } else {
+        // Trường hợp TÁI HỢP ĐỒNG (thuê lại) hoặc chuyển sang phòng khác
+        const [oldContracts] = await pool.query(
+          "SELECT room_id FROM contracts WHERE tenant_id = ? AND status = 'active'",
+          [id]
+        );
+        await pool.query("UPDATE contracts SET status = 'cancelled' WHERE tenant_id = ? AND status = 'active'", [id]);
+        for (const c of oldContracts) {
+          if (c.room_id && Number(c.room_id) !== Number(targetRoomId)) {
+            await pool.query("UPDATE rooms SET status = 'available' WHERE id = ?", [c.room_id]);
+          }
+        }
+
+        // Hủy các hợp đồng active cũ (nếu còn sót) của chính phòng mới trước khi tạo hợp đồng mới
+        await pool.query(
+          "UPDATE contracts SET status = 'cancelled' WHERE room_id = ? AND status = 'active'",
+          [targetRoomId]
+        );
+
+        const uniqueSuffix = String(Date.now()).slice(-4);
+        const contractNum = `HD-${new Date().getFullYear()}-${targetRoomId}-${uniqueSuffix}`;
+
+        await pool.query(
+          `INSERT INTO contracts (contract_number, landlord_id, tenant_id, room_id, start_date, end_date, deposit_amount, rent_amount, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+          [contractNum, effectiveLandlordId, id, targetRoomId, startDate, endDate, depAmt, rentAmt]
+        );
+        await pool.query("UPDATE rooms SET status = 'rented' WHERE id = ?", [targetRoomId]);
+      }
+    }
+  } else if (updates.status === 'active') {
     await pool.query("UPDATE contracts SET status = 'active' WHERE tenant_id = ? ORDER BY id DESC LIMIT 1", [id]);
   }
 
-  if (updates.status === 'terminated' || updates.status === 'expired' || updates.status === 'cancelled') {
+  if (isTerminating) {
     try {
-    await pool.query('DELETE FROM tenant_roommates WHERE tenant_id = ?', [id]);
-  } catch (e) {
-    // ignore
-  }
-  const [contracts] = await pool.query('SELECT room_id FROM contracts WHERE tenant_id = ?', [id]);
+      await pool.query('DELETE FROM tenant_roommates WHERE tenant_id = ?', [id]);
+    } catch (e) {
+      // ignore
+    }
+    const [contracts] = await pool.query('SELECT room_id FROM contracts WHERE tenant_id = ?', [id]);
     await pool.query("UPDATE contracts SET status = 'cancelled' WHERE tenant_id = ?", [id]);
     for (const c of contracts) {
       if (c.room_id) {

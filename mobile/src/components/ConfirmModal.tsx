@@ -39,7 +39,7 @@ export default function ConfirmModal({
         return '#d97706'
       case 'primary':
       default:
-        return '#2563eb'
+        return '#0f172a'
     }
   }
 

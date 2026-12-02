@@ -227,7 +227,84 @@ async function sendRejectionEmail({ toEmail, fullName, reason }) {
   }
 }
 
+/**
+ * Gửi email mã OTP 6 số đặt lại mật khẩu
+ */
+async function sendPasswordResetOtpEmail({ toEmail, fullName, otpCode }) {
+  const subject = `[Mã xác nhận ${otpCode}] Yêu cầu đặt lại mật khẩu - BoardingHouse`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head>
+      <meta charset="UTF-8">
+      <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #1e293b; margin: 0; padding: 0; background-color: #f8fafc; }
+        .container { max-width: 560px; margin: 28px auto; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; }
+        .header { background-color: #0f172a; color: #f8fafc; padding: 24px 24px; text-align: center; }
+        .header h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.2px; }
+        .content { padding: 28px 24px; }
+        .otp-box { background-color: #f8fafc; border: 1px dashed #94a3b8; border-radius: 10px; padding: 18px; text-align: center; margin: 22px 0; }
+        .otp-label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 6px; }
+        .otp-code { font-size: 32px; font-weight: 800; color: #0f172a; letter-spacing: 8px; font-family: monospace; }
+        .note { font-size: 13px; color: #475569; margin: 0; }
+        .footer { background-color: #f8fafc; padding: 14px; text-align: center; font-size: 12px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
+      </style>
+    </head>
+    <body>
+      <div class="container">
+        <div class="header">
+          <h1>Đặt Lại Mật Khẩu</h1>
+        </div>
+        <div class="content">
+          <p>Xin chào <strong>${fullName || toEmail}</strong>,</p>
+          <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản <strong>${toEmail}</strong>. Vui lòng nhập mã xác nhận bên dưới vào ứng dụng hoặc trang web để tiếp tục:</p>
+
+          <div class="otp-box">
+            <div class="otp-label">Mã xác nhận OTP</div>
+            <div class="otp-code">${otpCode}</div>
+          </div>
+
+          <p class="note">Mã có hiệu lực trong vòng <strong>10 phút</strong> và chỉ sử dụng được một lần. Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email này để giữ an toàn cho tài khoản.</p>
+        </div>
+        <div class="footer">
+          <p>&copy; 2026 Boarding House Management System.</p>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  const smtpSetup = getTransporter();
+
+  if (!smtpSetup) {
+    console.log('\n============================================================');
+    console.log('📨 [MOCK EMAIL SERVICE] MÃ OTP ĐẶT LẠI MẬT KHẨU');
+    console.log(`To: ${toEmail} (${fullName || ''})`);
+    console.log(`OTP: ${otpCode} (Hiệu lực 10 phút)`);
+    console.log('============================================================\n');
+    return { success: true, mode: 'mock' };
+  }
+
+  const { transporter, user: smtpUser } = smtpSetup;
+  const fromEmail = process.env.EMAIL_FROM || `"Boarding House System" <${smtpUser}>`;
+
+  try {
+    const info = await transporter.sendMail({
+      from: fromEmail,
+      to: toEmail,
+      subject,
+      html,
+    });
+    return { success: true, messageId: info.messageId, mode: 'smtp' };
+  } catch (error) {
+    console.error('❌ [EMAIL ERROR] Gửi email OTP đặt lại mật khẩu thất bại:', error.message);
+    return { success: false, error: error.message };
+  }
+}
+
 module.exports = {
   sendApprovalEmail,
   sendRejectionEmail,
+  sendPasswordResetOtpEmail,
 };

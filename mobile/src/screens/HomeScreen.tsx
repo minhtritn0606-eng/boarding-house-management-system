@@ -551,14 +551,14 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
                 <Text style={styles.financeSub}>Khi lấp đầy tất cả phòng</Text>
               </View>
               <View style={[styles.financeItem, { borderLeftWidth: 1, borderLeftColor: '#f1f5f9', paddingLeft: 12 }]}>
-                <Text style={styles.financeLabel}>Thực tế từ phòng đang thuê</Text>
+                <Text style={styles.financeLabel}>Thực tế đang thuê</Text>
                 <Text style={[styles.financeValue, { color: '#059669' }]}>{formatVND(currentRentalRevenue)}</Text>
                 <Text style={styles.financeSub}>Từ {rentedRooms} phòng hiện tại</Text>
               </View>
             </View>
 
             <View style={styles.avgPriceRow}>
-              <Text style={styles.avgPriceLabel}>Giá thuê bình quân / phòng:</Text>
+              <Text style={styles.avgPriceLabel}>Giá thuê trung bình:</Text>
               <Text style={styles.avgPriceValue}>{formatVND(avgRoomPrice)}/tháng</Text>
             </View>
           </View>

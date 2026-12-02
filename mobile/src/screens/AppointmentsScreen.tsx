@@ -509,8 +509,8 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
         <View style={styles.statusFilterBar}>
           {[
             { id: 'all', label: `Tất cả (${appointments.length})` },
-            { id: 'pending', label: `Chờ duyệt (${pendingCount})` },
-            { id: 'confirmed', label: `Đã duyệt (${confirmedCount})` },
+            { id: 'pending', label: `Chờ (${pendingCount})` },
+            { id: 'confirmed', label: `Xác nhận (${confirmedCount})` },
             { id: 'cancelled', label: `Đã hủy (${cancelledCount})` },
           ].map((st) => (
             <TouchableOpacity
@@ -583,8 +583,8 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
                       {isPending
                         ? 'Chờ duyệt'
                         : isConfirmed
-                        ? 'Đã xác nhận'
-                        : 'Đã từ chối'}
+                          ? 'Đã xác nhận'
+                          : 'Đã từ chối'}
                     </Text>
                   </View>
                 </View>
@@ -899,6 +899,7 @@ export default function AppointmentsScreen({ onNavigateTab }: AppointmentsScreen
               </View>
             </View>
           </KeyboardAvoidingView>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -964,21 +965,21 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     backgroundColor: '#f8fafc',
     paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 24,
+    paddingTop: 8,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 18,
   },
   statusFilterBar: {
     flexDirection: 'row',
     backgroundColor: '#f1f5f9',
-    borderRadius: 10,
-    padding: 3,
-    marginBottom: 14,
+    borderRadius: 9,
+    padding: 2,
+    marginBottom: 8,
   },
   filterTab: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 6,
     alignItems: 'center',
-    borderRadius: 8,
+    borderRadius: 7,
   },
   filterTabActive: {
     backgroundColor: '#ffffff',
@@ -1031,15 +1032,15 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: '#ffffff',
     borderRadius: 12,
-    padding: 16,
-    marginBottom: 14,
+    padding: 12,
+    marginBottom: 8,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     shadowColor: '#0f172a',
-    shadowOffset: { width: 0, height: 2 },
+    shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 2,
+    shadowRadius: 4,
+    elevation: 1,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -1092,57 +1093,58 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: '#f1f5f9',
-    marginVertical: 12,
+    marginVertical: 7,
   },
   infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 3.5,
   },
   infoLabel: {
     fontSize: 12,
     color: '#64748b',
   },
   infoValue: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: '#334155',
     fontWeight: '500',
   },
   infoValueBold: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: '#0f172a',
     fontWeight: '700',
   },
   infoValueHighlight: {
-    fontSize: 13,
+    fontSize: 12.5,
     color: '#0f172a',
     fontWeight: '600',
   },
   noteBox: {
     backgroundColor: '#f8fafc',
-    padding: 10,
-    borderRadius: 8,
-    marginTop: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderRadius: 7,
+    marginTop: 4,
     borderWidth: 1,
     borderColor: '#f1f5f9',
   },
   noteText: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: '#475569',
     fontStyle: 'italic',
-    lineHeight: 16,
+    lineHeight: 15,
   },
   quickContactRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 14,
+    gap: 8,
+    marginTop: 8,
   },
   contactBtn: {
     flex: 1,
-    paddingVertical: 9,
+    paddingVertical: 7,
     borderRadius: 8,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#059669',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1154,27 +1156,27 @@ const styles = StyleSheet.create({
   contactBtnZalo: {
     backgroundColor: '#ffffff',
     borderWidth: 1,
-    borderColor: '#0284c7',
+    borderColor: '#2563eb',
   },
   contactBtnZaloText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#0284c7',
+    color: '#2563eb',
   },
   moderationRow: {
     flexDirection: 'row',
-    gap: 10,
-    marginTop: 10,
+    gap: 8,
+    marginTop: 6,
   },
   actionBtn: {
     flex: 1,
-    paddingVertical: 9,
+    paddingVertical: 7,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   confirmBtn: {
-    backgroundColor: '#059669',
+    backgroundColor: '#0f172a',
   },
   confirmBtnText: {
     fontSize: 12,
@@ -1182,17 +1184,17 @@ const styles = StyleSheet.create({
     color: '#ffffff',
   },
   rejectBtn: {
-    backgroundColor: '#ffffff',
+    backgroundColor: '#fef2f2',
     borderWidth: 1,
-    borderColor: '#cbd5e1',
+    borderColor: '#fecaca',
   },
   rejectBtnText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#64748b',
+    fontWeight: '700',
+    color: '#dc2626',
   },
   cardFooter: {
-    marginTop: 10,
+    marginTop: 6,
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
@@ -1210,9 +1212,10 @@ const styles = StyleSheet.create({
   // Calendar Card Styles
   calendarCard: {
     backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 12,
-    marginBottom: 12,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 8,
     borderWidth: 1,
     borderColor: '#e2e8f0',
     shadowColor: '#0f172a',
@@ -1270,13 +1273,13 @@ const styles = StyleSheet.create({
   },
   weekdayRow: {
     flexDirection: 'row',
-    marginTop: 10,
-    marginBottom: 4,
+    marginTop: 6,
+    marginBottom: 2,
   },
   weekdayText: {
     flex: 1,
     textAlign: 'center',
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: '700',
     color: '#94a3b8',
   },
@@ -1286,7 +1289,7 @@ const styles = StyleSheet.create({
   },
   dayCell: {
     width: '14.2857%',
-    height: 36,
+    height: 31,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 8,
@@ -1328,8 +1331,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 8,
-    paddingTop: 8,
+    marginTop: 6,
+    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: '#f1f5f9',
   },

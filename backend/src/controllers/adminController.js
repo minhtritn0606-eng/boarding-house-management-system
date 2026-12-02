@@ -3,6 +3,7 @@ const { sendApprovalEmail, sendRejectionEmail } = require('../services/emailServ
 const { moderatePost } = require('../services/aiModeratorService');
 const { findPostById, updatePost } = require('../models/postModel');
 const { createNotification, getLandlordUserIdByPostId } = require('../models/notificationModel');
+const { ensureAdminSystemTables, logAdminAction } = require('../models/adminSystemModel');
 
 /**
  * Lấy số liệu thống kê tổng quan toàn sàn cho Admin
@@ -41,7 +42,26 @@ async function getAdminStats(req, res) {
       SELECT COUNT(*) AS total_houses FROM boarding_houses
     `);
 
-    // 4. Thống kê hóa đơn & giao dịch
+    // 4. Thống kê bài đăng công khai & kiểm duyệt AI
+    let postStats = [{ total_posts: 0, active_posts: 0, pending_posts: 0, rejected_posts: 0, ai_flagged_posts: 0 }];
+    try {
+      const [posts] = await pool.query(`
+        SELECT
+          COUNT(*) AS total_posts,
+          SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_posts,
+          SUM(CASE WHEN status = 'pending' OR ai_review_status = 'pending_review' THEN 1 ELSE 0 END) AS pending_posts,
+          SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected_posts,
+          SUM(CASE WHEN COALESCE(ai_risk_score, 0) >= 35 THEN 1 ELSE 0 END) AS ai_flagged_posts
+        FROM posts
+      `);
+      if (posts.length > 0) {
+        postStats = posts;
+      }
+    } catch (err) {
+      console.warn('Could not query posts stats:', err.message);
+    }
+
+    // 5. Thống kê hóa đơn & giao dịch (tổng hợp hệ thống)
     let billStats = [{ total_bills: 0, paid_bills: 0, unpaid_bills: 0, total_revenue: 0 }];
     try {
       const [bills] = await pool.query(`
@@ -63,6 +83,7 @@ async function getAdminStats(req, res) {
       users: userStats[0] || {},
       rooms: roomStats[0] || {},
       houses: houseStats[0] || { total_houses: 0 },
+      posts: postStats[0] || {},
       bills: billStats[0] || {},
     });
   } catch (error) {
@@ -76,8 +97,9 @@ async function getAdminStats(req, res) {
  */
 async function getAllUsers(req, res) {
   try {
+    await ensureAdminSystemTables();
     const pool = await getPool();
-    const { search, role, approvalStatus, limit = 50, offset = 0 } = req.query;
+    const { search, role, approvalStatus, limit = 200, offset = 0 } = req.query;
 
     let query = `
       SELECT 
@@ -92,6 +114,7 @@ async function getAllUsers(req, res) {
         u.approval_status,
         u.approved_at,
         u.rejection_reason,
+        COALESCE(u.is_locked, 0) AS is_locked,
         u.avatar, 
         u.created_at,
         (SELECT COUNT(*) FROM boarding_houses bh2 
@@ -249,6 +272,16 @@ async function updateUserApproval(req, res) {
       });
     }
 
+    await logAdminAction({
+      adminId: req.user?.id || null,
+      adminName: req.user?.fullName || req.user?.email || 'Admin',
+      actionType: status === 'approved' ? 'approve_user' : 'reject_user',
+      targetType: 'user',
+      targetId: userId,
+      targetLabel: targetUser.full_name,
+      details: status === 'approved' ? 'Phê duyệt hồ sơ tài khoản' : `Từ chối hồ sơ: ${reason || 'Không đạt yêu cầu'}`,
+    });
+
     return res.status(200).json({
       message: `Đã ${status === 'approved' ? 'phê duyệt' : 'từ chối'} tài khoản thành công!`,
       userId,
@@ -329,11 +362,12 @@ async function deleteUser(req, res) {
 async function getAllRoomsAdmin(req, res) {
   try {
     const pool = await getPool();
-    const { search, status, isPublished, aiReviewStatus, limit = 50, offset = 0 } = req.query;
+    const { search, status, isPublished, aiReviewStatus, houseId, limit = 200, offset = 0 } = req.query;
 
     let query = `
       SELECT 
         p.id,
+        p.boarding_house_id,
         p.title,
         p.price,
         p.area,
@@ -366,6 +400,11 @@ async function getAllRoomsAdmin(req, res) {
       query += ` AND (p.title LIKE ? OR p.address LIKE ? OR u.full_name LIKE ? OR p.contact_name LIKE ? OR p.contact_phone LIKE ?)`;
       const s = `%${search}%`;
       params.push(s, s, s, s, s);
+    }
+
+    if (houseId && houseId !== 'all') {
+      query += ` AND p.boarding_house_id = ?`;
+      params.push(Number(houseId));
     }
 
     if (status && status !== 'all') {
@@ -485,6 +524,16 @@ async function approvePostAdmin(req, res) {
       console.warn('Lỗi gửi thông báo duyệt bài:', notifErr.message);
     }
 
+    await logAdminAction({
+      adminId: req.user?.id || null,
+      adminName: req.user?.fullName || req.user?.email || 'Admin',
+      actionType: 'approve_post',
+      targetType: 'post',
+      targetId: roomId,
+      targetLabel: `Bài đăng #${roomId}`,
+      details: 'Phê duyệt và xuất bản bài đăng công khai',
+    });
+
     return res.status(200).json({ message: 'Đã phê duyệt và xuất bản bài đăng thành công!', roomId });
   } catch (error) {
     return res.status(500).json({ message: 'Lỗi khi phê duyệt bài đăng', error: error.message });
@@ -523,6 +572,16 @@ async function rejectPostAdmin(req, res) {
       console.warn('Lỗi gửi thông báo từ chối bài:', notifErr.message);
     }
 
+    await logAdminAction({
+      adminId: req.user?.id || null,
+      adminName: req.user?.fullName || req.user?.email || 'Admin',
+      actionType: 'reject_post',
+      targetType: 'post',
+      targetId: roomId,
+      targetLabel: `Bài đăng #${roomId}`,
+      details: aiSummary,
+    });
+
     return res.status(200).json({ message: 'Đã từ chối bài đăng vi phạm', roomId });
   } catch (error) {
     return res.status(500).json({ message: 'Lỗi khi từ chối bài đăng', error: error.message });
@@ -560,6 +619,16 @@ async function recheckPostAIAdmin(req, res) {
       aiFlags: moderation.flags,
       aiSummary: moderation.summary,
       status: moderation.postStatus,
+    });
+
+    await logAdminAction({
+      adminId: req.user?.id || null,
+      adminName: req.user?.fullName || req.user?.email || 'Admin',
+      actionType: 'ai_recheck_post',
+      targetType: 'post',
+      targetId: roomId,
+      targetLabel: post.title || `Bài đăng #${roomId}`,
+      details: `Quét AI (${moderation.modelVersion || 'Hybrid-AI'}): Điểm rủi ro ${moderation.riskScore}/100 — ${moderation.summary}`,
     });
 
     return res.status(200).json({
@@ -623,8 +692,12 @@ async function getAllBillsAdmin(req, res) {
     const params = [];
 
     if (status && status !== 'all') {
-      query += ` AND b.status = ?`;
-      params.push(status);
+      if (status === 'unpaid' || status === 'pending') {
+        query += ` AND b.status != 'paid'`;
+      } else {
+        query += ` AND b.status = ?`;
+        params.push(status);
+      }
     }
 
     query += ` ORDER BY b.id DESC LIMIT ? OFFSET ?`;
@@ -639,6 +712,58 @@ async function getAllBillsAdmin(req, res) {
   }
 }
 
+/**
+ * Lấy danh sách toàn bộ Cơ sở / Dãy trọ trên hệ thống (Cấp quản trị nền tảng)
+ */
+async function getAllHousesAdmin(req, res) {
+  try {
+    const pool = await getPool();
+    const { search, limit = 200, offset = 0 } = req.query;
+
+    let query = `
+      SELECT
+        bh.id,
+        bh.name,
+        bh.address,
+        bh.city,
+        bh.district,
+        bh.image_url,
+        bh.created_at,
+        bh.landlord_id,
+        u.full_name AS landlord_name,
+        u.email AS landlord_email,
+        u.phone AS landlord_phone,
+        u.approval_status AS landlord_approval_status,
+        (SELECT COUNT(*) FROM rooms r WHERE r.boarding_house_id = bh.id) AS total_rooms,
+        (SELECT COUNT(*) FROM rooms r WHERE r.boarding_house_id = bh.id AND r.status = 'rented') AS rented_rooms,
+        (SELECT COUNT(*) FROM rooms r WHERE r.boarding_house_id = bh.id AND r.status = 'available') AS available_rooms,
+        (SELECT COUNT(*) FROM posts p WHERE p.boarding_house_id = bh.id) AS total_posts,
+        (SELECT COUNT(*) FROM posts p WHERE p.boarding_house_id = bh.id AND p.status = 'active') AS active_posts,
+        (SELECT COUNT(*) FROM posts p WHERE p.boarding_house_id = bh.id AND (p.status = 'pending' OR p.ai_review_status = 'pending_review')) AS pending_posts
+      FROM boarding_houses bh
+      LEFT JOIN landlords l ON bh.landlord_id = l.id
+      LEFT JOIN users u ON l.user_id = u.id
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (search) {
+      query += ` AND (bh.name LIKE ? OR bh.address LIKE ? OR u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)`;
+      const s = `%${search}%`;
+      params.push(s, s, s, s, s);
+    }
+
+    query += ` ORDER BY bh.id DESC LIMIT ? OFFSET ?`;
+    params.push(Number(limit), Number(offset));
+
+    const [houses] = await pool.query(query, params);
+    return res.status(200).json({ houses });
+  } catch (error) {
+    console.error('Error fetching houses for admin:', error);
+    return res.status(500).json({ message: 'Không thể lấy danh sách cơ sở nhà trọ', error: error.message });
+  }
+}
+
 module.exports = {
   getAdminStats,
   getAllUsers,
@@ -646,6 +771,7 @@ module.exports = {
   updateUserApproval,
   updateUserRole,
   deleteUser,
+  getAllHousesAdmin,
   getAllRoomsAdmin,
   toggleRoomPublishAdmin,
   approvePostAdmin,

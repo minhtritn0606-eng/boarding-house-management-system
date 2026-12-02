@@ -425,7 +425,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                 filterStatus === 'rented' && styles.filterTabTextActive,
               ]}
             >
-              🟢 Đang thuê ({rentedCount})
+              Đang thuê ({rentedCount})
             </Text>
           </TouchableOpacity>
         </View>
@@ -517,7 +517,6 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                       {/* Thông tin khách thuê nếu phòng đang cho thuê */}
                       {!isAvailable && room.tenantName && (
                         <View style={styles.tenantBox}>
-                          <Text style={styles.tenantIcon}>👤</Text>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.tenantName}>
                               Khách thuê: {room.tenantName}
@@ -615,8 +614,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                             </View>
                           </>
                         ) : (
-                          <>
-                            {/* Hàng 1: Tiếp nhận khách Check-in */}
+                          <View style={styles.actionsRow}>
                             <TouchableOpacity
                               style={[styles.actionBtn, styles.checkinBtn]}
                               onPress={() =>
@@ -630,28 +628,25 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                               }
                               activeOpacity={0.7}
                             >
-                              <Text style={styles.checkinBtnText}>Tiếp nhận khách (Check-in)</Text>
+                              <Text style={styles.checkinBtnText}>Tiếp nhận</Text>
                             </TouchableOpacity>
 
-                            {/* Hàng 2: Chỉnh sửa & Xóa (Bỏ icon bút chì và thùng rác) */}
-                            <View style={styles.actionsRow}>
-                              <TouchableOpacity
-                                style={[styles.actionBtn, styles.editBtn]}
-                                onPress={() => openEditModal(room)}
-                                activeOpacity={0.7}
-                              >
-                                <Text style={styles.editBtnText}>Chỉnh sửa</Text>
-                              </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.actionBtn, styles.editBtn]}
+                              onPress={() => openEditModal(room)}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={styles.editBtnText}>Chỉnh sửa</Text>
+                            </TouchableOpacity>
 
-                              <TouchableOpacity
-                                style={[styles.actionBtn, styles.deleteBtn]}
-                                onPress={() => handleDeleteRoom(room)}
-                                activeOpacity={0.7}
-                              >
-                                <Text style={styles.deleteBtnText}>Xóa phòng</Text>
-                              </TouchableOpacity>
-                            </View>
-                          </>
+                            <TouchableOpacity
+                              style={[styles.actionBtn, styles.deleteBtn]}
+                              onPress={() => handleDeleteRoom(room)}
+                              activeOpacity={0.7}
+                            >
+                              <Text style={styles.deleteBtnText}>Xóa</Text>
+                            </TouchableOpacity>
+                          </View>
                         )}
                       </View>
                     </View>
@@ -998,6 +993,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </View>
       </Modal>
 
@@ -1353,22 +1349,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   billBtn: {
-    backgroundColor: '#eff6ff',
+    backgroundColor: '#f1f5f9',
     borderWidth: 1,
-    borderColor: '#bfdbfe',
+    borderColor: '#e2e8f0',
   },
   billBtnText: {
-    color: '#1d4ed8',
+    color: '#334155',
     fontSize: 12,
     fontWeight: '700',
   },
   tenantProfileBtn: {
-    backgroundColor: '#faf5ff',
+    backgroundColor: '#f1f5f9',
     borderWidth: 1,
-    borderColor: '#e9d5ff',
+    borderColor: '#e2e8f0',
   },
   tenantProfileBtnText: {
-    color: '#7e22ce',
+    color: '#334155',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1376,7 +1372,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#f0fdf4',
     borderWidth: 1,
     borderColor: '#bbf7d0',
-    paddingVertical: 9,
   },
   checkinBtnText: {
     color: '#15803d',
@@ -1384,22 +1379,22 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   editBtn: {
-    backgroundColor: '#f8fafc',
+    backgroundColor: '#f1f5f9',
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
   editBtnText: {
     color: '#334155',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   checkoutBtn: {
-    backgroundColor: '#fff1f2',
+    backgroundColor: '#f1f5f9',
     borderWidth: 1,
-    borderColor: '#fecdd3',
+    borderColor: '#e2e8f0',
   },
   checkoutBtnText: {
-    color: '#e11d48',
+    color: '#334155',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1411,7 +1406,7 @@ const styles = StyleSheet.create({
   deleteBtnText: {
     color: '#dc2626',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   emptyBox: {
     padding: 36,

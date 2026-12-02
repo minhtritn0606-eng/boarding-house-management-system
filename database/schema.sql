@@ -15,6 +15,8 @@ USE boarding_house_db;
 -- ------------------------------------------------------------------------------
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS admin_audit_logs;
+DROP TABLE IF EXISTS admin_catalog_items;
 DROP TABLE IF EXISTS post_amenities;
 DROP TABLE IF EXISTS room_amenities;
 DROP TABLE IF EXISTS amenities;
@@ -50,6 +52,7 @@ CREATE TABLE users (
     approval_status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
     approved_at TIMESTAMP NULL DEFAULT NULL,
     rejection_reason VARCHAR(255) DEFAULT NULL,
+    is_locked TINYINT(1) NOT NULL DEFAULT 0,
     avatar VARCHAR(255) DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -123,7 +126,8 @@ CREATE TABLE posts (
     amenities TEXT DEFAULT NULL,
     contact_phone VARCHAR(20) DEFAULT NULL,
     contact_name VARCHAR(100) DEFAULT NULL,
-    status ENUM('active', 'hidden', 'closed', 'pending', 'rejected') NOT NULL DEFAULT 'active',
+    status VARCHAR(32) NOT NULL DEFAULT 'pending',
+    view_count INT NOT NULL DEFAULT 0,
     ai_risk_score INT DEFAULT 0,
     ai_review_status VARCHAR(50) DEFAULT 'approved',
     ai_flags TEXT DEFAULT NULL,
@@ -264,6 +268,8 @@ CREATE TABLE notifications (
     user_id BIGINT NOT NULL,
     title VARCHAR(150) NOT NULL,
     message TEXT NOT NULL,
+    type VARCHAR(50) DEFAULT 'system',
+    link VARCHAR(255) DEFAULT NULL,
     is_read BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -310,6 +316,35 @@ CREATE TABLE room_amenities (
     PRIMARY KEY (room_id, amenity_id),
     CONSTRAINT fk_ra_room FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE CASCADE,
     CONSTRAINT fk_ra_amenity FOREIGN KEY (amenity_id) REFERENCES amenities(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 2.17. BẢNG NHẬT KÝ HOẠT ĐỘNG & KIỂM DUYỆT ADMIN / AI (admin_audit_logs)
+CREATE TABLE admin_audit_logs (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    admin_id BIGINT NULL,
+    admin_name VARCHAR(150) DEFAULT 'Admin',
+    action_type VARCHAR(60) NOT NULL,
+    target_type VARCHAR(40) NOT NULL,
+    target_id VARCHAR(64) NULL,
+    target_label VARCHAR(255) NULL,
+    details TEXT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_audit_action (action_type),
+    INDEX idx_audit_target (target_type, target_id),
+    INDEX idx_audit_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 2.18. BẢNG DANH MỤC LOẠI PHÒNG HỆ THỐNG (admin_catalog_items)
+CREATE TABLE admin_catalog_items (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    category_type ENUM('room_type', 'amenity', 'location') NOT NULL,
+    name VARCHAR(150) NOT NULL,
+    code VARCHAR(80) NULL,
+    parent_name VARCHAR(150) NULL,
+    extra_info VARCHAR(255) NULL,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_catalog_type (category_type)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------

@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { authApi } from '../services/api'
 
 export default function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { login, register } = useAuth()
 
-  const [tab, setTab] = useState<'login' | 'register'>('login')
+  const [tab, setTab] = useState<'login' | 'register' | 'forgot'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
@@ -20,8 +21,99 @@ export default function LoginPage() {
   const [propertyImage, setPropertyImage] = useState('')
 
   const [error, setError] = useState('')
+  const [successMsg, setSuccessMsg] = useState('')
   const [loading, setLoading] = useState(false)
   const [registerSuccess, setRegisterSuccess] = useState<{ email: string; role: string; message: string } | null>(null)
+
+  // Quên mật khẩu (OTP 6 số qua Email)
+  const [forgotStep, setForgotStep] = useState<1 | 2>(1)
+  const [forgotEmail, setForgotEmail] = useState('')
+  const [forgotOtp, setForgotOtp] = useState('')
+  const [forgotNewPassword, setForgotNewPassword] = useState('')
+  const [forgotConfirmPassword, setForgotConfirmPassword] = useState('')
+  const [forgotInfo, setForgotInfo] = useState('')
+  const [forgotDevOtp, setForgotDevOtp] = useState<string | null>(null)
+  const [resendCooldown, setResendCooldown] = useState(0)
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 1 ? prev - 1 : 0))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [resendCooldown])
+
+  const handleOpenForgot = () => {
+    setError('')
+    setSuccessMsg('')
+    setForgotEmail(email.trim())
+    setForgotOtp('')
+    setForgotNewPassword('')
+    setForgotConfirmPassword('')
+    setForgotInfo('')
+    setForgotDevOtp(null)
+    setForgotStep(1)
+    setTab('forgot')
+  }
+
+  const handleSendOtp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    setError('')
+    const cleanEmail = forgotEmail.trim().toLowerCase()
+    if (!cleanEmail) {
+      setError('Vui lòng nhập email đã đăng ký')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await authApi.forgotPassword(cleanEmail)
+      setForgotInfo(res.message || 'Đã gửi mã OTP 6 số tới email của bạn.')
+      setForgotDevOtp(res.devOtp || null)
+      setForgotStep(2)
+      setResendCooldown(60)
+    } catch (err: any) {
+      setError(err?.message || 'Không thể gửi mã OTP lúc này')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    const cleanEmail = forgotEmail.trim().toLowerCase()
+    const cleanOtp = forgotOtp.trim()
+
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      setError('Mã OTP phải gồm đúng 6 chữ số')
+      return
+    }
+    if (forgotNewPassword.length < 6) {
+      setError('Mật khẩu mới phải có ít nhất 6 ký tự')
+      return
+    }
+    if (forgotNewPassword !== forgotConfirmPassword) {
+      setError('Mật khẩu xác nhận không khớp')
+      return
+    }
+
+    setLoading(true)
+    try {
+      const res = await authApi.resetPassword({
+        email: cleanEmail,
+        otp: cleanOtp,
+        newPassword: forgotNewPassword,
+      })
+      setEmail(cleanEmail)
+      setPassword('')
+      setTab('login')
+      setSuccessMsg(res.message || 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay.')
+    } catch (err: any) {
+      setError(err?.message || 'Đặt lại mật khẩu thất bại')
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const from = (location.state as any)?.from?.pathname || '/my-rooms'
   const message = (location.state as any)?.message
@@ -124,6 +216,19 @@ export default function LoginPage() {
 
         {message && <div className="auth-alert info">{message}</div>}
 
+        {successMsg && (
+          <div
+            className="auth-alert"
+            style={{
+              background: '#f0fdf4',
+              border: '1px solid #bbf7d0',
+              color: '#065f46',
+            }}
+          >
+            {successMsg}
+          </div>
+        )}
+
         {error && (
           <div
             className="auth-alert error"
@@ -204,6 +309,7 @@ export default function LoginPage() {
                 onClick={() => {
                   setTab('login')
                   setError('')
+                  setSuccessMsg('')
                 }}
               >
                 Đăng nhập
@@ -214,6 +320,7 @@ export default function LoginPage() {
                 onClick={() => {
                   setTab('register')
                   setError('')
+                  setSuccessMsg('')
                 }}
               >
                 Đăng ký tài khoản
@@ -242,12 +349,187 @@ export default function LoginPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                   />
+                  <div style={{ textAlign: 'right', marginTop: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={handleOpenForgot}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#2563eb',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        padding: 0,
+                      }}
+                    >
+                      Quên mật khẩu?
+                    </button>
+                  </div>
                 </div>
 
                 <button type="submit" className="btn-primary auth-submit-btn" disabled={loading}>
                   {loading ? 'Đang xác thực...' : 'Đăng nhập'}
                 </button>
               </form>
+            ) : tab === 'forgot' ? (
+              forgotStep === 1 ? (
+                <form onSubmit={handleSendOtp} className="auth-form">
+                  <div style={{ marginBottom: '12px' }}>
+                    <h3 style={{ margin: '0 0 4px', fontSize: '1.05rem', color: '#0f172a' }}>
+                      Quên mật khẩu (Bước 1/2)
+                    </h3>
+                    <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
+                      Nhập email đã đăng ký để nhận mã xác nhận OTP 6 số (hiệu lực 10 phút).
+                    </p>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="forgot-email">Email tài khoản</label>
+                    <input
+                      id="forgot-email"
+                      type="email"
+                      required
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                    />
+                  </div>
+
+                  <button type="submit" className="btn-primary auth-submit-btn" disabled={loading}>
+                    {loading ? 'Đang gửi mã...' : 'Gửi mã OTP qua Email'}
+                  </button>
+
+                  <div style={{ textAlign: 'center', marginTop: '12px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab('login')
+                        setError('')
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#64748b',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Quay lại đăng nhập
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleResetPassword} className="auth-form">
+                  <div style={{ marginBottom: '12px' }}>
+                    <h3 style={{ margin: '0 0 4px', fontSize: '1.05rem', color: '#0f172a' }}>
+                      Đặt lại mật khẩu (Bước 2/2)
+                    </h3>
+                    {forgotInfo && (
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          background: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          color: '#1e3a8a',
+                          fontSize: '0.85rem',
+                        }}
+                      >
+                        <div>{forgotInfo}</div>
+                        {forgotDevOtp && (
+                          <div style={{ marginTop: '4px', fontWeight: 800, color: '#0f172a' }}>
+                            Mã OTP thử nghiệm: {forgotDevOtp}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="form-group">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <label htmlFor="forgot-otp" style={{ marginBottom: 0 }}>
+                        Mã OTP (6 chữ số)
+                      </label>
+                      <button
+                        type="button"
+                        disabled={resendCooldown > 0 || loading}
+                        onClick={() => handleSendOtp()}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: resendCooldown > 0 ? '#94a3b8' : '#2563eb',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          cursor: resendCooldown > 0 ? 'default' : 'pointer',
+                          padding: 0,
+                        }}
+                      >
+                        {resendCooldown > 0 ? `Gửi lại (${resendCooldown}s)` : 'Gửi lại mã'}
+                      </button>
+                    </div>
+                    <input
+                      id="forgot-otp"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={forgotOtp}
+                      onChange={(e) => setForgotOtp(e.target.value.replace(/[^\d]/g, '').slice(0, 6))}
+                      style={{ letterSpacing: '6px', textAlign: 'center', fontWeight: 700, fontSize: '1.05rem' }}
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="forgot-new-password">Mật khẩu mới (tối thiểu 6 ký tự)</label>
+                    <input
+                      id="forgot-new-password"
+                      type="password"
+                      required
+                      minLength={6}
+                      value={forgotNewPassword}
+                      onChange={(e) => setForgotNewPassword(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="forgot-confirm-password">Xác nhận mật khẩu mới</label>
+                    <input
+                      id="forgot-confirm-password"
+                      type="password"
+                      required
+                      minLength={6}
+                      value={forgotConfirmPassword}
+                      onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                    />
+                  </div>
+
+                  <button type="submit" className="btn-primary auth-submit-btn" disabled={loading}>
+                    {loading ? 'Đang cập nhật...' : 'Xác nhận đặt lại mật khẩu'}
+                  </button>
+
+                  <div style={{ textAlign: 'center', marginTop: '12px' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotStep(1)
+                        setError('')
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#64748b',
+                        fontSize: '0.85rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Đổi email khác
+                    </button>
+                  </div>
+                </form>
+              )
             ) : (
               <form onSubmit={handleRegister} className="auth-form">
                 {/* Lựa chọn vai trò khi đăng ký */}

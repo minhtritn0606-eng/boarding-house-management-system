@@ -24,6 +24,8 @@ const DEFAULT_UTILITY_SETTINGS: UtilitySettings = {
   waterRate: 15000,
   internetFee: 100000,
   trashFee: 30000,
+  internetUnit: 'room',
+  trashUnit: 'room',
   paymentDueDay: 25,
 }
 
@@ -86,6 +88,8 @@ export function BillProvider({ children }: { children: React.ReactNode }) {
           waterRate: Number(utilRes.settings.waterRate) || 15000,
           internetFee: Number(utilRes.settings.internetFee) || 100000,
           trashFee: Number(utilRes.settings.trashFee) || 30000,
+          internetUnit: utilRes.settings.internetUnit === 'person' ? 'person' : 'room',
+          trashUnit: utilRes.settings.trashUnit === 'person' ? 'person' : 'room',
           paymentDueDay: Number(utilRes.settings.paymentDueDay) || 25,
         })
       }

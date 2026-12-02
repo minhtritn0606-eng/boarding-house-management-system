@@ -1,0 +1,1041 @@
+const { getPool } = require('../config/database');
+const { ensureAdminSystemTables, logAdminAction } = require('../models/adminSystemModel');
+const { createNotification, getLandlordUserIdByPostId } = require('../models/notificationModel');
+
+function getAdminActor(req) {
+  return {
+    adminId: req.user?.id || null,
+    adminName: req.user?.fullName || req.user?.email || 'Admin',
+  };
+}
+
+/**
+ * 4.1. Thống kê biểu đồ chuyên sâu cho Dashboard Admin
+ */
+async function getAdminAnalytics(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+
+    // 1. Bài đăng theo 6 tháng gần nhất
+    const [postsMonthlyRows] = await pool.query(`
+      SELECT DATE_FORMAT(created_at, '%Y-%m') AS ym, COUNT(*) AS total
+      FROM posts
+      WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+      GROUP BY ym
+      ORDER BY ym ASC
+    `);
+
+    // 2. Người dùng đăng ký theo 6 tháng gần nhất
+    const [usersMonthlyRows] = await pool.query(`
+      SELECT DATE_FORMAT(created_at, '%Y-%m') AS ym, COUNT(*) AS total
+      FROM users
+      WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+      GROUP BY ym
+      ORDER BY ym ASC
+    `);
+
+    // Build 6-month continuous series
+    const now = new Date();
+    const monthKeys = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      monthKeys.push({ ym, label: `T${d.getMonth() + 1}/${String(d.getFullYear()).slice(-2)}` });
+    }
+    const postMap = new Map(postsMonthlyRows.map((r) => [r.ym, Number(r.total) || 0]));
+    const userMap = new Map(usersMonthlyRows.map((r) => [r.ym, Number(r.total) || 0]));
+    const postsByMonth = monthKeys.map((m) => ({ ...m, count: postMap.get(m.ym) || 0 }));
+    const usersByMonth = monthKeys.map((m) => ({ ...m, count: userMap.get(m.ym) || 0 }));
+
+    // 3. Số lượng phòng trọ / bài đăng theo khu vực (ưu tiên quận/huyện Đà Nẵng)
+    const [districtRows] = await pool.query(`
+      SELECT COALESCE(NULLIF(TRIM(district), ''), 'Khác') AS district_name, COUNT(*) AS total
+      FROM posts
+      GROUP BY district_name
+      ORDER BY total DESC
+      LIMIT 8
+    `);
+
+    // 4. Phân bố giá thuê phòng
+    const [priceDistRows] = await pool.query(`
+      SELECT
+        SUM(CASE WHEN price < 2000000 THEN 1 ELSE 0 END) AS under_2m,
+        SUM(CASE WHEN price >= 2000000 AND price < 3000000 THEN 1 ELSE 0 END) AS from_2m_3m,
+        SUM(CASE WHEN price >= 3000000 AND price < 5000000 THEN 1 ELSE 0 END) AS from_3m_5m,
+        SUM(CASE WHEN price >= 5000000 THEN 1 ELSE 0 END) AS over_5m
+      FROM posts
+    `);
+    const pd = priceDistRows[0] || {};
+    const priceDistribution = [
+      { label: 'Dưới 2 triệu', count: Number(pd.under_2m) || 0 },
+      { label: '2 – 3 triệu', count: Number(pd.from_2m_3m) || 0 },
+      { label: '3 – 5 triệu', count: Number(pd.from_3m_5m) || 0 },
+      { label: 'Trên 5 triệu', count: Number(pd.over_5m) || 0 },
+    ];
+
+    // 5. Tỷ lệ trạng thái kiểm duyệt bài đăng
+    const [statusRows] = await pool.query(`
+      SELECT
+        SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS approved,
+        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+        SUM(CASE WHEN status IN ('needs_review', 'needs_revision') OR (status = 'pending' AND ai_review_status = 'pending_review') THEN 1 ELSE 0 END) AS needs_review,
+        SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected,
+        SUM(CASE WHEN status = 'hidden' THEN 1 ELSE 0 END) AS hidden,
+        SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END) AS expired
+      FROM posts
+    `);
+
+    const geminiConfigured = Boolean(
+      process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim() !== 'your_gemini_api_key_here'
+    );
+
+    return res.status(200).json({
+      postsByMonth,
+      usersByMonth,
+      roomsByDistrict: districtRows.map((r) => ({
+        district: r.district_name,
+        count: Number(r.total) || 0,
+      })),
+      priceDistribution,
+      postStatusBreakdown: statusRows[0] || {},
+      aiModelInfo: {
+        version: 'Hybrid-AI-v2.1',
+        llmModel: 'gemini-2.5-flash',
+        llmEnabled: geminiConfigured,
+        checks: [
+          'Phân tích bất thường giá thuê theo khu vực & loại phòng',
+          'Phát hiện hình ảnh trùng lặp giữa các bài đăng',
+          'Phát hiện địa chỉ xung đột & từ khóa dấu hiệu lừa cọc',
+          'Phân tích ngữ nghĩa mô tả bằng Gemini AI (khi có API Key)',
+        ],
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching admin analytics:', error);
+    return res.status(500).json({ message: 'Không thể tải dữ liệu biểu đồ phân tích', error: error.message });
+  }
+}
+
+/**
+ * 4.2. Xem chi tiết người dùng + lịch sử đăng bài & hoạt động
+ */
+async function getUserDetailAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const userId = Number(req.params.id);
+
+    const [users] = await pool.query(
+      `SELECT u.id, u.full_name, u.email, u.phone, u.role, u.approval_status, u.approved_at,
+              u.rejection_reason, u.is_locked, u.avatar, u.created_at
+       FROM users u WHERE u.id = ? LIMIT 1`,
+      [userId]
+    );
+    if (users.length === 0) {
+      return res.status(404).json({ message: 'Không tìm thấy người dùng' });
+    }
+
+    const [houses] = await pool.query(
+      `SELECT bh.id, bh.name, bh.address, bh.district, bh.city,
+              (SELECT COUNT(*) FROM rooms r WHERE r.boarding_house_id = bh.id) AS rooms_count
+       FROM boarding_houses bh
+       JOIN landlords l ON bh.landlord_id = l.id
+       WHERE l.user_id = ?
+       ORDER BY bh.id DESC`,
+      [userId]
+    );
+
+    const [posts] = await pool.query(
+      `SELECT p.id, p.title, p.price, p.area, p.district, p.status, p.ai_risk_score, p.created_at
+       FROM posts p
+       JOIN landlords l ON p.landlord_id = l.id
+       WHERE l.user_id = ?
+       ORDER BY p.id DESC
+       LIMIT 20`,
+      [userId]
+    );
+
+    const [logs] = await pool.query(
+      `SELECT * FROM admin_audit_logs
+       WHERE (target_type = 'user' AND target_id = ?) OR admin_id = ?
+       ORDER BY id DESC
+       LIMIT 15`,
+      [String(userId), userId]
+    );
+
+    return res.status(200).json({
+      user: users[0],
+      houses,
+      posts,
+      activityLogs: logs,
+    });
+  } catch (error) {
+    console.error('Error fetching user detail:', error);
+    return res.status(500).json({ message: 'Không thể lấy chi tiết người dùng', error: error.message });
+  }
+}
+
+/**
+ * 4.2. Chỉnh sửa thông tin người dùng
+ */
+async function updateUserInfoAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const userId = Number(req.params.id);
+    const { fullName, phone, role } = req.body || {};
+
+    if (!fullName || !String(fullName).trim()) {
+      return res.status(400).json({ message: 'Họ và tên không được để trống' });
+    }
+
+    const updates = ['full_name = ?', 'phone = ?'];
+    const params = [String(fullName).trim(), phone ? String(phone).trim() : null];
+
+    const validRoles = ['admin', 'landlord', 'poster', 'tenant', 'visitor'];
+    if (role && validRoles.includes(role)) {
+      if (req.user && req.user.id === userId && role !== 'admin') {
+        return res.status(400).json({ message: 'Không thể tự hạ quyền Admin của chính mình' });
+      }
+      updates.push('role = ?');
+      params.push(role);
+    }
+
+    params.push(userId);
+    await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
+
+    const actor = getAdminActor(req);
+    await logAdminAction({
+      ...actor,
+      actionType: 'update_user',
+      targetType: 'user',
+      targetId: userId,
+      targetLabel: String(fullName).trim(),
+      details: `Cập nhật thông tin tài khoản #${userId} (SĐT: ${phone || '—'}, vai trò: ${role || 'giữ nguyên'})`,
+    });
+
+    return res.status(200).json({ message: 'Đã cập nhật thông tin người dùng thành công', userId });
+  } catch (error) {
+    console.error('Error updating user info:', error);
+    return res.status(500).json({ message: 'Không thể cập nhật thông tin người dùng', error: error.message });
+  }
+}
+
+/**
+ * 4.2. Khóa / Mở khóa tài khoản người dùng
+ */
+async function toggleUserLockAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const userId = Number(req.params.id);
+
+    if (req.user && req.user.id === userId) {
+      return res.status(400).json({ message: 'Không thể tự khóa tài khoản Admin đang đăng nhập' });
+    }
+
+    const [rows] = await pool.query('SELECT id, full_name, is_locked FROM users WHERE id = ?', [userId]);
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Không tìm thấy người dùng' });
+    }
+
+    const nextLocked = Number(rows[0].is_locked) === 1 ? 0 : 1;
+    await pool.query('UPDATE users SET is_locked = ? WHERE id = ?', [nextLocked, userId]);
+
+    const actor = getAdminActor(req);
+    await logAdminAction({
+      ...actor,
+      actionType: nextLocked ? 'lock_user' : 'unlock_user',
+      targetType: 'user',
+      targetId: userId,
+      targetLabel: rows[0].full_name,
+      details: nextLocked ? 'Khóa tài khoản người dùng' : 'Mở khóa tài khoản người dùng',
+    });
+
+    return res.status(200).json({
+      message: nextLocked ? `Đã khóa tài khoản ${rows[0].full_name}` : `Đã mở khóa tài khoản ${rows[0].full_name}`,
+      userId,
+      isLocked: Boolean(nextLocked),
+    });
+  } catch (error) {
+    console.error('Error toggling user lock:', error);
+    return res.status(500).json({ message: 'Không thể cập nhật trạng thái khóa tài khoản', error: error.message });
+  }
+}
+
+/**
+ * 4.3. Quản lý Phòng trọ vật lý (từ bảng rooms)
+ */
+async function getPhysicalRoomsAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const { search, status, houseId, limit = 100, offset = 0 } = req.query;
+
+    let query = `
+      SELECT
+        r.id,
+        r.title,
+        r.price,
+        r.area,
+        r.floor,
+        r.room_type,
+        r.status,
+        r.boarding_house_id,
+        r.created_at,
+        bh.name AS house_name,
+        bh.address AS house_address,
+        bh.district AS house_district,
+        bh.city AS house_city,
+        u.full_name AS landlord_name,
+        u.phone AS landlord_phone,
+        u.email AS landlord_email,
+        (SELECT COUNT(*) FROM posts p WHERE p.boarding_house_id = r.boarding_house_id) AS related_posts_count,
+        (SELECT p.id FROM posts p WHERE p.boarding_house_id = r.boarding_house_id ORDER BY p.id DESC LIMIT 1) AS latest_post_id,
+        (SELECT MAX(COALESCE(p.ai_risk_score, 0)) FROM posts p WHERE p.boarding_house_id = r.boarding_house_id) AS max_ai_risk
+      FROM rooms r
+      LEFT JOIN boarding_houses bh ON r.boarding_house_id = bh.id
+      LEFT JOIN landlords l ON bh.landlord_id = l.id
+      LEFT JOIN users u ON l.user_id = u.id
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (search) {
+      query += ` AND (r.title LIKE ? OR bh.name LIKE ? OR bh.address LIKE ? OR u.full_name LIKE ?)`;
+      const s = `%${search}%`;
+      params.push(s, s, s, s);
+    }
+
+    if (houseId && houseId !== 'all') {
+      query += ` AND r.boarding_house_id = ?`;
+      params.push(Number(houseId));
+    }
+
+    if (status && status !== 'all') {
+      query += ` AND r.status = ?`;
+      params.push(status);
+    }
+
+    query += ` ORDER BY r.id DESC LIMIT ? OFFSET ?`;
+    params.push(Number(limit), Number(offset));
+
+    const [rooms] = await pool.query(query, params);
+    return res.status(200).json({ rooms });
+  } catch (error) {
+    console.error('Error fetching physical rooms for admin:', error);
+    return res.status(500).json({ message: 'Không thể lấy danh sách phòng trọ', error: error.message });
+  }
+}
+
+/**
+ * 4.3. Cập nhật thông tin phòng trọ vật lý bởi Admin
+ */
+async function updatePhysicalRoomAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const roomId = Number(req.params.id);
+    const { title, price, area, status } = req.body || {};
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ message: 'Tên phòng không được để trống' });
+    }
+
+    const numPrice = Number(price);
+    const numArea = Number(area);
+    if (isNaN(numPrice) || numPrice < 0) {
+      return res.status(400).json({ message: 'Giá thuê không hợp lệ' });
+    }
+
+    const allowedStatuses = ['available', 'rented', 'inactive', 'maintenance'];
+    const safeStatus = allowedStatuses.includes(status) ? status : 'available';
+
+    try {
+      await pool.query("ALTER TABLE rooms MODIFY COLUMN status VARCHAR(32) NOT NULL DEFAULT 'available'");
+    } catch {}
+
+    await pool.query(
+      'UPDATE rooms SET title = ?, price = ?, area = ?, status = ? WHERE id = ?',
+      [String(title).trim(), numPrice, isNaN(numArea) ? 20 : numArea, safeStatus, roomId]
+    );
+
+    const actor = getAdminActor(req);
+    await logAdminAction({
+      ...actor,
+      actionType: 'update_room',
+      targetType: 'room',
+      targetId: roomId,
+      targetLabel: String(title).trim(),
+      details: `Cập nhật phòng #${roomId}: giá ${numPrice.toLocaleString('vi-VN')}đ, diện tích ${numArea}m², trạng thái ${safeStatus}`,
+    });
+
+    return res.status(200).json({ message: 'Đã cập nhật thông tin phòng trọ thành công', roomId });
+  } catch (error) {
+    console.error('Error updating physical room:', error);
+    return res.status(500).json({ message: 'Không thể cập nhật phòng trọ', error: error.message });
+  }
+}
+
+/**
+ * 4.4 & 5. Xem chi tiết đầy đủ bài đăng + Phân tích AI (Giá tham chiếu + Ảnh trùng lặp) + Lịch sử kiểm duyệt
+ */
+async function getPostDetailAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const postId = Number(req.params.id);
+
+    const [rows] = await pool.query(
+      `SELECT p.*,
+              COALESCE(bh.name, 'Nhà trọ') AS house_name,
+              COALESCE(p.contact_name, u.full_name, 'Chủ trọ') AS landlord_name,
+              u.email AS landlord_email,
+              COALESCE(p.contact_phone, u.phone) AS landlord_phone
+       FROM posts p
+       LEFT JOIN boarding_houses bh ON p.boarding_house_id = bh.id
+       LEFT JOIN landlords l ON p.landlord_id = l.id
+       LEFT JOIN users u ON l.user_id = u.id
+       WHERE p.id = ? LIMIT 1`,
+      [postId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ message: 'Không tìm thấy bài đăng' });
+    }
+
+    const post = rows[0];
+    const [imageRows] = await pool.query(
+      'SELECT id, image_url, is_primary FROM post_images WHERE post_id = ? ORDER BY is_primary DESC, id ASC',
+      [postId]
+    );
+    const images = imageRows.map((i) => i.image_url);
+
+    // 1. Phân tích giá tham chiếu thực tế trong khu vực
+    let priceAnalysis = {
+      postPrice: Number(post.price) || 0,
+      referenceAvgPrice: null,
+      sampleCount: 0,
+      deviationPercent: null,
+      assessment: 'Chưa đủ dữ liệu tham chiếu cùng khu vực',
+    };
+
+    try {
+      const [refRows] = await pool.query(
+        `SELECT AVG(price) AS avg_price, COUNT(*) AS cnt
+         FROM posts
+         WHERE id != ? AND status = 'active' AND (district = ? OR city = ?)`,
+        [postId, post.district || '', post.city || 'Đà Nẵng']
+      );
+      if (refRows.length > 0 && Number(refRows[0].cnt) > 0 && refRows[0].avg_price) {
+        const avg = Math.round(Number(refRows[0].avg_price));
+        const dev = Math.round(((priceAnalysis.postPrice - avg) / avg) * 100);
+        priceAnalysis = {
+          postPrice: priceAnalysis.postPrice,
+          referenceAvgPrice: avg,
+          sampleCount: Number(refRows[0].cnt),
+          deviationPercent: dev,
+          assessment:
+            dev < -45
+              ? 'Thấp bất thường so với giá tham chiếu (nghi vấn phá giá / tin ảo)'
+              : dev > 150
+              ? 'Cao hơn đáng kể so với mặt bằng khu vực'
+              : 'Mức giá nằm trong khoảng hợp lý của khu vực',
+        };
+      }
+    } catch {}
+
+    // 2. Kiểm tra ảnh trùng lặp với các bài đăng khác
+    let duplicateImages = [];
+    if (images.length > 0) {
+      try {
+        const placeholders = images.map(() => '?').join(',');
+        const [dupRows] = await pool.query(
+          `SELECT p.id AS post_id, p.title, pi.image_url, COALESCE(p.contact_name, u.full_name) AS poster_name
+           FROM post_images pi
+           JOIN posts p ON pi.post_id = p.id
+           LEFT JOIN landlords l ON p.landlord_id = l.id
+           LEFT JOIN users u ON l.user_id = u.id
+           WHERE pi.image_url IN (${placeholders}) AND p.id != ?
+           LIMIT 5`,
+          [...images, postId]
+        );
+        duplicateImages = dupRows;
+      } catch {}
+    }
+
+    // 3. Lịch sử kiểm duyệt bài đăng
+    const [history] = await pool.query(
+      `SELECT * FROM admin_audit_logs
+       WHERE target_type = 'post' AND target_id = ?
+       ORDER BY id DESC LIMIT 20`,
+      [String(postId)]
+    );
+
+    let parsedFlags = [];
+    if (post.ai_flags) {
+      try {
+        parsedFlags = typeof post.ai_flags === 'string'
+          ? (post.ai_flags.startsWith('[') ? JSON.parse(post.ai_flags) : [post.ai_flags])
+          : post.ai_flags;
+      } catch {
+        parsedFlags = [String(post.ai_flags)];
+      }
+    }
+
+    return res.status(200).json({
+      post: {
+        ...post,
+        images,
+        ai_flags: parsedFlags,
+      },
+      aiAnalysis: {
+        riskScore: Number(post.ai_risk_score) || 0,
+        reviewStatus: post.ai_review_status || 'approved',
+        summary: post.ai_summary || '',
+        flags: parsedFlags,
+        priceAnalysis,
+        duplicateImages,
+        modelVersion: 'Hybrid-AI-v2.1 (DB Heuristic + Gemini 2.5 Flash)',
+      },
+      moderationHistory: history,
+    });
+  } catch (error) {
+    console.error('Error fetching post detail:', error);
+    return res.status(500).json({ message: 'Không thể lấy chi tiết bài đăng', error: error.message });
+  }
+}
+
+/**
+ * 4.4. Yêu cầu chủ trọ chỉnh sửa bài đăng (needs_revision)
+ */
+async function requestPostRevisionAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const postId = Number(req.params.id);
+    const reason = String(req.body?.reason || '').trim() || 'Vui lòng bổ sung/chỉnh sửa thông tin bài đăng cho đầy đủ và chính xác.';
+
+    await pool.query(
+      "UPDATE posts SET status = 'needs_revision', ai_review_status = 'pending_review', ai_summary = ? WHERE id = ?",
+      [reason, postId]
+    );
+
+    const ownerInfo = await getLandlordUserIdByPostId(postId).catch(() => null);
+    if (ownerInfo?.userId) {
+      await createNotification({
+        userId: ownerInfo.userId,
+        title: 'Yêu cầu chỉnh sửa bài đăng',
+        message: `Bài đăng "${ownerInfo.postTitle}" cần chỉnh sửa trước khi duyệt. Ghi chú từ Admin: ${reason}`,
+        type: 'warning',
+        link: `/my-rooms`,
+      }).catch(() => {});
+    }
+
+    const actor = getAdminActor(req);
+    await logAdminAction({
+      ...actor,
+      actionType: 'request_revision',
+      targetType: 'post',
+      targetId: postId,
+      targetLabel: ownerInfo?.postTitle || `Bài đăng #${postId}`,
+      details: reason,
+    });
+
+    return res.status(200).json({ message: 'Đã gửi yêu cầu chỉnh sửa tới chủ trọ', postId });
+  } catch (error) {
+    console.error('Error requesting revision:', error);
+    return res.status(500).json({ message: 'Không thể gửi yêu cầu chỉnh sửa', error: error.message });
+  }
+}
+
+/**
+ * 4.4. Chuyển bài đăng sang trạng thái Cần xem xét (needs_review) hoặc Ẩn (hidden)
+ */
+async function updatePostModerationStatusAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const postId = Number(req.params.id);
+    const { status, note } = req.body || {};
+
+    const allowed = ['pending', 'active', 'rejected', 'needs_review', 'needs_revision', 'hidden', 'expired'];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({ message: 'Trạng thái bài đăng không hợp lệ' });
+    }
+
+    const aiReviewStatus =
+      status === 'active'
+        ? 'approved'
+        : status === 'rejected'
+        ? 'rejected'
+        : 'pending_review';
+
+    await pool.query(
+      'UPDATE posts SET status = ?, ai_review_status = ? WHERE id = ?',
+      [status, aiReviewStatus, postId]
+    );
+
+    const ownerInfo = await getLandlordUserIdByPostId(postId).catch(() => null);
+    const actor = getAdminActor(req);
+    await logAdminAction({
+      ...actor,
+      actionType: `post_status_${status}`,
+      targetType: 'post',
+      targetId: postId,
+      targetLabel: ownerInfo?.postTitle || `Bài đăng #${postId}`,
+      details: note || `Chuyển trạng thái bài đăng sang "${status}"`,
+    });
+
+    return res.status(200).json({ message: 'Đã cập nhật trạng thái bài đăng', postId, status });
+  } catch (error) {
+    console.error('Error updating post moderation status:', error);
+    return res.status(500).json({ message: 'Không thể cập nhật trạng thái bài đăng', error: error.message });
+  }
+}
+
+/**
+ * 4.5. Quản lý Danh mục phòng, Tiện ích & Khu vực Đà Nẵng (đồng bộ trực tiếp CSDL thật)
+ */
+const ROOM_TYPE_LABEL_MAP = {
+  private: { name: 'Phòng đơn', extra: 'Phòng trọ khép kín / riêng biệt' },
+  shared: { name: 'Phòng đôi / Ở ghép', extra: 'Phòng ở ghép sinh viên, chia sẻ chi phí' },
+  studio: { name: 'Studio / Căn hộ mini', extra: 'Căn hộ mini đầy đủ tiện nghi' },
+  standard: { name: 'Phòng tiêu chuẩn', extra: 'Phòng trọ tiêu chuẩn trong dãy trọ' },
+  apartment: { name: 'Căn hộ', extra: 'Căn hộ chung cư / dịch vụ' },
+  house: { name: 'Nhà nguyên căn', extra: 'Cho thuê nguyên căn hộ gia đình / nhóm' },
+};
+
+function toSlugCode(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || `item_${Date.now()}`;
+}
+
+async function getCatalogItemsAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const { type } = req.query;
+
+    // 1. Danh mục tiện ích: đọc trực tiếp từ bảng `amenities` thật trong CSDL (24+ tiện ích)
+    if (type === 'amenity') {
+      const [rows] = await pool.query(`
+        SELECT
+          a.id,
+          'amenity' AS category_type,
+          a.name,
+          a.code,
+          NULL AS parent_name,
+          a.icon,
+          (SELECT COUNT(*) FROM post_amenities pa WHERE pa.amenity_id = a.id) AS posts_count,
+          (SELECT COUNT(*) FROM room_amenities ra WHERE ra.amenity_id = a.id) AS rooms_count,
+          1 AS is_active,
+          a.created_at
+        FROM amenities a
+        ORDER BY a.id ASC
+      `);
+      const items = rows.map((r) => ({
+        ...r,
+        extra_info: `Đang dùng ở ${Number(r.posts_count || 0)} bài đăng · ${Number(r.rooms_count || 0)} phòng`,
+      }));
+      return res.status(200).json({ items });
+    }
+
+    // 2. Danh mục phòng: đồng bộ với các mã room_type thực tế đang có trong bảng `posts` & `rooms`
+    if (type === 'room_type') {
+      // Dọn các mã seed cũ không khớp CSDL nếu chưa dùng ở đâu
+      await pool.query(
+        `DELETE FROM admin_catalog_items
+         WHERE category_type = 'room_type'
+           AND code IN ('boarding_room', 'mini_apartment', 'whole_house', 'shared_room')`
+      );
+
+      // Lấy các mã room_type thực tế từ posts & rooms
+      const [distinctRows] = await pool.query(`
+        SELECT DISTINCT room_type AS code FROM posts WHERE room_type IS NOT NULL AND room_type != ''
+        UNION
+        SELECT DISTINCT room_type AS code FROM rooms WHERE room_type IS NOT NULL AND room_type != ''
+      `);
+
+      const codesToEnsure = new Set(['private', 'shared', 'studio']);
+      distinctRows.forEach((r) => {
+        if (r.code) codesToEnsure.add(String(r.code).trim());
+      });
+
+      const [existing] = await pool.query(
+        "SELECT code FROM admin_catalog_items WHERE category_type = 'room_type'"
+      );
+      const existingCodes = new Set(existing.map((e) => e.code));
+
+      for (const rtCode of codesToEnsure) {
+        if (!existingCodes.has(rtCode)) {
+          const meta = ROOM_TYPE_LABEL_MAP[rtCode] || {
+            name: rtCode,
+            extra: 'Loại phòng từ cơ sở dữ liệu',
+          };
+          await pool.query(
+            `INSERT INTO admin_catalog_items (category_type, name, code, extra_info)
+             VALUES ('room_type', ?, ?, ?)`,
+            [meta.name, rtCode, meta.extra]
+          );
+        }
+      }
+
+      const [rows] = await pool.query(`
+        SELECT
+          c.*,
+          (SELECT COUNT(*) FROM posts p WHERE p.room_type = c.code) AS posts_count,
+          (SELECT COUNT(*) FROM rooms r WHERE r.room_type = c.code) AS rooms_count
+        FROM admin_catalog_items c
+        WHERE c.category_type = 'room_type'
+        ORDER BY c.id ASC
+      `);
+      const items = rows.map((r) => ({
+        ...r,
+        extra_info: r.extra_info
+          ? `${r.extra_info} (${Number(r.posts_count || 0)} bài đăng · ${Number(r.rooms_count || 0)} phòng)`
+          : `${Number(r.posts_count || 0)} bài đăng · ${Number(r.rooms_count || 0)} phòng`,
+      }));
+      return res.status(200).json({ items });
+    }
+
+    // 3. Khu vực Đà Nẵng hoặc tất cả
+    let query = 'SELECT * FROM admin_catalog_items WHERE 1=1';
+    const params = [];
+    if (type && ['location'].includes(type)) {
+      query += ' AND category_type = ?';
+      params.push(type);
+    }
+    query += ' ORDER BY category_type ASC, id ASC';
+
+    const [items] = await pool.query(query, params);
+    return res.status(200).json({ items });
+  } catch (error) {
+    return res.status(500).json({ message: 'Không thể tải danh mục hệ thống', error: error.message });
+  }
+}
+
+async function createCatalogItemAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const { categoryType, name, code, parentName, extraInfo } = req.body || {};
+
+    if (!['room_type', 'amenity', 'location'].includes(categoryType)) {
+      return res.status(400).json({ message: 'Loại danh mục không hợp lệ' });
+    }
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ message: 'Tên mục không được để trống' });
+    }
+
+    const cleanName = String(name).trim();
+    const cleanCode = code && String(code).trim() ? String(code).trim() : toSlugCode(cleanName);
+
+    let insertId;
+    if (categoryType === 'amenity') {
+      try {
+        const [result] = await pool.query(
+          `INSERT INTO amenities (name, code, icon) VALUES (?, ?, ?)`,
+          [cleanName, cleanCode, 'check-circle']
+        );
+        insertId = result.insertId;
+      } catch (err) {
+        if (err.code === 'ER_DUP_ENTRY') {
+          return res.status(400).json({ message: 'Tên hoặc mã tiện ích đã tồn tại trong CSDL' });
+        }
+        throw err;
+      }
+    } else {
+      const [result] = await pool.query(
+        `INSERT INTO admin_catalog_items (category_type, name, code, parent_name, extra_info)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          categoryType,
+          cleanName,
+          cleanCode,
+          parentName ? String(parentName).trim() : null,
+          extraInfo ? String(extraInfo).trim() : null,
+        ]
+      );
+      insertId = result.insertId;
+    }
+
+    const actor = getAdminActor(req);
+    await logAdminAction({
+      ...actor,
+      actionType: 'create_catalog',
+      targetType: 'catalog',
+      targetId: insertId,
+      targetLabel: cleanName,
+      details: `Thêm mới danh mục (${categoryType}): ${cleanName}`,
+    });
+
+    return res.status(201).json({ message: 'Đã thêm danh mục mới thành công', id: insertId });
+  } catch (error) {
+    return res.status(500).json({ message: 'Không thể thêm danh mục', error: error.message });
+  }
+}
+
+async function updateCatalogItemAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const id = Number(req.params.id);
+    const { categoryType, name, code, parentName, extraInfo, isActive } = req.body || {};
+
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ message: 'Tên mục không được để trống' });
+    }
+
+    const cleanName = String(name).trim();
+    const cleanCode = code && String(code).trim() ? String(code).trim() : null;
+
+    if (categoryType === 'amenity') {
+      try {
+        await pool.query(
+          `UPDATE amenities
+           SET name = ?, code = COALESCE(?, code)
+           WHERE id = ?`,
+          [cleanName, cleanCode, id]
+        );
+      } catch (err) {
+        if (err.code === 'ER_DUP_ENTRY') {
+          return res.status(400).json({ message: 'Tên hoặc mã tiện ích đã tồn tại trong CSDL' });
+        }
+        throw err;
+      }
+    } else {
+      await pool.query(
+        `UPDATE admin_catalog_items
+         SET name = ?, code = ?, parent_name = ?, extra_info = ?, is_active = ?
+         WHERE id = ?`,
+        [
+          cleanName,
+          cleanCode,
+          parentName ? String(parentName).trim() : null,
+          extraInfo ? String(extraInfo).trim() : null,
+          isActive === false || isActive === 0 ? 0 : 1,
+          id,
+        ]
+      );
+    }
+
+    const actor = getAdminActor(req);
+    await logAdminAction({
+      ...actor,
+      actionType: 'update_catalog',
+      targetType: 'catalog',
+      targetId: id,
+      targetLabel: cleanName,
+      details: `Cập nhật mục danh mục (${categoryType || 'catalog'}) #${id}`,
+    });
+
+    return res.status(200).json({ message: 'Đã cập nhật danh mục thành công', id });
+  } catch (error) {
+    return res.status(500).json({ message: 'Không thể cập nhật danh mục', error: error.message });
+  }
+}
+
+async function deleteCatalogItemAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const id = Number(req.params.id);
+    const categoryType = req.query.type || req.body?.categoryType;
+
+    if (categoryType === 'amenity') {
+      await pool.query('DELETE FROM amenities WHERE id = ?', [id]);
+    } else {
+      await pool.query('DELETE FROM admin_catalog_items WHERE id = ?', [id]);
+    }
+
+    const actor = getAdminActor(req);
+    await logAdminAction({
+      ...actor,
+      actionType: 'delete_catalog',
+      targetType: 'catalog',
+      targetId: id,
+      details: `Xóa mục danh mục (${categoryType || 'catalog'}) #${id}`,
+    });
+
+    return res.status(200).json({ message: 'Đã xóa danh mục thành công', id });
+  } catch (error) {
+    return res.status(500).json({ message: 'Không thể xóa danh mục', error: error.message });
+  }
+}
+
+/**
+ * 4.6. Nhật ký hoạt động & Kiểm duyệt Admin / AI
+ */
+async function getAuditLogsAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const { targetType, limit = 200, offset = 0 } = req.query;
+
+    let query = 'SELECT * FROM admin_audit_logs WHERE 1=1';
+    const params = [];
+    if (targetType && targetType !== 'all') {
+      query += ' AND target_type = ?';
+      params.push(targetType);
+    }
+    query += ' ORDER BY id DESC LIMIT ? OFFSET ?';
+    params.push(Number(limit), Number(offset));
+
+    const [logs] = await pool.query(query, params);
+    return res.status(200).json({ logs });
+  } catch (error) {
+    return res.status(500).json({ message: 'Không thể tải nhật ký hoạt động', error: error.message });
+  }
+}
+
+/**
+ * 4.6. Gửi thông báo hệ thống tới người dùng
+ */
+async function broadcastSystemNotificationAdmin(req, res) {
+  try {
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const { title, message, targetRole = 'all' } = req.body || {};
+
+    if (!title || !String(title).trim() || !message || !String(message).trim()) {
+      return res.status(400).json({ message: 'Vui lòng nhập đầy đủ tiêu đề và nội dung thông báo' });
+    }
+
+    let userQuery = 'SELECT id FROM users WHERE 1=1';
+    const params = [];
+    if (targetRole && targetRole !== 'all') {
+      userQuery += ' AND role = ?';
+      params.push(targetRole);
+    }
+    const [targetUsers] = await pool.query(userQuery, params);
+
+    for (const u of targetUsers) {
+      await createNotification({
+        userId: u.id,
+        title: String(title).trim(),
+        message: String(message).trim(),
+        type: 'system',
+        link: null,
+      }).catch(() => {});
+    }
+
+    const actor = getAdminActor(req);
+    await logAdminAction({
+      ...actor,
+      actionType: 'broadcast_notification',
+      targetType: 'system',
+      targetLabel: String(title).trim(),
+      details: `Gửi thông báo tới ${targetUsers.length} tài khoản (nhóm: ${targetRole})`,
+    });
+
+    return res.status(200).json({
+      message: `Đã gửi thông báo hệ thống tới ${targetUsers.length} người dùng`,
+      recipientCount: targetUsers.length,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: 'Không thể gửi thông báo hệ thống', error: error.message });
+  }
+}
+
+/**
+ * 4.7. Chuông thông báo cho Admin (tài khoản mới đăng ký chờ duyệt + bài đăng cần kiểm tra / cảnh báo AI)
+ */
+async function getAdminNotifications(req, res) {
+  try {
+    const pool = await getPool();
+    const items = [];
+
+    // 1. Tài khoản mới đăng ký chờ duyệt
+    const [pendingUsers] = await pool.query(`
+      SELECT id, full_name, email, role, created_at
+      FROM users
+      WHERE approval_status = 'pending'
+      ORDER BY id DESC
+      LIMIT 20
+    `);
+
+    for (const u of pendingUsers) {
+      const roleLabel = u.role === 'landlord' ? 'Chủ trọ' : u.role === 'poster' ? 'Người đăng bài' : 'Người dùng';
+      items.push({
+        id: `user_pending_${u.id}`,
+        category: 'user_registration',
+        type: 'pending',
+        title: `${roleLabel} mới đăng ký chờ duyệt`,
+        message: `${u.full_name || u.email} (${u.email}) vừa đăng ký tài khoản và đang chờ phê duyệt.`,
+        createdAt: u.created_at,
+        targetTab: 'approvals',
+        userId: u.id,
+      });
+    }
+
+    // 2. Bài đăng chờ duyệt hoặc bị AI cảnh báo
+    try {
+      const [flaggedPosts] = await pool.query(`
+        SELECT id, title, price, district, status, ai_review_status, COALESCE(ai_risk_score, 0) AS ai_risk_score, created_at
+        FROM posts
+        WHERE status IN ('pending', 'needs_review')
+           OR ai_review_status = 'pending_review'
+           OR (status != 'rejected' AND COALESCE(ai_risk_score, 0) >= 35)
+        ORDER BY id DESC
+        LIMIT 25
+      `);
+
+      for (const p of flaggedPosts) {
+        const risk = Number(p.ai_risk_score || 0);
+        const isAiAlert = risk >= 35 || p.ai_review_status === 'pending_review';
+        items.push({
+          id: `post_review_${p.id}_${p.status}_${risk}`,
+          category: 'post_review',
+          type: risk >= 70 ? 'rejected' : 'pending',
+          title: isAiAlert ? `AI cảnh báo bài đăng #${p.id} (Điểm ${risk})` : `Bài đăng #${p.id} cần kiểm duyệt`,
+          message: `"${p.title}"${p.district ? ` • ${p.district}` : ''} đang chờ Admin kiểm tra.`,
+          createdAt: p.created_at,
+          targetTab: 'rooms',
+          postId: p.id,
+        });
+      }
+    } catch {}
+
+    // Sắp xếp mới nhất lên đầu
+    items.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+
+    return res.status(200).json({
+      items,
+      summary: {
+        total: items.length,
+        pendingUsers: pendingUsers.length,
+        pendingPosts: items.filter((i) => i.category === 'post_review').length,
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching admin notifications:', error);
+    return res.status(500).json({ message: 'Không thể tải thông báo quản trị', error: error.message });
+  }
+}
+
+module.exports = {
+  getAdminAnalytics,
+  getUserDetailAdmin,
+  updateUserInfoAdmin,
+  toggleUserLockAdmin,
+  getPhysicalRoomsAdmin,
+  updatePhysicalRoomAdmin,
+  getPostDetailAdmin,
+  requestPostRevisionAdmin,
+  updatePostModerationStatusAdmin,
+  getCatalogItemsAdmin,
+  createCatalogItemAdmin,
+  updateCatalogItemAdmin,
+  deleteCatalogItemAdmin,
+  getAuditLogsAdmin,
+  broadcastSystemNotificationAdmin,
+  getAdminNotifications,
+};

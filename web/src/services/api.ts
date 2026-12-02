@@ -86,6 +86,32 @@ export const authApi = {
     }
     return res
   },
+
+  forgotPassword: async (email: string) => {
+    return await request<{
+      success: boolean
+      message: string
+      mode?: string
+      devOtp?: string
+    }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    })
+  },
+
+  resetPassword: async (data: { email: string; otp: string; newPassword: string }) => {
+    return await request<{ success: boolean; message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  },
+
+  changePassword: async (data: { email: string; oldPassword: string; newPassword: string }) => {
+    return await request<{ success: boolean; message: string }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  },
 }
 
 // ================= HOUSES API =================
@@ -285,6 +311,13 @@ export interface AdminStats {
   houses: {
     total_houses: number
   }
+  posts?: {
+    total_posts: number
+    active_posts: number
+    pending_posts: number
+    rejected_posts: number
+    ai_flagged_posts: number
+  }
   bills: {
     total_bills: number
     paid_bills: number
@@ -293,9 +326,34 @@ export interface AdminStats {
   }
 }
 
+export interface AdminAnalytics {
+  postsByMonth: { ym: string; label: string; count: number }[]
+  usersByMonth: { ym: string; label: string; count: number }[]
+  roomsByDistrict: { district: string; count: number }[]
+  priceDistribution: { label: string; count: number }[]
+  postStatusBreakdown: {
+    approved?: number
+    pending?: number
+    needs_review?: number
+    rejected?: number
+    hidden?: number
+    expired?: number
+  }
+  aiModelInfo: {
+    version: string
+    llmModel: string
+    llmEnabled: boolean
+    checks: string[]
+  }
+}
+
 export const adminApi = {
   getStats: async () => {
     return await request<AdminStats>('/admin/stats')
+  },
+
+  getAnalytics: async () => {
+    return await request<AdminAnalytics>('/admin/analytics')
   },
 
   getUsers: async (params: { search?: string; role?: string; approvalStatus?: string } = {}) => {
@@ -334,12 +392,161 @@ export const adminApi = {
     })
   },
 
-  getRooms: async (params: { search?: string; status?: string; isPublished?: string; aiReviewStatus?: string } = {}) => {
+  getUserDetail: async (userId: number | string) => {
+    return await request<{ user: any; houses: any[]; posts: any[]; activityLogs: any[] }>(
+      `/admin/users/${userId}/detail`
+    )
+  },
+
+  updateUserInfo: async (
+    userId: number | string,
+    data: { fullName: string; phone?: string; role?: string }
+  ) => {
+    return await request<{ message: string; userId: number }>(`/admin/users/${userId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+  },
+
+  toggleUserLock: async (userId: number | string) => {
+    return await request<{ message: string; userId: number; isLocked: boolean }>(
+      `/admin/users/${userId}/lock`,
+      { method: 'PATCH' }
+    )
+  },
+
+  getPhysicalRooms: async (params: { search?: string; status?: string; houseId?: string } = {}) => {
+    const query = new URLSearchParams()
+    if (params.search) query.append('search', params.search)
+    if (params.status && params.status !== 'all') query.append('status', params.status)
+    if (params.houseId && params.houseId !== 'all') query.append('houseId', params.houseId)
+    const qs = query.toString() ? `?${query.toString()}` : ''
+    return await request<{ rooms: any[] }>(`/admin/physical-rooms${qs}`)
+  },
+
+  updatePhysicalRoom: async (
+    roomId: number | string,
+    data: { title: string; price: number; area: number; status: string }
+  ) => {
+    return await request<{ message: string; roomId: number }>(`/admin/physical-rooms/${roomId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+  },
+
+  getPostDetail: async (postId: number | string) => {
+    return await request<{ post: any; aiAnalysis: any; moderationHistory: any[] }>(
+      `/admin/posts/${postId}/detail`
+    )
+  },
+
+  requestPostRevision: async (postId: number | string, reason: string) => {
+    return await request<{ message: string; postId: number }>(`/admin/rooms/${postId}/request-revision`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    })
+  },
+
+  updatePostModerationStatus: async (postId: number | string, status: string, note?: string) => {
+    return await request<{ message: string; postId: number; status: string }>(
+      `/admin/rooms/${postId}/moderation-status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status, note }),
+      }
+    )
+  },
+
+  getCatalogItems: async (type?: 'room_type' | 'amenity' | 'location') => {
+    const qs = type ? `?type=${type}` : ''
+    return await request<{ items: any[] }>(`/admin/catalog${qs}`)
+  },
+
+  createCatalogItem: async (data: {
+    categoryType: 'room_type' | 'amenity' | 'location'
+    name: string
+    code?: string
+    parentName?: string
+    extraInfo?: string
+  }) => {
+    return await request<{ message: string; id: number }>('/admin/catalog', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  },
+
+  updateCatalogItem: async (
+    id: number | string,
+    data: {
+      categoryType?: 'room_type' | 'amenity' | 'location'
+      name: string
+      code?: string
+      parentName?: string
+      extraInfo?: string
+      isActive?: boolean
+    }
+  ) => {
+    return await request<{ message: string; id: number }>(`/admin/catalog/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+  },
+
+  deleteCatalogItem: async (id: number | string, categoryType?: 'room_type' | 'amenity' | 'location') => {
+    const qs = categoryType ? `?type=${categoryType}` : ''
+    return await request<{ message: string; id: number }>(`/admin/catalog/${id}${qs}`, {
+      method: 'DELETE',
+    })
+  },
+
+  getAuditLogs: async (params: { targetType?: string; limit?: number } = {}) => {
+    const query = new URLSearchParams()
+    if (params.targetType && params.targetType !== 'all') query.append('targetType', params.targetType)
+    if (params.limit) query.append('limit', String(params.limit))
+    const qs = query.toString() ? `?${query.toString()}` : ''
+    return await request<{ logs: any[] }>(`/admin/audit-logs${qs}`)
+  },
+
+  broadcastSystemNotification: async (data: { title: string; message: string; targetRole?: string }) => {
+    return await request<{ message: string; recipientCount: number }>('/admin/broadcast-notification', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  },
+
+  getNotifications: async () => {
+    return await request<{
+      items: Array<{
+        id: string
+        category: 'user_registration' | 'post_review'
+        type: 'pending' | 'rejected'
+        title: string
+        message: string
+        createdAt: string
+        targetTab: 'approvals' | 'rooms'
+        userId?: number
+        postId?: number
+      }>
+      summary: { total: number; pendingUsers: number; pendingPosts: number }
+    }>('/admin/notifications')
+  },
+
+  getHouses: async (params: { search?: string } = {}) => {
+    const query = new URLSearchParams()
+    if (params.search) query.append('search', params.search)
+    const qs = query.toString() ? `?${query.toString()}` : ''
+    return await request<{ houses: any[] }>(`/admin/houses${qs}`)
+  },
+
+  getRooms: async (
+    params: { search?: string; status?: string; isPublished?: string; aiReviewStatus?: string; houseId?: string } = {}
+  ) => {
     const query = new URLSearchParams()
     if (params.search) query.append('search', params.search)
     if (params.status && params.status !== 'all') query.append('status', params.status)
     if (params.isPublished && params.isPublished !== 'all') query.append('isPublished', params.isPublished)
     if (params.aiReviewStatus && params.aiReviewStatus !== 'all') query.append('aiReviewStatus', params.aiReviewStatus)
+    if (params.houseId && params.houseId !== 'all') query.append('houseId', params.houseId)
     const qs = query.toString() ? `?${query.toString()}` : ''
     return await request<{ rooms: any[] }>(`/admin/rooms${qs}`)
   },

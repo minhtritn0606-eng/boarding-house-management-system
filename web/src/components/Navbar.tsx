@@ -7,8 +7,9 @@ export default function Navbar() {
   const navigate = useNavigate()
 
   const handleLogout = () => {
+    const wasAdmin = user?.role === 'admin'
     logout()
-    navigate('/')
+    navigate(wasAdmin ? '/login' : '/')
   }
 
   return (

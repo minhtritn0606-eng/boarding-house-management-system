@@ -236,28 +236,31 @@ Trả về KẾT QUẢ DUY NHẤT dưới dạng JSON (không dùng markdown bac
   }
 
   // ================= 6. TỔNG HỢP KẾT QUẢ VÀ ĐƯA RA QUYẾT ĐỊNH =================
+  // Nguyên tắc kiểm duyệt: KHÔNG để AI tự động từ chối bài đăng chỉ dựa trên một chỉ số đơn lẻ.
+  // Mọi bài đăng có dấu hiệu bất thường đều được phân loại cảnh báo và chuyển sang trạng thái chờ Admin kiểm duyệt.
+  const uniqueFlags = Array.from(new Set(flags));
   const totalRiskScore = Math.min(100, dbRiskScore + geminiRiskScore);
 
   let reviewStatus = 'approved';
   let postStatus = 'active';
 
-  if (totalRiskScore >= 70) {
-    reviewStatus = 'rejected';
-    postStatus = 'rejected';
+  if (totalRiskScore >= 70 && uniqueFlags.length >= 2) {
+    reviewStatus = 'pending_review';
+    postStatus = 'needs_review';
     if (!aiSummary) {
-      aiSummary = 'Bài đăng bị từ chối do có nhiều dấu hiệu vi phạm (trùng ảnh/địa chỉ hoặc phá giá nghiêm trọng).';
+      aiSummary = 'Phát hiện nhiều dấu hiệu rủi ro cao đồng thời (giá bất thường / trùng ảnh / nội dung nghi vấn) — cần Admin kiểm duyệt ngay.';
     }
-  } else if (totalRiskScore >= 35) {
+  } else if (totalRiskScore >= 30 || uniqueFlags.length >= 1) {
     reviewStatus = 'pending_review';
     postStatus = 'pending';
     if (!aiSummary) {
-      aiSummary = 'Bài đăng có dấu hiệu nghi vấn về mức giá hoặc trùng lặp, cần quản trị viên xem xét.';
+      aiSummary = 'Bài đăng có dấu hiệu nghi vấn về mức giá hoặc hình ảnh, cần Quản trị viên xem xét.';
     }
   } else {
     reviewStatus = 'approved';
     postStatus = 'active';
     if (!aiSummary) {
-      aiSummary = 'Thông tin bài đăng hợp lệ, giá thuê và mô tả phù hợp với thị trường.';
+      aiSummary = 'Thông tin bài đăng hợp lệ, giá thuê và mô tả phù hợp với thị trường Đà Nẵng.';
     }
   }
 
@@ -265,8 +268,9 @@ Trả về KẾT QUẢ DUY NHẤT dưới dạng JSON (không dùng markdown bac
     riskScore: totalRiskScore,
     reviewStatus,
     postStatus,
-    flags: Array.from(new Set(flags)), // Loại bỏ cờ trùng lặp
+    flags: uniqueFlags,
     summary: aiSummary,
+    modelVersion: 'Hybrid-AI-v2.1 (DB Heuristic + Gemini 2.5 Flash)',
   };
 }
 

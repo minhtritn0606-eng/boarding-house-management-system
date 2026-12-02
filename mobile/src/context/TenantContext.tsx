@@ -135,17 +135,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       prev.map((item) => (item.id === id ? { ...item, ...updatedData } : item))
     )
 
-    // Nếu chuyển sang active và có phòng (ví dụ: thuê lại phòng), tự động xếp khách vào phòng
-    if (updatedData.status === 'active' && updatedData.roomNumber) {
-      const roomNum = updatedData.roomNumber
-      const hName = updatedData.houseName || target?.houseName || 'Nhà trọ'
-      const tName = updatedData.name || target?.name || 'Khách thuê'
-      const tPhone = updatedData.phone || target?.phone || ''
-      await occupyRoom(roomNum, hName, tName, tPhone)
-    }
-
     try {
-      await mobileTenantApi.updateTenant(id, {
+      const res = await mobileTenantApi.updateTenant(id, {
         fullName: updatedData.name,
         email: updatedData.email,
         phone: updatedData.phone,
@@ -162,8 +153,36 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         rentStartDate: updatedData.rentStartDate,
         rentEndDate: updatedData.rentEndDate,
       })
+
+      if (res && res.tenant) {
+        setTenants((prev) =>
+          prev.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  ...updatedData,
+                  contractNumber: res.tenant.contractNumber || item.contractNumber,
+                  roomId: res.tenant.roomId ? String(res.tenant.roomId) : item.roomId,
+                  status: res.tenant.status === 'active' ? 'active' : (res.tenant.status || item.status),
+                }
+              : item
+          )
+        )
+      }
+
+      // Chỉ đồng bộ trạng thái phòng sang Đang thuê sau khi lưu hợp đồng thành công trên DB
+      if (updatedData.status === 'active' && updatedData.roomNumber) {
+        const roomNum = updatedData.roomNumber
+        const hName = updatedData.houseName || target?.houseName || 'Nhà trọ'
+        const tName = updatedData.name || target?.name || 'Khách thuê'
+        const tPhone = updatedData.phone || target?.phone || ''
+        await occupyRoom(roomNum, hName, tName, tPhone)
+      }
     } catch (e: any) {
       console.log('Mobile update tenant error:', e.message)
+      // Hoàn tác dữ liệu local về đúng trạng thái thực tế trong DB nếu backend lỗi
+      await refreshTenants()
+      throw e
     }
   }
 

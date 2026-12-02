@@ -25,6 +25,7 @@ import PaginationControl from '../components/PaginationControl'
 import NotificationBellButton from '../components/NotificationBellButton'
 import BillReceiptImageModal from '../components/BillReceiptImageModal'
 import BatchSendBillsModal from '../components/BatchSendBillsModal'
+import InAppToast from '../components/InAppToast'
 import type { BillItem, BillStatus } from '../types/bill'
 
 import type { TabType } from '../components/BottomTabBar'
@@ -179,18 +180,24 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       const tenantPhone = existingBill?.tenantPhone || activeTenant?.phone || r.tenantPhone || ''
       const roomFee = existingBill?.roomFee ?? activeTenant?.monthlyRent ?? r.price ?? 2000000
 
+      const occupantCount = activeTenant
+        ? 1 + (Array.isArray(activeTenant.roommates) ? activeTenant.roommates.length : 0)
+        : 1
+
       const electricRate =
         existingBill?.electricRate ??
         (r.electricRate != null ? r.electricRate : utilitySettings.electricRate)
       const waterRate =
         existingBill?.waterRate ??
         (r.waterRate != null ? r.waterRate : utilitySettings.waterRate)
+      const baseInternetFee = r.internetFee != null ? r.internetFee : utilitySettings.internetFee
+      const baseTrashFee = r.trashFee != null ? r.trashFee : utilitySettings.trashFee
       const internetFee =
         existingBill?.internetFee ??
-        (r.internetFee != null ? r.internetFee : utilitySettings.internetFee)
+        (utilitySettings.internetUnit === 'person' ? baseInternetFee * occupantCount : baseInternetFee)
       const trashFee =
         existingBill?.trashFee ??
-        (r.trashFee != null ? r.trashFee : utilitySettings.trashFee)
+        (utilitySettings.trashUnit === 'person' ? baseTrashFee * occupantCount : baseTrashFee)
 
       const lastBill = getLastBillForRoom(r.roomNumber)
 
@@ -392,11 +399,23 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
         setFormNewElectric('')
         setFormNewWater('')
 
+        const cleanR = rNum.replace(/[^\d]/g, '')
+        const activeTenantForAction = tenants.find(
+          (t) =>
+            t.status === 'active' &&
+            (t.roomNumber.toLowerCase() === rNum.toLowerCase() ||
+              (cleanR !== '' && t.roomNumber.replace(/[^\d]/g, '') === cleanR))
+        )
+        const occupantCount = activeTenantForAction
+          ? 1 + (Array.isArray(activeTenantForAction.roommates) ? activeTenantForAction.roommates.length : 0)
+          : 1
         const roomObj = myRooms.find((r) => r.roomNumber.toLowerCase() === rNum.toLowerCase())
+        const baseNet = roomObj?.internetFee != null ? roomObj.internetFee : utilitySettings.internetFee
+        const baseTrash = roomObj?.trashFee != null ? roomObj.trashFee : utilitySettings.trashFee
         setFormElectricRate(String(roomObj?.electricRate != null ? roomObj.electricRate : utilitySettings.electricRate))
         setFormWaterRate(String(roomObj?.waterRate != null ? roomObj.waterRate : utilitySettings.waterRate))
-        setFormInternetFee(String(roomObj?.internetFee != null ? roomObj.internetFee : utilitySettings.internetFee))
-        setFormTrashFee(String(roomObj?.trashFee != null ? roomObj.trashFee : utilitySettings.trashFee))
+        setFormInternetFee(String(utilitySettings.internetUnit === 'person' ? baseNet * occupantCount : baseNet))
+        setFormTrashFee(String(utilitySettings.trashUnit === 'person' ? baseTrash * occupantCount : baseTrash))
         setFormOtherFee('0')
         setFormOtherFeeNote('')
         setFormDueDate(buildDefaultDueDate(selectedYear, targetM))
@@ -506,10 +525,16 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     }
 
     // Tự động điền đơn giá dịch vụ: Ưu tiên đơn giá theo phòng, nếu không lấy mặc định dãy trọ
+    // Nếu cấu hình tính theo người -> tự động nhân với số người đang ở trong phòng (1 + roommates)
+    const occupantCount = activeTenant
+      ? 1 + (Array.isArray(activeTenant.roommates) ? activeTenant.roommates.length : 0)
+      : 1
     const eRate = roomObj?.electricRate != null ? roomObj.electricRate : utilitySettings.electricRate
     const wRate = roomObj?.waterRate != null ? roomObj.waterRate : utilitySettings.waterRate
-    const netFee = roomObj?.internetFee != null ? roomObj.internetFee : utilitySettings.internetFee
-    const trFee = roomObj?.trashFee != null ? roomObj.trashFee : utilitySettings.trashFee
+    const baseNetFee = roomObj?.internetFee != null ? roomObj.internetFee : utilitySettings.internetFee
+    const baseTrFee = roomObj?.trashFee != null ? roomObj.trashFee : utilitySettings.trashFee
+    const netFee = utilitySettings.internetUnit === 'person' ? baseNetFee * occupantCount : baseNetFee
+    const trFee = utilitySettings.trashUnit === 'person' ? baseTrFee * occupantCount : baseTrFee
 
     setFormElectricRate(String(eRate))
     setFormWaterRate(String(wRate))
@@ -529,16 +554,45 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     setFormNewWater('')
   }
 
+  // Danh sách phòng đang cho thuê (chỉ cho phép lập hóa đơn mới cho phòng có khách)
+  const rentedRoomsForBilling = useMemo(() => {
+    return myRooms.filter((r) => {
+      const cleanR = r.roomNumber.replace(/[^\d]/g, '')
+      const hasActiveTenant = tenants.some(
+        (t) =>
+          t.status === 'active' &&
+          (t.roomNumber.toLowerCase() === r.roomNumber.toLowerCase() ||
+            (cleanR !== '' && t.roomNumber.replace(/[^\d]/g, '') === cleanR))
+      )
+      return r.status === 'rented' || hasActiveTenant
+    })
+  }, [myRooms, tenants])
+
   // Open modal create
   const handleOpenAddModal = () => {
+    if (rentedRoomsForBilling.length === 0) {
+      showToast('Hiện chưa có phòng nào đang cho thuê để lập hóa đơn.')
+      return
+    }
+
     setEditingBill(null)
-    const initialRoom =
-      myRooms[0]?.roomNumber ||
-      tenants.find((t) => t.status === 'active')?.roomNumber ||
-      'P.101'
+    const targetM = typeof selectedMonth === 'number' ? selectedMonth : (new Date().getMonth() + 1)
+
+    // Ưu tiên tự chọn phòng đang thuê ĐẦU TIÊN chưa có hóa đơn trong kỳ đang xem
+    const firstUnbilledRoom = rentedRoomsForBilling.find((r) => {
+      const cleanR = r.roomNumber.replace(/[^\d]/g, '')
+      return !bills.some(
+        (b) =>
+          (b.roomNumber.toLowerCase() === r.roomNumber.toLowerCase() ||
+            (cleanR !== '' && b.roomNumber.replace(/[^\d]/g, '') === cleanR)) &&
+          b.month === targetM &&
+          b.year === selectedYear
+      )
+    })
+
+    const initialRoom = (firstUnbilledRoom || rentedRoomsForBilling[0]).roomNumber
     handleSelectRoomForForm(initialRoom)
 
-    const targetM = typeof selectedMonth === 'number' ? selectedMonth : (new Date().getMonth() + 1)
     setFormMonth(targetM)
     setFormYear(selectedYear)
     setFormOtherFee('0')
@@ -630,10 +684,13 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
 
     const appliedElectricRate = Number(formElectricRate) || utilitySettings.electricRate
     const appliedWaterRate = Number(formWaterRate) || utilitySettings.waterRate
+    const matchedRoomForSave = myRooms.find(
+      (r) => r.roomNumber.toLowerCase() === formRoomNumber.toLowerCase()
+    )
 
     const payload = {
       roomNumber: formRoomNumber,
-      houseName: '',
+      houseName: matchedRoomForSave?.houseName || houseName || '',
       tenantName: formTenantName.trim(),
       tenantPhone: formTenantPhone.trim(),
       month: Number(formMonth),
@@ -960,7 +1017,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
             onPress={() => setIsBatchSendModalOpen(true)}
             activeOpacity={0.8}
           >
-            <Text style={styles.batchBannerBtnText} numberOfLines={1}>Gửi bill tổng</Text>
+            <Text style={styles.batchBannerBtnText} numberOfLines={1}>Gửi hóa đơn</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.exportReportBannerBtn}
@@ -1022,8 +1079,8 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
         <View style={styles.statusFilterBar}>
           {[
             { id: 'all', label: `Tất cả (${periodBills.length})` },
-            { id: 'unpaid', label: `🔴 Chưa thu (${periodUnpaidCount})` },
-            { id: 'paid', label: `🟢 Đã thu (${periodPaidCount})` },
+            { id: 'unpaid', label: `Chưa thu (${periodUnpaidCount})` },
+            { id: 'paid', label: `Đã thu (${periodPaidCount})` },
           ].map((st) => (
             <TouchableOpacity
               key={st.id}
@@ -1213,69 +1270,93 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
             </View>
 
             <ScrollView contentContainerStyle={styles.modalScroll}>
-              {/* Select Month & Year */}
-              <Text style={styles.fieldLabel}>Kỳ hóa đơn (Tháng / Năm) *</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => (
-                  <TouchableOpacity
-                    key={m}
-                    style={[styles.modalChip, formMonth === m && styles.modalChipActive]}
-                    onPress={() => {
-                      setFormMonth(m)
-                      if (!editingBill) {
-                        setFormDueDate(buildDefaultDueDate(formYear, m))
-                      }
-                    }}
-                  >
-                    <Text style={[styles.modalChipText, formMonth === m && styles.modalChipTextActive]}>
-                      Tháng {m}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-              <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
-                {[2025, 2026, 2027].map((y) => (
-                  <TouchableOpacity
-                    key={y}
-                    style={[
-                      styles.modalChip,
-                      { paddingHorizontal: 14 },
-                      formYear === y && styles.modalChipActive,
-                    ]}
-                    onPress={() => {
-                      setFormYear(y)
-                      if (!editingBill) {
-                        setFormDueDate(buildDefaultDueDate(y, formMonth))
-                      }
-                    }}
-                  >
-                    <Text style={[styles.modalChipText, formYear === y && styles.modalChipTextActive]}>
-                      Năm {y}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              {/* Select Month & Year & Room (Khóa cố định khi đang sửa hóa đơn) */}
+              {editingBill ? (
+                <View style={styles.editBillInfoBanner}>
+                  <Text style={styles.editBillInfoText}>
+                    Phòng {formRoomNumber} • Kỳ tháng {formMonth}/{formYear}
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.fieldLabel}>Kỳ hóa đơn (Tháng / Năm) *</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => (
+                      <TouchableOpacity
+                        key={m}
+                        style={[styles.modalChip, formMonth === m && styles.modalChipActive]}
+                        onPress={() => {
+                          setFormMonth(m)
+                          setFormDueDate(buildDefaultDueDate(formYear, m))
+                        }}
+                      >
+                        <Text style={[styles.modalChipText, formMonth === m && styles.modalChipTextActive]}>
+                          Tháng {m}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                  <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
+                    {[2025, 2026, 2027].map((y) => (
+                      <TouchableOpacity
+                        key={y}
+                        style={[
+                          styles.modalChip,
+                          { paddingHorizontal: 14 },
+                          formYear === y && styles.modalChipActive,
+                        ]}
+                        onPress={() => {
+                          setFormYear(y)
+                          setFormDueDate(buildDefaultDueDate(y, formMonth))
+                        }}
+                      >
+                        <Text style={[styles.modalChipText, formYear === y && styles.modalChipTextActive]}>
+                          Năm {y}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
 
-              {/* Select Room */}
-              <Text style={styles.fieldLabel}>Chọn phòng lập hóa đơn</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
-                {myRooms.map((r) => (
-                  <TouchableOpacity
-                    key={r.id}
-                    style={[styles.modalChip, formRoomNumber === r.roomNumber && styles.modalChipActive]}
-                    onPress={() => handleSelectRoomForForm(r.roomNumber)}
-                  >
-                    <Text
-                      style={[
-                        styles.modalChipText,
-                        formRoomNumber === r.roomNumber && styles.modalChipTextActive,
-                      ]}
-                    >
-                      {r.roomNumber}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
+                  {/* Select Room (Chỉ hiện phòng đang cho thuê) */}
+                  <Text style={styles.fieldLabel}>
+                    Chọn phòng đang thuê ({rentedRoomsForBilling.length} phòng)
+                  </Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
+                    {rentedRoomsForBilling.map((r) => {
+                      const cleanR = r.roomNumber.replace(/[^\d]/g, '')
+                      const hasBillInPeriod = bills.some(
+                        (b) =>
+                          (b.roomNumber.toLowerCase() === r.roomNumber.toLowerCase() ||
+                            (cleanR !== '' && b.roomNumber.replace(/[^\d]/g, '') === cleanR)) &&
+                          b.month === Number(formMonth) &&
+                          b.year === Number(formYear)
+                      )
+                      const isSelected = formRoomNumber === r.roomNumber
+                      return (
+                        <TouchableOpacity
+                          key={r.id}
+                          style={[
+                            styles.modalChip,
+                            isSelected && styles.modalChipActive,
+                            hasBillInPeriod && !isSelected && { opacity: 0.55 },
+                          ]}
+                          onPress={() => handleSelectRoomForForm(r.roomNumber)}
+                        >
+                          <Text
+                            style={[
+                              styles.modalChipText,
+                              isSelected && styles.modalChipTextActive,
+                            ]}
+                          >
+                            {r.roomNumber}
+                            {hasBillInPeriod ? ' • Đã lập' : ''}
+                          </Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </ScrollView>
+                </>
+              )}
 
               {/* Warning if bill already exists for this room & period */}
               {formExistingPeriodBill && (
@@ -1400,7 +1481,12 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
               {/* Other Services */}
               <View style={styles.formRow}>
                 <View style={{ flex: 1, marginRight: 8 }}>
-                  <Text style={styles.fieldLabel}>Internet (VNĐ)</Text>
+                  <Text style={styles.fieldLabel}>
+                    Internet (VNĐ)
+                    {!editingBill && utilitySettings.internetUnit === 'person'
+                      ? ` • ${1 + (formActiveContract?.roommates?.length || 0)} người`
+                      : ''}
+                  </Text>
                   <TextInput
                     style={styles.formInput}
                     keyboardType="number-pad"
@@ -1409,7 +1495,12 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                   />
                 </View>
                 <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Text style={styles.fieldLabel}>Rác / Vệ sinh (VNĐ)</Text>
+                  <Text style={styles.fieldLabel}>
+                    Rác / Vệ sinh (VNĐ)
+                    {!editingBill && utilitySettings.trashUnit === 'person'
+                      ? ` • ${1 + (formActiveContract?.roommates?.length || 0)} người`
+                      : ''}
+                  </Text>
                   <TextInput
                     style={styles.formInput}
                     keyboardType="number-pad"
@@ -1478,6 +1569,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
               </TouchableOpacity>
             </View>
           </View>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -2201,6 +2293,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
               })()}
             </View>
           </KeyboardAvoidingView>
+          <InAppToast message={toastMessage} />
         </SafeAreaView>
       </Modal>
 
@@ -2293,11 +2386,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
       {/* ============================================================== */}
       {/* TOAST THÔNG BÁO ĐỒNG BỘ GIAO DIỆN */}
       {/* ============================================================== */}
-      {toastMessage && (
-        <View style={styles.inAppToast}>
-          <Text style={styles.inAppToastText}>{toastMessage}</Text>
-        </View>
-      )}
+      <InAppToast message={toastMessage} />
     </View>
   )
 }
@@ -2668,11 +2757,12 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   actionCollectBtn: {
-    flex: 2,
-    backgroundColor: '#16a34a',
+    flex: 1.8,
+    backgroundColor: '#059669',
     paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   actionCollectBtnText: {
     color: '#ffffff',
@@ -2680,11 +2770,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   actionShareBtn: {
-    flex: 1.5,
-    backgroundColor: '#3b82f6',
+    flex: 1.4,
+    backgroundColor: '#2563eb',
     paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   actionShareBtnText: {
     color: '#ffffff',
@@ -2694,9 +2785,12 @@ const styles = StyleSheet.create({
   actionEditBtn: {
     flex: 1,
     backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
     paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   actionEditBtnText: {
     color: '#334155',
@@ -2704,15 +2798,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   actionDeleteBtn: {
-    width: 36,
-    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 12,
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fecaca',
     paddingVertical: 8,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   actionDeleteBtnText: {
-    fontSize: 14,
+    color: '#dc2626',
+    fontSize: 12,
+    fontWeight: '700',
   },
   emptyBox: {
     alignItems: 'center',
@@ -3147,7 +3245,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   actionQrBtn: {
-    backgroundColor: '#059669',
+    backgroundColor: '#0f172a',
     paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: 8,
@@ -3484,29 +3582,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#ffffff',
   },
-  inAppToast: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 56 : 38,
-    left: 20,
-    right: 20,
-    backgroundColor: '#0f172a',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 8,
-    zIndex: 9999,
+  editBillInfoBanner: {
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 8,
   },
-  inAppToastText: {
-    color: '#f8fafc',
+  editBillInfoText: {
     fontSize: 12.5,
     fontWeight: '700',
-    textAlign: 'center',
+    color: '#0f172a',
   },
   batchModalOverlay: {
     flex: 1,

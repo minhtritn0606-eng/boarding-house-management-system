@@ -154,6 +154,13 @@ export const postApi = {
     return await request<{ posts: any[]; rooms: any[] }>(`/posts${queryString}`)
   },
 
+  getMyPosts: async (ownerEmail?: string) => {
+    const query = new URLSearchParams()
+    query.append('mine', 'true')
+    if (ownerEmail) query.append('ownerEmail', ownerEmail)
+    return await request<{ posts: any[]; rooms: any[] }>(`/posts?${query.toString()}`)
+  },
+
   getPostDetails: async (id: number | string) => {
     return await request<{ post: any; room: any }>(`/posts/${id}`)
   },
@@ -211,6 +218,12 @@ export const postApi = {
   getAmenities: async () => {
     return await request<{ amenities: any[] }>('/posts/amenities/list')
   },
+
+  getRoomTypes: async () => {
+    return await request<{ roomTypes: Array<{ id: number; code: string; name: string; description?: string }> }>(
+      '/posts/room-types/list'
+    )
+  },
 }
 
 // Giữ lại alias roomApi để tương thích 100% với các component React hiện tại của Web
@@ -222,6 +235,8 @@ export const roomApi = {
   deleteRoom: postApi.deletePost,
   trackView: postApi.trackView,
   trackContact: postApi.trackContact,
+  getAmenities: postApi.getAmenities,
+  getRoomTypes: postApi.getRoomTypes,
   publishRoom: async (id: number | string) => {
     return await request<{ room: any }>(`/rooms/${id}/publish`, {
       method: 'POST',

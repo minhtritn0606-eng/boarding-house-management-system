@@ -4,7 +4,7 @@ export interface Room {
   title: string;
   city: string;
   price: number;
-  roomType: 'private' | 'shared' | 'studio';
+  roomType: string;
   description: string;
   address: string;
   contact: string;

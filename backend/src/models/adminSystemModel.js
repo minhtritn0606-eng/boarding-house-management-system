@@ -24,20 +24,33 @@ async function ensureAdminSystemTables() {
     )
   `);
 
-  // 2. Bảng danh mục hệ thống (Loại phòng, Tiện ích, Khu vực Đà Nẵng)
+  // 2. Bảng danh mục loại phòng hệ thống (room_types)
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS admin_catalog_items (
+    CREATE TABLE IF NOT EXISTS room_types (
       id BIGINT AUTO_INCREMENT PRIMARY KEY,
-      category_type ENUM('room_type', 'amenity', 'location') NOT NULL,
       name VARCHAR(150) NOT NULL,
-      code VARCHAR(80) NULL,
-      parent_name VARCHAR(150) NULL,
-      extra_info VARCHAR(255) NULL,
+      code VARCHAR(80) NOT NULL UNIQUE,
+      description VARCHAR(255) NULL,
       is_active TINYINT(1) NOT NULL DEFAULT 1,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      INDEX idx_catalog_type (category_type)
-    )
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  // Tự động di chuyển dữ liệu từ bảng cũ admin_catalog_items (nếu tồn tại) sang room_types và dọn bảng cũ
+  try {
+    const [oldTables] = await pool.query("SHOW TABLES LIKE 'admin_catalog_items'");
+    if (oldTables.length > 0) {
+      await pool.query(`
+        INSERT IGNORE INTO room_types (name, code, description, is_active)
+        SELECT name, code, extra_info, is_active
+        FROM admin_catalog_items
+        WHERE category_type = 'room_type' AND code IS NOT NULL AND code != ''
+      `);
+      await pool.query('DROP TABLE IF EXISTS admin_catalog_items');
+    }
+  } catch {
+    // Bỏ qua nếu đã di chuyển trước đó
+  }
 
   // 3. Bổ sung cột is_locked vào bảng users để hỗ trợ khóa/mở khóa tài khoản
   try {
@@ -53,34 +66,18 @@ async function ensureAdminSystemTables() {
     // Bỏ qua nếu đã là VARCHAR hoặc không cần sửa
   }
 
-  // 5. Seed dữ liệu chuẩn Đà Nẵng nếu bảng danh mục đang trống
-  const [countRows] = await pool.query('SELECT COUNT(*) AS cnt FROM admin_catalog_items');
+  // 5. Seed dữ liệu danh mục loại phòng chuẩn nếu bảng đang trống
+  const [countRows] = await pool.query('SELECT COUNT(*) AS cnt FROM room_types');
   if (Number(countRows[0]?.cnt || 0) === 0) {
     const seedItems = [
-      // Danh mục phòng
-      ['room_type', 'Phòng trọ', 'private', null, 'Phòng trọ khép kín tiêu chuẩn'],
-      ['room_type', 'Căn hộ mini', 'studio', null, 'Căn hộ mini đầy đủ nội thất'],
-      ['room_type', 'Nhà nguyên căn', 'house', null, 'Nhà nguyên căn cho gia đình hoặc nhóm'],
-      ['room_type', 'Phòng ở ghép', 'shared', null, 'Phòng ở ghép tiết kiệm cho sinh viên'],
-      // Danh mục tiện ích
-      ['amenity', 'Máy lạnh', 'ac', null, 'Điều hòa nhiệt độ'],
-      ['amenity', 'Máy giặt', 'washer', null, 'Máy giặt chung hoặc riêng'],
-      ['amenity', 'Wifi', 'wifi', null, 'Internet tốc độ cao'],
-      ['amenity', 'Nhà vệ sinh riêng', 'private_wc', null, 'Khép kín trong phòng'],
-      ['amenity', 'Chỗ để xe', 'parking', null, 'Khu vực để xe an toàn'],
-      ['amenity', 'Nội thất', 'furniture', null, 'Giường, tủ, bàn học cơ bản'],
-      // Khu vực Đà Nẵng
-      ['location', 'Quận Hải Châu', 'hai-chau', 'TP. Đà Nẵng', 'Hải Châu 1, Hải Châu 2, Thạch Thang, Hòa Cường Bắc, Hòa Cường Nam'],
-      ['location', 'Quận Thanh Khê', 'thanh-khe', 'TP. Đà Nẵng', 'Thanh Khê Đông, Thanh Khê Tây, An Khê, Hòa Khê, Vĩnh Trung'],
-      ['location', 'Quận Liên Chiểu', 'lien-chieu', 'TP. Đà Nẵng', 'Hòa Khánh Bắc, Hòa Khánh Nam, Hòa Minh, Hòa Hiệp Bắc, Hòa Hiệp Nam'],
-      ['location', 'Quận Sơn Trà', 'son-tra', 'TP. Đà Nẵng', 'An Hải Bắc, An Hải Tây, An Hải Đông, Phước Mỹ, Mân Thái, Thọ Quang'],
-      ['location', 'Quận Ngũ Hành Sơn', 'ngu-hanh-son', 'TP. Đà Nẵng', 'Mỹ An, Khuê Mỹ, Hòa Hải, Hòa Quý'],
-      ['location', 'Quận Cẩm Lệ', 'cam-le', 'TP. Đà Nẵng', 'Khuê Trung, Hòa Thọ Đông, Hòa Thọ Tây, Hòa An, Hòa Phát, Hòa Xuân'],
-      ['location', 'Huyện Hòa Vang', 'hoa-vang', 'TP. Đà Nẵng', 'Hòa Châu, Hòa Tiến, Hòa Phước, Hòa Phong, Hòa Nhơn'],
+      ['Phòng trọ', 'private', 'Phòng trọ khép kín tiêu chuẩn'],
+      ['Căn hộ mini', 'studio', 'Căn hộ mini đầy đủ nội thất'],
+      ['Nhà nguyên căn', 'house', 'Nhà nguyên căn cho gia đình hoặc nhóm'],
+      ['Phòng ở ghép', 'shared', 'Phòng ở ghép tiết kiệm cho sinh viên'],
     ];
 
     await pool.query(
-      `INSERT INTO admin_catalog_items (category_type, name, code, parent_name, extra_info) VALUES ?`,
+      `INSERT IGNORE INTO room_types (name, code, description) VALUES ?`,
       [seedItems]
     );
   }

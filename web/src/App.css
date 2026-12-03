@@ -792,13 +792,13 @@ body {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  margin-bottom: 20px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .listing-header h2 {
-  margin: 0 0 4px 0;
-  font-size: 1.75rem;
+  margin: 0;
+  font-size: 1.55rem;
   color: #0f172a;
 }
 
@@ -813,25 +813,27 @@ body {
   display: inline-flex;
   align-items: center;
   background: #f1f5f9;
-  padding: 4px;
-  border-radius: 12px;
+  padding: 3px;
+  border-radius: 10px;
   border: 1px solid #e2e8f0;
-  gap: 4px;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 .view-switch-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 8px 16px;
-  border-radius: 8px;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 7px;
   border: none;
   background: transparent;
   color: #64748b;
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.18s ease;
+  white-space: nowrap;
 }
 
 .view-switch-btn:hover {
@@ -848,14 +850,80 @@ body {
 .listing-search-container {
   background: #ffffff;
   border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 18px 20px;
-  margin-bottom: 24px;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 
 .search-keyword-row {
-  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.search-keyword-row .search-keyword-box {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .search-keyword-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-keyword-row .listing-view-switcher {
+    justify-content: center;
+  }
+}
+
+/* Lưới 4 bài đăng / 1 hàng cho trang Danh sách phòng */
+.listing-rooms-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.listing-rooms-grid .room-card-img-wrap {
+  height: 165px;
+}
+
+.listing-rooms-grid .room-card-body {
+  padding: 12px 13px;
+  gap: 7px;
+}
+
+.listing-rooms-grid .room-card-title {
+  font-size: 0.94rem;
+}
+
+.listing-rooms-grid .price-amount {
+  font-size: 1.02rem;
+}
+
+.listing-rooms-grid .room-card-btn {
+  padding: 6px 10px;
+  font-size: 0.78rem;
+}
+
+@media (max-width: 1180px) {
+  .listing-rooms-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .listing-rooms-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 540px) {
+  .listing-rooms-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .search-keyword-box {
@@ -1183,7 +1251,7 @@ body {
 .detail-page-container {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 18px;
   max-width: 1200px;
   margin: 0 auto;
   width: 100%;
@@ -1193,10 +1261,10 @@ body {
 .room-detail-card {
   display: grid;
   grid-template-columns: 1.15fr 1fr;
-  gap: 32px;
+  gap: 22px;
   background: white;
-  border-radius: 20px;
-  padding: 28px;
+  border-radius: 16px;
+  padding: 20px 22px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
   border: 1px solid var(--border-color);
   align-items: stretch;
@@ -1311,8 +1379,8 @@ body {
 .room-detail-overview {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 16px;
+  justify-content: flex-start;
+  gap: 12px;
   min-width: 0;
   width: 100%;
 }
@@ -1320,30 +1388,52 @@ body {
 .overview-header-group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .detail-header-badges {
   display: flex;
+  justify-content: space-between;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
 }
 
+.btn-edit-post-inline {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgba(2, 132, 199, 0.25);
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn-edit-post-inline:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);
+  background: linear-gradient(135deg, #0369a1 0%, #075985 100%);
+}
+
 .room-detail-title {
   margin: 0;
-  font-size: 1.65rem;
+  font-size: 1.5rem;
   font-weight: 700;
   color: #0f172a;
-  line-height: 1.35;
+  line-height: 1.3;
   word-break: break-word;
 }
 
 .room-address-line {
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   color: #475569;
   margin: 0;
-  line-height: 1.5;
+  line-height: 1.4;
   word-break: break-word;
 }
 
@@ -1351,8 +1441,8 @@ body {
 .detail-price-card {
   background: #f8fafc;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 12px 18px;
+  border-radius: 10px;
+  padding: 12px 14px;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -1380,7 +1470,7 @@ body {
   gap: 12px;
   background: #f8fafc;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 12px 14px;
 }
 
@@ -1407,8 +1497,8 @@ body {
 .detail-contact-card {
   background: #ffffff;
   border: 1px solid #cbd5e1;
-  border-radius: 14px;
-  padding: 16px;
+  border-radius: 12px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1505,7 +1595,7 @@ body {
   border: 1px solid #e2e8f0;
   border-radius: 10px;
   padding: 10px 8px;
-  margin: 12px 0 16px 0;
+  margin: 0;
   font-size: 0.84rem;
   color: #334155;
   box-sizing: border-box;
@@ -1537,14 +1627,14 @@ body {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 0;
 }
 
 .analytics-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
+  gap: 10px;
+  padding: 12px 14px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
@@ -1607,14 +1697,14 @@ body {
 .detail-content-grid {
   display: grid;
   grid-template-columns: 1.45fr 1fr;
-  gap: 28px;
+  gap: 18px;
   align-items: start;
 }
 
 .detail-main-column {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 18px;
   min-width: 0;
 }
 
@@ -1623,15 +1713,15 @@ body {
   top: 80px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
   min-width: 0;
 }
 
 .detail-section-card {
   background: white;
   border: 1px solid var(--border-color);
-  border-radius: 18px;
-  padding: 24px;
+  border-radius: 16px;
+  padding: 20px 22px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
 }
 
@@ -1706,13 +1796,13 @@ body {
    ========================================================================== */
 .map-section {
   background: white;
-  border-radius: 24px;
-  padding: 28px;
+  border-radius: 16px;
+  padding: 20px 22px;
   box-shadow: var(--shadow-md);
   border: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 
 .map-header-row {
@@ -1892,6 +1982,7 @@ body {
     opacity: 0;
     transform: translateX(30px) scale(0.96);
   }
+
   to {
     opacity: 1;
     transform: translateX(0) scale(1);
@@ -2143,70 +2234,84 @@ body {
    Create Room Page
    ========================================================================== */
 .create-room-container {
-  max-width: 860px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 4px 0 40px;
+  padding: 2px 0 28px;
 }
 
 .create-room-header {
-  margin-bottom: 24px;
+  margin-bottom: 14px;
+  position: relative;
+  text-align: center;
+}
+
+.create-room-header .back-link {
+  display: inline-block;
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .create-room-header h1 {
-  margin: 8px 0 4px;
-  font-size: 1.85rem;
+  margin: 4px 0;
+  font-size: 1.55rem;
+  font-weight: 800;
   color: #0f172a;
 }
 
-.create-room-header p {
-  margin: 0;
-  color: #64748b;
+@media (max-width: 680px) {
+  .create-room-header .back-link {
+    position: static;
+    transform: none;
+    margin-bottom: 6px;
+  }
 }
 
 .back-link {
   text-decoration: none;
   color: var(--primary);
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.86rem;
 }
 
 .create-room-form {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 14px;
 }
 
 .form-section {
   background: white;
-  border-radius: 20px;
-  padding: 26px;
+  border-radius: 14px;
+  padding: 18px 20px;
   border: 1px solid rgba(226, 232, 240, 0.9);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
 .section-title {
-  margin: 0 0 4px;
-  font-size: 1.15rem;
+  margin: 0;
+  font-size: 1rem;
   font-weight: 700;
   color: #0f172a;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .step-num {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--primary);
   color: white;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 800;
 }
 
@@ -2217,19 +2322,19 @@ body {
 .form-row-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 16px;
+  gap: 12px;
 }
 
 .form-row-3 {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  gap: 16px;
+  gap: 12px;
 }
 
 .amenities-checkbox-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  gap: 7px;
 }
 
 @media (max-width: 900px) {
@@ -2244,22 +2349,30 @@ body {
   }
 }
 
-/* Room Type Card Selector */
+/* Room Type Card Selector — luôn hiển thị gọn trên 1 hàng trên desktop */
 .room-type-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
-  margin-top: 6px;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 4px;
+}
+
+@media (max-width: 720px) {
+  .room-type-cards-grid {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .room-type-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 12px 14px;
+  padding: 10px 12px;
   background: #ffffff;
   border: 1.5px solid #e2e8f0;
-  border-radius: 10px;
+  border-radius: 9px;
   cursor: pointer;
   transition: all 0.15s ease;
   position: relative;
@@ -2281,11 +2394,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   width: 100%;
 }
 
 .room-type-title {
-  font-size: 0.95rem;
+  font-size: 0.86rem;
   font-weight: 600;
   color: #1e293b;
 }
@@ -2837,34 +2951,574 @@ body {
 .my-rooms-container {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding-bottom: 48px;
+  gap: 14px;
+  padding-bottom: 36px;
+}
+
+/* 1. Light Minimalist Profile Header */
+.my-profile-header {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 18px 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+}
+
+.my-profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.my-profile-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.my-profile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.my-profile-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.my-profile-name-row h2 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+}
+
+.my-role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #dbeafe;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.my-profile-contacts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  color: #64748b;
+}
+
+.my-meta-sep {
+  color: #cbd5e1;
+}
+
+.my-profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.my-btn-create {
+  padding: 9px 18px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 2. Interactive KPI Status Cards */
+.my-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.my-kpi-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px 18px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+}
+
+.my-kpi-card:hover {
+  border-color: #cbd5e1;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+.my-kpi-card.active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.my-kpi-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #64748b;
+  letter-spacing: 0.01em;
+}
+
+.my-kpi-value {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.my-kpi-value.is-success {
+  color: #059669;
+}
+
+.my-kpi-value.is-warning {
+  color: #d97706;
+}
+
+.my-kpi-value.is-muted {
+  color: #475569;
+}
+
+/* 3. Compact Unified Engagement Strip */
+.my-engagement-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 12px 0;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+}
+
+.my-engagement-cell {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  padding: 2px 14px;
+}
+
+.my-engagement-cell:not(:last-child) {
+  border-right: 1px solid #f1f5f9;
+}
+
+.my-engagement-num {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.my-engagement-label {
+  font-size: 0.78rem;
+  color: #64748b;
+  font-weight: 500;
+}
+
+/* 4. Unified Workspace Card */
+.my-workspace-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+}
+
+.my-workspace-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #f1f5f9;
+  background: #ffffff;
+}
+
+.my-segmented-tabs {
+  display: inline-flex;
+  align-items: center;
+  background: #f1f5f9;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  gap: 3px;
+}
+
+.my-seg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.my-seg-tab:hover {
+  color: #0f172a;
+}
+
+.my-seg-tab.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.my-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.my-seg-tab.active .my-tab-count {
+  background: #eff6ff;
+  color: var(--primary);
+}
+
+.my-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.my-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.my-search-icon {
+  position: absolute;
+  left: 10px;
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.my-toolbar-input {
+  padding: 7px 12px 7px 32px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 0.84rem;
+  color: #0f172a;
+  min-width: 210px;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.my-toolbar-input:focus {
+  border-color: var(--primary);
+  background: #ffffff;
+}
+
+.my-toolbar-select {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: #334155;
+  outline: none;
+  cursor: pointer;
+}
+
+.my-toolbar-select:focus {
+  border-color: var(--primary);
+  background: #ffffff;
+}
+
+.my-empty-inline {
+  padding: 44px 20px;
+  text-align: center;
+  color: #64748b;
+}
+
+.my-empty-inline h3 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.my-empty-inline p {
+  margin: 0 0 16px;
+  font-size: 0.88rem;
+}
+
+.my-ai-note {
+  font-size: 0.72rem;
+  color: #b91c1c;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+.my-metrics-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.76rem;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.my-metrics-col strong {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+/* Unified Pill Status Badges */
+.my-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.my-status-pill .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.my-status-pill.is-toggle {
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+.my-status-pill.is-toggle:hover:not(:disabled) {
+  filter: brightness(0.96);
+  transform: translateY(-1px);
+}
+
+.my-status-pill.is-toggle:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.my-status-pill.is-available {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.my-status-pill.is-available .dot {
+  background: #10b981;
+}
+
+.my-status-pill.is-rented,
+.my-status-pill.is-muted {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #e2e8f0;
+}
+
+.my-status-pill.is-rented .dot,
+.my-status-pill.is-muted .dot {
+  background: #94a3b8;
+}
+
+.my-status-pill.is-pending {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+
+.my-status-pill.is-pending .dot {
+  background: #f59e0b;
+}
+
+.my-status-pill.is-revision {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fed7aa;
+}
+
+.my-status-pill.is-revision .dot {
+  background: #f97316;
+}
+
+.my-status-pill.is-rejected {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.my-status-pill.is-rejected .dot {
+  background: #ef4444;
+}
+
+/* Neutral Minimalist Action Buttons */
+.my-table-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.my-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #334155;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+
+.my-action-btn:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.my-action-btn.is-danger:hover {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+/* Appointment Status Select */
+.my-app-status-select {
+  width: 100%;
+  max-width: 128px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: #ffffff;
+  color: #334155;
+}
+
+.my-app-status-select.is-confirmed {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.my-app-status-select.is-cancelled {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.my-app-status-select.is-completed {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.my-rooms-table tbody tr {
+  transition: background-color 0.14s ease;
+}
+
+.my-rooms-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+@media (max-width: 900px) {
+  .my-kpi-grid,
+  .my-engagement-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .my-engagement-cell {
+    border-right: none !important;
+    padding: 6px 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .my-toolbar-input {
+    min-width: 100%;
+  }
 }
 
 .landlord-profile-card {
   background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
   color: white;
-  border-radius: 24px;
-  padding: 28px 32px;
+  border-radius: 14px;
+  padding: 18px 22px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 20px;
-  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.12);
+  gap: 14px;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.1);
 }
 
 .landlord-profile-info {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 14px;
 }
 
 .landlord-avatar {
-  width: 68px;
-  height: 68px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
-  border: 3px solid rgba(255, 255, 255, 0.2);
+  border: 2px solid rgba(255, 255, 255, 0.2);
   background: white;
 }
 
@@ -2872,24 +3526,24 @@ body {
   display: inline-block;
   background: var(--primary);
   color: white;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;
   padding: 2px 8px;
   border-radius: 999px;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
 }
 
 .landlord-details h2 {
-  margin: 0 0 6px;
-  font-size: 1.5rem;
+  margin: 0 0 4px;
+  font-size: 1.35rem;
   color: white;
 }
 
 .landlord-contact-line {
   display: flex;
-  gap: 16px;
-  font-size: 0.88rem;
+  gap: 14px;
+  font-size: 0.84rem;
   color: #94a3b8;
   flex-wrap: wrap;
 }
@@ -2897,7 +3551,7 @@ body {
 .landlord-stats-actions {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .stat-pill {
@@ -2921,32 +3575,32 @@ body {
 }
 
 .btn-post-new {
-  padding: 12px 20px;
-  font-size: 0.95rem;
+  padding: 10px 18px;
+  font-size: 0.9rem;
 }
 
 .my-rooms-content-header {
-  margin-top: 8px;
+  margin: 0;
 }
 
 .my-rooms-content-header h3 {
   margin: 0 0 4px;
-  font-size: 1.35rem;
+  font-size: 1.25rem;
   color: #0f172a;
 }
 
 .my-rooms-content-header p {
   margin: 0;
   color: #64748b;
-  font-size: 0.92rem;
+  font-size: 0.9rem;
 }
 
 .my-rooms-table-card {
   background: white;
-  border-radius: 20px;
+  border-radius: 14px;
   border: 1px solid #e2e8f0;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05);
 }
 
 .table-responsive {
@@ -3174,6 +3828,7 @@ body {
    Responsive Breakpoints
    ========================================================================== */
 @media (max-width: 960px) {
+
   .room-detail-hero,
   .room-detail-card {
     grid-template-columns: 1fr;
@@ -3397,8 +4052,7 @@ body {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
-  padding: 24px 22px;
-  margin-top: 10px;
+  padding: 16px 22px;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
   box-sizing: border-box;
   width: 100%;
@@ -3743,9 +4397,11 @@ body {
   0% {
     box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5);
   }
+
   70% {
     box-shadow: 0 0 0 6px rgba(239, 68, 68, 0);
   }
+
   100% {
     box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
   }
@@ -3771,6 +4427,7 @@ body {
     opacity: 0;
     transform: translateY(-8px) scale(0.98);
   }
+
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
@@ -4243,9 +4900,9 @@ body {
   touch-action: pan-y;
   flex-shrink: 0;
   transition: max-height 0.24s cubic-bezier(0.4, 0, 0.2, 1),
-              opacity 0.2s ease,
-              margin 0.24s ease,
-              padding 0.24s ease;
+    opacity 0.2s ease,
+    margin 0.24s ease,
+    padding 0.24s ease;
   max-height: 180px;
 }
 
@@ -4308,9 +4965,9 @@ body {
   cursor: pointer;
   will-change: transform;
   transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1),
-              background-color 0.15s ease,
-              border-color 0.15s ease,
-              box-shadow 0.15s ease;
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
   box-sizing: border-box;
   border-left: 3px solid transparent;
 }
@@ -4400,15 +5057,18 @@ body {
     max-height: none;
     overflow: visible;
   }
+
   .container--fixed {
     height: auto;
     max-height: none;
     overflow: visible;
   }
+
   .notifications-split-view {
     grid-template-columns: 1fr;
     height: auto;
   }
+
   .notifications-left-pane {
     max-height: 400px;
   }
@@ -4706,7 +5366,7 @@ body {
   z-index: 500 !important;
 }
 
-.map-price-marker-pin:not(.selected):hover > div:first-child {
+.map-price-marker-pin:not(.selected):hover>div:first-child {
   border-color: #059669 !important;
   color: #059669 !important;
 }

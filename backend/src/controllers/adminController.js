@@ -305,7 +305,7 @@ async function updateUserRole(req, res) {
     const userId = Number(req.params.id);
     const { role } = req.body;
 
-    const validRoles = ['admin', 'landlord', 'poster', 'tenant', 'visitor'];
+    const validRoles = ['admin', 'landlord', 'poster'];
     if (!validRoles.includes(role)) {
       return res.status(400).json({ message: 'Vai trò không hợp lệ' });
     }

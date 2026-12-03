@@ -132,14 +132,7 @@ export default function AdminCatalogTab({ onNotify }: AdminCatalogTabProps) {
         ))}
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(290px, 360px) minmax(0, 1fr)',
-          gap: '18px',
-          alignItems: 'start',
-        }}
-      >
+      <div className="admin-grid-catalog">
         {/* Left: Form thêm / sửa cố định */}
         <div
           style={{
@@ -244,7 +237,7 @@ export default function AdminCatalogTab({ onNotify }: AdminCatalogTabProps) {
             <div style={{ textAlign: 'center', padding: '36px', color: '#94a3b8' }}>Chưa có dữ liệu</div>
           ) : (
             <div style={{ overflowY: 'auto', overflowX: 'auto', flex: 1 }}>
-              <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
+              <table className="admin-table" style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
                 <colgroup>
                   <col style={{ width: '34%' }} />
                   <col style={{ width: '44%' }} />
@@ -271,18 +264,10 @@ export default function AdminCatalogTab({ onNotify }: AdminCatalogTabProps) {
                       </td>
                       <td style={{ padding: '11px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <div style={{ display: 'inline-flex', gap: '6px' }}>
-                          <button
-                            type="button"
-                            onClick={() => handleEdit(item)}
-                            style={{ background: '#f8fafc', color: '#334155', border: '1px solid #e2e8f0', padding: '4px 10px', borderRadius: '5px', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer' }}
-                          >
+                          <button type="button" className="admin-btn" onClick={() => handleEdit(item)}>
                             Sửa
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setPendingDelete({ id: item.id, name: item.name })}
-                            style={{ background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', padding: '4px 10px', borderRadius: '5px', fontSize: '0.76rem', fontWeight: '700', cursor: 'pointer' }}
-                          >
+                          <button type="button" className="admin-btn" onClick={() => setPendingDelete({ id: item.id, name: item.name })}>
                             Xóa
                           </button>
                         </div>

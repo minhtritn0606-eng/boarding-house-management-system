@@ -144,7 +144,7 @@ export default function ChatBot() {
             e.currentTarget.style.boxShadow = '0 8px 24px rgba(37, 99, 235, 0.35)'
           }}
         >
-          <span style={{ fontSize: '1.25rem' }}>💬</span>
+          <span style={{ fontSize: '0.82rem', fontWeight: 800, letterSpacing: '0.02em' }}>AI</span>
           <span>Trợ Lý Trọ AI</span>
           {unreadCount > 0 && (
             <span
@@ -210,10 +210,12 @@ export default function ChatBot() {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: '1.1rem',
+                  fontSize: '0.82rem',
+                  fontWeight: '800',
+                  color: '#ffffff',
                 }}
               >
-                🤖
+                AI
               </div>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -296,7 +298,7 @@ export default function ChatBot() {
                 alignItems: 'center',
               }}
             >
-              <span>📍 Đang xem bài đăng phòng <strong>#{currentRoomId}</strong></span>
+              <span>Đang xem bài đăng phòng <strong>#{currentRoomId}</strong></span>
               <button
                 type="button"
                 onClick={() => handleSend(`Cho tôi biết thêm thông tin về phòng này`)}
@@ -391,7 +393,7 @@ export default function ChatBot() {
                               {formatPrice(room.price)}/tháng
                             </div>
                             <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
-                              📍 {room.district} ({room.area}m²)
+                              {room.district} ({room.area}m²)
                             </div>
                             <Link
                               to={`/rooms/${room.id}`}

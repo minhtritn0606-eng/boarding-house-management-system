@@ -16,16 +16,19 @@ USE boarding_house_db;
 SET FOREIGN_KEY_CHECKS = 0;
 
 DROP TABLE IF EXISTS admin_audit_logs;
-DROP TABLE IF EXISTS admin_catalog_items;
+DROP TABLE IF EXISTS room_types;
 DROP TABLE IF EXISTS post_amenities;
 DROP TABLE IF EXISTS room_amenities;
 DROP TABLE IF EXISTS amenities;
-DROP TABLE IF EXISTS messages;
 DROP TABLE IF EXISTS notifications;
 DROP TABLE IF EXISTS viewing_requests;
+DROP TABLE IF EXISTS payment_transactions;
+DROP TABLE IF EXISTS house_banking_settings;
+DROP TABLE IF EXISTS house_utility_settings;
 DROP TABLE IF EXISTS payments;
 DROP TABLE IF EXISTS utility_bills;
 DROP TABLE IF EXISTS contracts;
+DROP TABLE IF EXISTS tenant_roommates;
 DROP TABLE IF EXISTS tenants;
 DROP TABLE IF EXISTS post_images;
 DROP TABLE IF EXISTS posts;
@@ -48,7 +51,7 @@ CREATE TABLE users (
     email VARCHAR(100) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     phone VARCHAR(20) DEFAULT NULL,
-    role ENUM('admin', 'landlord', 'poster', 'tenant', 'visitor') NOT NULL DEFAULT 'visitor',
+    role ENUM('admin', 'landlord', 'poster') NOT NULL DEFAULT 'poster',
     approval_status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
     approved_at TIMESTAMP NULL DEFAULT NULL,
     rejection_reason VARCHAR(255) DEFAULT NULL,
@@ -128,6 +131,8 @@ CREATE TABLE posts (
     contact_name VARCHAR(100) DEFAULT NULL,
     status VARCHAR(32) NOT NULL DEFAULT 'pending',
     view_count INT NOT NULL DEFAULT 0,
+    contact_clicks INT NOT NULL DEFAULT 0,
+    zalo_clicks INT NOT NULL DEFAULT 0,
     ai_risk_score INT DEFAULT 0,
     ai_review_status VARCHAR(50) DEFAULT 'approved',
     ai_flags TEXT DEFAULT NULL,
@@ -220,10 +225,14 @@ CREATE TABLE utility_bills (
     other_fee DECIMAL(12, 2) DEFAULT 0.00,
     other_fee_note VARCHAR(255) DEFAULT NULL,
     
-    -- Tổng kết & thanh toán
+    -- Tổng kết & thanh toán (hỗ trợ đối soát VietQR)
     total_amount DECIMAL(12, 2) NOT NULL,
     status ENUM('pending', 'unpaid', 'paid', 'overdue') NOT NULL DEFAULT 'pending',
     payment_method ENUM('cash', 'banking') DEFAULT NULL,
+    payment_code VARCHAR(50) DEFAULT NULL,
+    paid_amount DECIMAL(12, 2) DEFAULT 0.00,
+    transaction_id VARCHAR(100) DEFAULT NULL,
+    qr_code_url TEXT DEFAULT NULL,
     due_date DATE DEFAULT NULL,
     paid_at TIMESTAMP NULL DEFAULT NULL,
     note TEXT DEFAULT NULL,
@@ -275,21 +284,7 @@ CREATE TABLE notifications (
     CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 2.13. BẢNG TIN NHẮN TRAO ĐỔI (messages)
-CREATE TABLE messages (
-    id BIGINT PRIMARY KEY AUTO_INCREMENT,
-    sender_id BIGINT NOT NULL,
-    receiver_id BIGINT NOT NULL,
-    room_id BIGINT DEFAULT NULL,
-    content TEXT NOT NULL,
-    is_read BOOLEAN DEFAULT FALSE,
-    sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_messages_sender FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
-    CONSTRAINT fk_messages_receiver FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
-    CONSTRAINT fk_messages_room FOREIGN KEY (room_id) REFERENCES rooms(id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- 2.14. BẢNG DANH MỤC TIỆN ÍCH CHUẨN (amenities - Chuẩn hóa 1NF)
+-- 2.13. BẢNG DANH MỤC TIỆN ÍCH CHUẨN (amenities - Chuẩn hóa 1NF)
 CREATE TABLE amenities (
     id INT PRIMARY KEY AUTO_INCREMENT,
     name VARCHAR(100) NOT NULL UNIQUE,
@@ -334,17 +329,73 @@ CREATE TABLE admin_audit_logs (
     INDEX idx_audit_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 2.18. BẢNG DANH MỤC LOẠI PHÒNG HỆ THỐNG (admin_catalog_items)
-CREATE TABLE admin_catalog_items (
+-- 2.17. BẢNG DANH MỤC LOẠI PHÒNG HỆ THỐNG (room_types)
+CREATE TABLE room_types (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    category_type ENUM('room_type', 'amenity', 'location') NOT NULL,
     name VARCHAR(150) NOT NULL,
-    code VARCHAR(80) NULL,
-    parent_name VARCHAR(150) NULL,
-    extra_info VARCHAR(255) NULL,
+    code VARCHAR(80) NOT NULL UNIQUE,
+    description VARCHAR(255) NULL,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 2.18. BẢNG NGƯỜI Ở GHÉP CỦA KHÁCH THUÊ (tenant_roommates - Chuẩn hóa 1NF)
+CREATE TABLE tenant_roommates (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    tenant_id BIGINT NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    phone VARCHAR(20) NULL,
+    id_card VARCHAR(50) NULL,
+    hometown VARCHAR(150) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_catalog_type (category_type)
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_tenant_id (tenant_id),
+    CONSTRAINT fk_roommates_tenant FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 2.20. BẢNG CẤU HÌNH ĐƠN GIÁ DỊCH VỤ NHÀ TRỌ (house_utility_settings)
+CREATE TABLE house_utility_settings (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    house_id BIGINT NOT NULL UNIQUE,
+    electric_rate DECIMAL(10, 2) DEFAULT 3500.00,
+    water_rate DECIMAL(10, 2) DEFAULT 15000.00,
+    internet_fee DECIMAL(10, 2) DEFAULT 100000.00,
+    trash_fee DECIMAL(10, 2) DEFAULT 30000.00,
+    internet_unit VARCHAR(16) DEFAULT 'room',
+    trash_unit VARCHAR(16) DEFAULT 'room',
+    payment_due_day INT DEFAULT 25,
+    notification_prefs TEXT DEFAULT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_house_id (house_id),
+    CONSTRAINT fk_utility_settings_house FOREIGN KEY (house_id) REFERENCES boarding_houses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 2.21. BẢNG CẤU HÌNH TÀI KHOẢN NGÂN HÀNG VIETQR (house_banking_settings)
+CREATE TABLE house_banking_settings (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    house_id BIGINT NOT NULL UNIQUE,
+    bank_bin VARCHAR(20) DEFAULT '970422',
+    bank_name VARCHAR(100) DEFAULT 'MB Bank',
+    bank_account VARCHAR(50) DEFAULT '0905888999',
+    bank_holder_name VARCHAR(150) DEFAULT 'TRAN VAN NAM',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_banking_settings_house FOREIGN KEY (house_id) REFERENCES boarding_houses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 2.22. BẢNG LỊCH SỬ GIAO DỊCH WEBHOOK THANH TOÁN (payment_transactions)
+CREATE TABLE payment_transactions (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    casso_id BIGINT UNIQUE NOT NULL,
+    bill_id BIGINT NULL,
+    payment_code VARCHAR(50) NULL,
+    amount DECIMAL(12, 2) NOT NULL,
+    description TEXT NOT NULL,
+    bank_sub_acc_id VARCHAR(50) NULL,
+    transaction_time DATETIME NOT NULL,
+    raw_payload JSON NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_payment_tx_bill FOREIGN KEY (bill_id) REFERENCES utility_bills(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
@@ -362,7 +413,6 @@ CREATE INDEX idx_utility_bills_status ON utility_bills(status);
 CREATE INDEX idx_viewing_requests_landlord ON viewing_requests(landlord_id);
 CREATE INDEX idx_viewing_requests_status ON viewing_requests(status);
 CREATE INDEX idx_notifications_user_unread ON notifications(user_id, is_read);
-CREATE INDEX idx_messages_room ON messages(room_id);
 CREATE INDEX idx_posts_views ON posts(view_count);
 
 -- ------------------------------------------------------------------------------

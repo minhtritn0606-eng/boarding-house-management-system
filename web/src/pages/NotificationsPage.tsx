@@ -633,7 +633,6 @@ export default function NotificationsPage() {
             maxWidth: '600px',
           }}
         >
-          <div style={{ fontSize: '2.5rem', marginBottom: '12px' }}>📭</div>
           <h3 style={{ margin: '0 0 8px', color: '#1e293b' }}>Hộp thư thông báo đang trống</h3>
           <p style={{ margin: '0 0 16px', fontSize: '0.9rem' }}>
             Mọi thông báo lịch hẹn xem phòng từ khách, kiểm duyệt bài đăng và cập nhật hệ thống sẽ xuất hiện tại đây.

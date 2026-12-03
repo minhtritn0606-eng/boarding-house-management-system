@@ -9,13 +9,15 @@ const {
   trackPostViewHandler,
   trackPostContactHandler,
   listAmenitiesHandler,
+  listRoomTypesHandler,
 } = require('../controllers/postController');
 const { optionalAuth } = require('../middlewares/authMiddleware');
 
 const router = express.Router();
 
-// Danh mục tiện ích chuẩn (Chuẩn hóa 1NF)
+// Danh mục tiện ích & loại phòng chuẩn từ CSDL
 router.get('/amenities/list', listAmenitiesHandler);
+router.get('/room-types/list', listRoomTypesHandler);
 
 router.get('/', optionalAuth, listPostsHandler);
 router.get('/:id', optionalAuth, getPostDetailsHandler);

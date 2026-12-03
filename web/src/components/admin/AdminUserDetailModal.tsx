@@ -147,13 +147,13 @@ export default function AdminUserDetailModal({
                     disabled={saving}
                     onClick={() => setConfirmLockOpen(true)}
                     style={{
-                      background: isLocked ? '#f0fdf4' : '#fef2f2',
-                      color: isLocked ? '#059669' : '#dc2626',
-                      border: isLocked ? '1px solid #bbf7d0' : '1px solid #fecaca',
+                      background: '#ffffff',
+                      color: '#334155',
+                      border: '1px solid #cbd5e1',
                       padding: '6px 12px',
                       borderRadius: '6px',
                       fontSize: '0.78rem',
-                      fontWeight: '700',
+                      fontWeight: '600',
                       cursor: 'pointer',
                     }}
                   >
@@ -188,11 +188,9 @@ export default function AdminUserDetailModal({
                       onChange={(e) => setRole(e.target.value)}
                       style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#fff' }}
                     >
-                      <option value="admin">Admin</option>
+                      <option value="admin">Người quản trị</option>
                       <option value="landlord">Chủ trọ</option>
                       <option value="poster">Người đăng bài</option>
-                      <option value="tenant">Người thuê</option>
-                      <option value="visitor">Khách vãng lai</option>
                     </select>
                   </div>
                 </div>

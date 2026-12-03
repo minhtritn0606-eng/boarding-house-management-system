@@ -34,6 +34,12 @@ const DEFAULT_AMENITIES = [
   'Tivi',
 ]
 
+const DEFAULT_ROOM_TYPES = [
+  { code: 'private', name: 'Phòng đơn', description: 'Phòng khép kín riêng tư cho 1-2 người, WC riêng' },
+  { code: 'shared', name: 'Phòng đôi / Ở ghép', description: 'Dành cho 2+ người hoặc tìm bạn ở ghép' },
+  { code: 'studio', name: 'Căn hộ / Studio', description: 'Full nội thất, có bếp và không gian riêng' },
+]
+
 export default function EditRoomPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -54,11 +60,13 @@ export default function EditRoomPage() {
   const [address, setAddress] = useState('')
   const [price, setPrice] = useState('')
   const [area, setArea] = useState('')
-  const [roomType, setRoomType] = useState<'private' | 'shared' | 'studio'>('private')
+  const [roomType, setRoomType] = useState<string>('private')
+  const [availableRoomTypes, setAvailableRoomTypes] = useState(DEFAULT_ROOM_TYPES)
   const [status, setStatus] = useState<'available' | 'rented'>('available')
   const [latitude, setLatitude] = useState<number | undefined>(undefined)
   const [longitude, setLongitude] = useState<number | undefined>(undefined)
   const [amenities, setAmenities] = useState<string[]>([])
+  const [availableAmenities, setAvailableAmenities] = useState<string[]>(DEFAULT_AMENITIES)
   const [images, setImages] = useState<string[]>([])
   const [description, setDescription] = useState('')
   const [ownerName, setOwnerName] = useState('')
@@ -87,11 +95,44 @@ export default function EditRoomPage() {
     }
   }, [id, contextRoom])
 
+  useEffect(() => {
+    roomApi
+      .getAmenities()
+      .then((res) => {
+        const names = (res?.amenities || [])
+          .map((a: any) => String(a?.name || '').trim())
+          .filter(Boolean)
+        if (names.length > 0) setAvailableAmenities(names)
+      })
+      .catch(() => {})
+
+    roomApi
+      .getRoomTypes()
+      .then((res) => {
+        const list = (res?.roomTypes || []).filter((rt) => rt.code && rt.name)
+        if (list.length > 0) {
+          setAvailableRoomTypes(
+            list.map((rt) => ({ code: rt.code, name: rt.name, description: rt.description || '' }))
+          )
+        }
+      })
+      .catch(() => {})
+  }, [])
+
   const isUnapproved =
     room?.status === 'pending' ||
     room?.status === 'rejected' ||
+    room?.status === 'needs_revision' ||
+    room?.status === 'needs_review' ||
+    room?.status === 'hidden' ||
+    room?.status === 'expired' ||
     (room as any)?.aiReviewStatus === 'pending_review' ||
     (room as any)?.aiReviewStatus === 'rejected'
+
+  const isResubmitting =
+    room?.status === 'needs_revision' ||
+    room?.status === 'rejected' ||
+    room?.status === 'needs_review'
 
   // Điền dữ liệu ban đầu từ phòng cần chỉnh sửa
   useEffect(() => {
@@ -118,7 +159,6 @@ export default function EditRoomPage() {
     return (
       <div className="auth-required-box">
         <div className="auth-required-content">
-          <div className="icon">🔒</div>
           <h2>Yêu cầu Đăng nhập</h2>
           <p>Bạn cần đăng nhập tài khoản chủ trọ để thực hiện chỉnh sửa bài đăng.</p>
           <div className="auth-required-actions">
@@ -333,8 +373,39 @@ export default function EditRoomPage() {
           Quay lại Quản lý tin đăng
         </Link>
         <h1>Chỉnh Sửa Bài Đăng Phòng Trọ</h1>
-        <p>Cập nhật lại giá thuê, hình ảnh, tiện ích hoặc thông tin mô tả cho phòng trọ #{room.id}</p>
       </div>
+
+      {isResubmitting && (
+        <div
+          style={{
+            background: '#fffbeb',
+            border: '1px solid #fde68a',
+            borderLeft: '4px solid #d97706',
+            borderRadius: '10px',
+            padding: '14px 18px',
+            marginBottom: '18px',
+            color: '#92400e',
+            fontSize: '0.88rem',
+            lineHeight: 1.5,
+          }}
+        >
+          <div style={{ fontWeight: '700', marginBottom: '4px' }}>
+            {room?.status === 'needs_revision'
+              ? 'Bài đăng đang có yêu cầu chỉnh sửa từ Quản trị viên'
+              : room?.status === 'rejected'
+              ? 'Bài đăng trước đó đã bị từ chối phê duyệt'
+              : 'Bài đăng đang trong trạng thái Cần xem xét'}
+          </div>
+          {(room as any)?.aiSummary && (
+            <div style={{ marginBottom: '4px' }}>
+              <strong>Nội dung ghi chú:</strong> {(room as any).aiSummary}
+            </div>
+          )}
+          <div style={{ fontSize: '0.82rem', color: '#b45309' }}>
+            Sau khi bạn cập nhật thông tin và bấm lưu, bài đăng sẽ tự động được gửi duyệt lại cho Quản trị viên.
+          </div>
+        </div>
+      )}
 
       {error && <div className="auth-alert error">{error}</div>}
       {successMsg && <div className="auth-alert success" style={{ background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0' }}>{successMsg}</div>}
@@ -347,9 +418,7 @@ export default function EditRoomPage() {
           </h3>
 
           <div className="form-group">
-            <label htmlFor="room-title">
-              Tiêu đề bài đăng <span className="req">*</span>
-            </label>
+            <label htmlFor="room-title">Tiêu đề bài đăng</label>
             <input
               id="room-title"
               type="text"
@@ -359,126 +428,75 @@ export default function EditRoomPage() {
             />
           </div>
 
-          <div className="form-group" style={{ marginBottom: '20px' }}>
+          <div className="form-group">
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span>Loại phòng <span className="req">*</span></span>
+              <span>Loại phòng</span>
             </label>
             <div className="room-type-cards-grid">
-              <div
-                className={`room-type-card ${roomType === 'private' ? 'selected' : ''}`}
-                onClick={() => setRoomType('private')}
-                role="button"
-                tabIndex={0}
-              >
-                <div className="room-type-card-header">
-                  <span className="room-type-title">Phòng đơn</span>
-                  <span className="room-type-radio-circle"></span>
+              {availableRoomTypes.map((rt) => (
+                <div
+                  key={rt.code}
+                  className={`room-type-card ${roomType === rt.code ? 'selected' : ''}`}
+                  onClick={() => setRoomType(rt.code)}
+                  role="button"
+                  tabIndex={0}
+                >
+                  <div className="room-type-card-header">
+                    <span className="room-type-title">{rt.name}</span>
+                    <span className="room-type-radio-circle"></span>
+                  </div>
+                  {rt.description && <div className="room-type-desc">{rt.description}</div>}
                 </div>
-                <div className="room-type-desc">Phòng khép kín riêng tư cho 1-2 người, WC riêng</div>
-              </div>
-
-              <div
-                className={`room-type-card ${roomType === 'shared' ? 'selected' : ''}`}
-                onClick={() => setRoomType('shared')}
-                role="button"
-                tabIndex={0}
-              >
-                <div className="room-type-card-header">
-                  <span className="room-type-title">Phòng đôi / Ở ghép</span>
-                  <span className="room-type-radio-circle"></span>
-                </div>
-                <div className="room-type-desc">Dành cho 2+ người hoặc tìm bạn ở ghép</div>
-              </div>
-
-              <div
-                className={`room-type-card ${roomType === 'studio' ? 'selected' : ''}`}
-                onClick={() => setRoomType('studio')}
-                role="button"
-                tabIndex={0}
-              >
-                <div className="room-type-card-header">
-                  <span className="room-type-title">Căn hộ / Studio</span>
-                  <span className="room-type-radio-circle"></span>
-                </div>
-                <div className="room-type-desc">Full nội thất, có bếp và không gian riêng</div>
-              </div>
+              ))}
             </div>
           </div>
 
           <div className="form-row-2">
             <div className="form-group">
-              <label htmlFor="room-status">
-                Trạng thái phòng <span className="req">*</span>
-              </label>
-              {isUnapproved ? (
-                <div
-                  style={{
-                    padding: '9px 14px',
-                    borderRadius: '8px',
-                    background: room?.status === 'rejected' ? '#fee2e2' : '#fef3c7',
-                    color: room?.status === 'rejected' ? '#b91c1c' : '#b45309',
-                    fontWeight: 600,
-                    fontSize: '0.88rem',
-                    border: '1px solid ' + (room?.status === 'rejected' ? '#fecaca' : '#fde68a'),
-                    lineHeight: '1.4',
-                  }}
-                >
-                  {room?.status === 'rejected'
-                    ? 'Bài đăng bị tạm dừng (Cần Admin phê duyệt lại)'
-                    : 'Đang chờ Admin duyệt (Chưa hiển thị công khai)'}
-                </div>
-              ) : (
-                <div
-                  id="room-status"
-                  style={{
-                    padding: '9px 14px',
-                    borderRadius: '8px',
-                    background: status === 'available' ? '#f0fdf4' : '#fef2f2',
-                    color: status === 'available' ? '#166534' : '#991b1b',
-                    fontWeight: 600,
-                    fontSize: '0.88rem',
-                    border: '1px solid ' + (status === 'available' ? '#bbf7d0' : '#fecaca'),
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }}
-                >
-                  <span
-                    style={{
-                      width: '8px',
-                      height: '8px',
-                      borderRadius: '50%',
-                      backgroundColor: status === 'available' ? '#22c55e' : '#ef4444',
-                    }}
-                  />
-                  {status === 'available' ? 'Còn trống (Đang nhận khách)' : 'Đang thuê'}
-                </div>
-              )}
+              <label htmlFor="room-price">Giá thuê (VNĐ/tháng)</label>
+              <input
+                id="room-price"
+                type="number"
+                required
+                min={100000}
+                step={50000}
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+              />
             </div>
 
             <div className="form-group">
-              <label htmlFor="room-city">
-                Thành phố <span className="req">*</span>
-              </label>
+              <label htmlFor="room-area">Diện tích (m²)</label>
               <input
-                id="room-city"
-                type="text"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
+                id="room-area"
+                type="number"
                 required
+                min={5}
+                max={300}
+                step={1}
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
               />
             </div>
           </div>
+        </section>
+
+        {/* Section 2: Vị trí & Địa chỉ */}
+        <section className="form-section">
+          <h3 className="section-title">
+            <span className="step-num">2</span> Vị trí & Địa chỉ (Đà Nẵng)
+          </h3>
 
           <div className="form-row-2">
             <div className="form-group">
               <label htmlFor="room-district">Quận / Huyện</label>
               <select
                 id="room-district"
+                required
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
               >
-                <option value="">-- Chọn Quận/Huyện --</option>
+                <option value="">Chọn Quận / Huyện</option>
                 <option value="Hải Châu">Quận Hải Châu</option>
                 <option value="Thanh Khê">Quận Thanh Khê</option>
                 <option value="Sơn Trà">Quận Sơn Trà</option>
@@ -490,14 +508,11 @@ export default function EditRoomPage() {
             </div>
 
             <div className="form-group">
-              <label htmlFor="room-address">
-                Địa chỉ chi tiết (Số nhà, tên đường) <span className="req">*</span>
-              </label>
+              <label htmlFor="room-address">Địa chỉ chi tiết (Số nhà, tên đường)</label>
               <input
                 id="room-address"
                 type="text"
                 required
-                placeholder="VD: 26 Lê Trung Đình"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
               />
@@ -515,55 +530,16 @@ export default function EditRoomPage() {
               setLongitude(coords?.longitude)
             }}
           />
-
-          <div className="form-row-2">
-            <div className="form-group">
-              <label htmlFor="room-price">
-                Giá thuê (VNĐ / Tháng) <span className="req">*</span>
-              </label>
-              <div className="input-with-suffix">
-                <input
-                  id="room-price"
-                  type="number"
-                  required
-                  min="100000"
-                  step="50000"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                />
-                <span className="suffix">₫/tháng</span>
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="room-area">
-                Diện tích (m²) <span className="req">*</span>
-              </label>
-              <div className="input-with-suffix">
-                <input
-                  id="room-area"
-                  type="number"
-                  required
-                  min="5"
-                  max="300"
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                />
-                <span className="suffix">m²</span>
-              </div>
-            </div>
-          </div>
         </section>
 
-        {/* Section 2: Tiện ích phòng */}
+        {/* Section 3: Tiện nghi */}
         <section className="form-section">
           <h3 className="section-title">
-            <span className="step-num">2</span> Tiện nghi & Cơ sở vật chất
+            <span className="step-num">3</span> Tiện nghi có sẵn trong phòng
           </h3>
-          <p className="section-desc">Chọn các tiện ích đang có sẵn tại phòng trọ:</p>
 
           <div className="amenities-checkbox-grid">
-            {DEFAULT_AMENITIES.map((item) => {
+            {availableAmenities.map((item) => {
               const isChecked = amenities.includes(item)
               return (
                 <label
@@ -582,16 +558,15 @@ export default function EditRoomPage() {
           </div>
         </section>
 
-        {/* Section 3: Hình ảnh phòng */}
+        {/* Section 4: Hình ảnh & Mô tả phòng */}
         <section className="form-section">
           <h3 className="section-title">
-            <span className="step-num">3</span> Hình ảnh thực tế ({images.length}/10){' '}
-            <span className="req">*</span>
+            <span className="step-num">4</span> Hình ảnh & Mô tả phòng ({images.length}/10)
           </h3>
 
           <div className="image-upload-wrapper">
             <label className="field-label">
-              Tải ảnh từ thiết bị (tối đa 10 ảnh) <span className="req">*</span>
+              Tải ảnh từ thiết bị (tối đa 10 ảnh)
             </label>
 
             {/* Hidden File Input */}
@@ -670,10 +645,10 @@ export default function EditRoomPage() {
           </div>
         </section>
 
-        {/* Section 4: Mô tả & Thông tin liên hệ */}
+        {/* Section 5: Thông tin liên hệ */}
         <section className="form-section">
           <h3 className="section-title">
-            <span className="step-num">4</span> Mô tả & Thông tin liên hệ
+            <span className="step-num">5</span> Thông tin liên hệ
           </h3>
 
           <div className="form-group">
@@ -688,7 +663,7 @@ export default function EditRoomPage() {
 
           <div className="form-row-2">
             <div className="form-group">
-              <label htmlFor="owner-name">Tên người đăng</label>
+              <label htmlFor="owner-name">Tên người đăng / liên hệ</label>
               <input
                 id="owner-name"
                 type="text"
@@ -698,7 +673,7 @@ export default function EditRoomPage() {
             </div>
 
             <div className="form-group">
-              <label htmlFor="contact-phone">Số điện thoại liên hệ (Zalo)</label>
+              <label htmlFor="contact-phone">Số điện thoại liên hệ</label>
               <input
                 id="contact-phone"
                 type="tel"
@@ -719,7 +694,11 @@ export default function EditRoomPage() {
             className="btn-primary submit-create-btn"
             disabled={isSubmitting}
           >
-            {isSubmitting ? 'Đang lưu thay đổi...' : 'Lưu cập nhật bài đăng'}
+            {isSubmitting
+              ? 'Đang lưu thay đổi...'
+              : isResubmitting
+              ? 'Lưu & Gửi duyệt lại'
+              : 'Lưu cập nhật bài đăng'}
           </button>
         </div>
       </form>

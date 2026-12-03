@@ -6,10 +6,9 @@ export default function HomePage() {
   const { rooms } = useRooms()
 
   const availableRooms = rooms.filter((r) => {
-    const isNotRented = r.status !== 'rented'
-    const isNotUnapproved = r.status !== 'pending' && r.status !== 'rejected'
+    const isPublicActive = !r.status || r.status === 'active' || r.status === 'available'
     const isAiApproved = !r.aiReviewStatus || r.aiReviewStatus === 'approved'
-    return isNotRented && isNotUnapproved && isAiApproved
+    return isPublicActive && isAiApproved
   })
   const newest = [...availableRooms]
     .sort((a, b) => (b.postedDate || '').localeCompare(a.postedDate || ''))
@@ -28,7 +27,7 @@ export default function HomePage() {
             </p>
             <div className="hero-cta-group">
               <Link to="/rooms" className="cta">Tìm phòng ngay</Link>
-              <Link to="/create-room" className="cta-secondary">Đăng tin cho thuê ➔</Link>
+              <Link to="/create-room" className="cta-secondary">Đăng tin cho thuê</Link>
             </div>
           </div>
           <div className="hero-features">

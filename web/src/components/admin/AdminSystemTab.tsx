@@ -10,6 +10,40 @@ interface AdminSystemTabProps {
 
 const LOG_PAGE_SIZE = 20
 
+function getAuditActionMeta(actionType?: string): { label: string; bg: string; color: string; border: string } {
+  const key = String(actionType || '').toLowerCase()
+  const neutral = { bg: '#f8fafc', color: '#334155', border: '#e2e8f0' }
+  const approve = { bg: '#f0fdf4', color: '#059669', border: '#bbf7d0' }
+  const reject = { bg: '#fef2f2', color: '#dc2626', border: '#fecaca' }
+
+  const map: Record<string, { label: string; bg: string; color: string; border: string }> = {
+    approve_post: { label: 'Duyệt bài đăng', ...approve },
+    approve_user: { label: 'Phê duyệt tài khoản', ...approve },
+    reject_post: { label: 'Từ chối bài đăng', ...reject },
+    reject_user: { label: 'Từ chối tài khoản', ...reject },
+    request_revision: { label: 'Yêu cầu chỉnh sửa', ...neutral },
+    post_status_active: { label: 'Hiển thị bài đăng', ...neutral },
+    post_status_pending: { label: 'Chuyển chờ duyệt', ...neutral },
+    post_status_needs_review: { label: 'Chuyển cần xem xét', ...neutral },
+    post_status_hidden: { label: 'Ẩn bài đăng', ...neutral },
+    post_status_expired: { label: 'Đánh dấu hết hạn', ...neutral },
+    recheck_ai: { label: 'Quét kiểm duyệt AI', ...neutral },
+    lock_user: { label: 'Khóa tài khoản', ...neutral },
+    unlock_user: { label: 'Mở khóa tài khoản', ...neutral },
+    toggle_lock: { label: 'Khóa / Mở khóa TK', ...neutral },
+    update_user: { label: 'Cập nhật người dùng', ...neutral },
+    update_role: { label: 'Cập nhật vai trò', ...neutral },
+    delete_user: { label: 'Xóa tài khoản', ...neutral },
+    delete_post: { label: 'Xóa bài đăng', ...neutral },
+    update_room: { label: 'Cập nhật phòng trọ', ...neutral },
+    create_catalog: { label: 'Thêm danh mục', ...neutral },
+    update_catalog: { label: 'Sửa danh mục', ...neutral },
+    delete_catalog: { label: 'Xóa danh mục', ...neutral },
+    broadcast_notification: { label: 'Gửi thông báo HT', ...neutral },
+  }
+  return map[key] || { label: actionType || 'Thao tác', ...neutral }
+}
+
 export default function AdminSystemTab({ user, analytics, onNotify }: AdminSystemTabProps) {
   // Change password
   const [oldPassword, setOldPassword] = useState('')
@@ -148,15 +182,13 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
           <h3 style={{ margin: '0 0 4px', fontSize: '0.96rem', color: '#0f172a', fontWeight: '800' }}>
             Gửi Thông Báo Hệ Thống
           </h3>
-          <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: '#64748b' }}>
-            Gửi thông báo trực tiếp tới hộp thư thông báo của người dùng trên sàn.
-          </p>
           <form onSubmit={handleBroadcast} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Đối tượng nhận</label>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Người nhận</label>
               <select value={notifRole} onChange={(e) => setNotifRole(e.target.value)} style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem', background: '#fff' }}>
                 <option value="all">Toàn bộ người dùng</option>
-                <option value="landlord">Chỉ Chủ nhà trọ</option>
+                <option value="admin">Chỉ Người quản trị</option>
+                <option value="landlord">Chỉ Chủ trọ</option>
                 <option value="poster">Chỉ Người đăng bài</option>
               </select>
             </div>
@@ -210,9 +242,11 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
               'Phân tích bất thường giá thuê theo khu vực Đà Nẵng',
               'Phát hiện hình ảnh trùng lặp giữa các bài đăng',
               'Không tự động từ chối dựa trên 1 chỉ số đơn lẻ',
-            ]).map((c, idx) => (
-              <div key={idx}>- {c}</div>
-            ))}
+            ])
+              .filter((c) => !String(c).toLowerCase().includes('gemini ai'))
+              .map((c, idx) => (
+                <div key={idx}>- {c}</div>
+              ))}
           </div>
         </div>
       </div>
@@ -250,9 +284,9 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
         ) : (
           <>
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
+              <table className="admin-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
                 <thead>
-                  <tr style={{ background: '#f8fafc', borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
+                  <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#64748b' }}>
                     <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Thời gian</th>
                     <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Quản trị viên</th>
                     <th style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>Hành động</th>
@@ -261,27 +295,41 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedLogs.map((l) => (
-                    <tr key={l.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: '#64748b', fontSize: '0.78rem' }}>
-                        {formatDateTimeVN(l.created_at)}
-                      </td>
-                      <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', fontWeight: '700', color: '#0f172a' }}>
-                        {l.admin_name || 'Admin'}
-                      </td>
-                      <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                        <span style={{ background: '#f1f5f9', color: '#334155', padding: '2px 8px', borderRadius: '4px', fontSize: '0.75rem', fontWeight: '700' }}>
-                          {l.action_type}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
-                        {l.target_label || (l.target_id ? `${l.target_type} #${l.target_id}` : l.target_type)}
-                      </td>
-                      <td style={{ padding: '10px 12px', color: '#475569', fontSize: '0.8rem' }}>
-                        {l.details || '—'}
-                      </td>
-                    </tr>
-                  ))}
+                  {paginatedLogs.map((l) => {
+                    const actionMeta = getAuditActionMeta(l.action_type)
+                    return (
+                      <tr key={l.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: '#64748b', fontSize: '0.78rem' }}>
+                          {formatDateTimeVN(l.created_at)}
+                        </td>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', fontWeight: '700', color: '#0f172a' }}>
+                          {l.admin_name || 'Admin'}
+                        </td>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              background: actionMeta.bg,
+                              color: actionMeta.color,
+                              border: `1px solid ${actionMeta.border}`,
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              fontSize: '0.74rem',
+                              fontWeight: '700',
+                            }}
+                          >
+                            {actionMeta.label}
+                          </span>
+                        </td>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
+                          {l.target_label || (l.target_id ? `${l.target_type} #${l.target_id}` : l.target_type)}
+                        </td>
+                        <td style={{ padding: '10px 12px', color: '#475569', fontSize: '0.8rem' }}>
+                          {l.details || '—'}
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -296,11 +344,11 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
         message={`Bạn có chắc chắn muốn gửi thông báo "${notifTitle.trim()}" tới ${
           notifRole === 'all'
             ? 'toàn bộ người dùng'
-            : notifRole === 'landlord'
-            ? 'nhóm Chủ trọ'
-            : notifRole === 'poster'
-            ? 'nhóm Người đăng bài'
-            : 'nhóm Người thuê'
+            : notifRole === 'admin'
+              ? 'nhóm Người quản trị'
+              : notifRole === 'landlord'
+                ? 'nhóm Chủ trọ'
+                : 'nhóm Người đăng bài'
         } không?`}
         confirmLabel="Gửi thông báo"
         tone="primary"

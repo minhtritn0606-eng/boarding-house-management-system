@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
 import { useToast } from '../context/ToastContext'
+import { postApi } from '../services/api'
 import LocationPicker from '../components/LocationPicker'
 import { compressImageFile } from '../utils/imageCompressor'
 
@@ -33,6 +34,12 @@ const DEFAULT_AMENITIES = [
   'Tivi',
 ]
 
+const DEFAULT_ROOM_TYPES = [
+  { code: 'private', name: 'Phòng đơn', description: 'Phòng khép kín riêng tư cho 1-2 người, WC riêng' },
+  { code: 'shared', name: 'Phòng đôi / Ở ghép', description: 'Dành cho 2+ người hoặc tìm bạn ở ghép' },
+  { code: 'studio', name: 'Căn hộ / Studio', description: 'Full nội thất, có bếp và không gian riêng' },
+]
+
 export default function CreateRoomPage() {
   const navigate = useNavigate()
   const { user, isAuthenticated } = useAuth()
@@ -41,15 +48,17 @@ export default function CreateRoomPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const [title, setTitle] = useState('')
-  const [city, setCity] = useState('Đà Nẵng')
+  const city = 'Đà Nẵng'
   const [district, setDistrict] = useState('')
   const [address, setAddress] = useState('')
   const [price, setPrice] = useState('')
   const [area, setArea] = useState('')
-  const [roomType, setRoomType] = useState<'private' | 'shared' | 'studio' | ''>('')
+  const [roomType, setRoomType] = useState<string>('')
+  const [availableRoomTypes, setAvailableRoomTypes] = useState(DEFAULT_ROOM_TYPES)
   const [latitude, setLatitude] = useState<number | undefined>(undefined)
   const [longitude, setLongitude] = useState<number | undefined>(undefined)
   const [amenities, setAmenities] = useState<string[]>([])
+  const [availableAmenities, setAvailableAmenities] = useState<string[]>(DEFAULT_AMENITIES)
   const [images, setImages] = useState<string[]>([])
   const [description, setDescription] = useState('')
   const [ownerName, setOwnerName] = useState('')
@@ -64,6 +73,30 @@ export default function CreateRoomPage() {
       setContactPhone(user.phone)
     }
   }, [user])
+
+  useEffect(() => {
+    postApi
+      .getAmenities()
+      .then((res) => {
+        const names = (res?.amenities || [])
+          .map((a: any) => String(a?.name || '').trim())
+          .filter(Boolean)
+        if (names.length > 0) setAvailableAmenities(names)
+      })
+      .catch(() => {})
+
+    postApi
+      .getRoomTypes()
+      .then((res) => {
+        const list = (res?.roomTypes || []).filter((rt) => rt.code && rt.name)
+        if (list.length > 0) {
+          setAvailableRoomTypes(
+            list.map((rt) => ({ code: rt.code, name: rt.name, description: rt.description || '' }))
+          )
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   if (!isAuthenticated) {
     return (
@@ -260,7 +293,6 @@ export default function CreateRoomPage() {
           Quay lại Quản lý tin đăng
         </Link>
         <h1>Đăng Tin Cho Thuê Phòng Mới</h1>
-        <p>Điền thông tin chi tiết để người tìm phòng có thể liên hệ nhanh chóng</p>
       </div>
 
       {error && <div className="auth-alert error">{error}</div>}
@@ -273,9 +305,7 @@ export default function CreateRoomPage() {
           </h3>
 
           <div className="form-group">
-            <label htmlFor="room-title">
-              Tiêu đề bài đăng <span className="req">*</span>
-            </label>
+            <label htmlFor="room-title">Tiêu đề bài đăng</label>
             <input
               id="room-title"
               type="text"
@@ -285,57 +315,32 @@ export default function CreateRoomPage() {
             />
           </div>
 
-          <div className="form-group" style={{ marginBottom: '20px' }}>
+          <div className="form-group">
             <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span>Loại phòng <span className="req">*</span></span>
+              <span>Loại phòng</span>
             </label>
             <div className="room-type-cards-grid">
-              <div
-                className={`room-type-card ${roomType === 'private' ? 'selected' : ''}`}
-                onClick={() => setRoomType('private')}
-                role="button"
-                tabIndex={0}
-              >
-                <div className="room-type-card-header">
-                  <span className="room-type-title">Phòng đơn</span>
-                  <span className="room-type-radio-circle"></span>
+              {availableRoomTypes.map((rt) => (
+                <div
+                  key={rt.code}
+                  className={`room-type-card ${roomType === rt.code ? 'selected' : ''}`}
+                  onClick={() => setRoomType(rt.code)}
+                  role="button"
+                  tabIndex={0}
+                >
+                  <div className="room-type-card-header">
+                    <span className="room-type-title">{rt.name}</span>
+                    <span className="room-type-radio-circle"></span>
+                  </div>
+                  {rt.description && <div className="room-type-desc">{rt.description}</div>}
                 </div>
-                <div className="room-type-desc">Phòng khép kín riêng tư cho 1-2 người, WC riêng</div>
-              </div>
-
-              <div
-                className={`room-type-card ${roomType === 'shared' ? 'selected' : ''}`}
-                onClick={() => setRoomType('shared')}
-                role="button"
-                tabIndex={0}
-              >
-                <div className="room-type-card-header">
-                  <span className="room-type-title">Phòng đôi / Ở ghép</span>
-                  <span className="room-type-radio-circle"></span>
-                </div>
-                <div className="room-type-desc">Dành cho 2+ người hoặc tìm bạn ở ghép</div>
-              </div>
-
-              <div
-                className={`room-type-card ${roomType === 'studio' ? 'selected' : ''}`}
-                onClick={() => setRoomType('studio')}
-                role="button"
-                tabIndex={0}
-              >
-                <div className="room-type-card-header">
-                  <span className="room-type-title">Căn hộ / Studio</span>
-                  <span className="room-type-radio-circle"></span>
-                </div>
-                <div className="room-type-desc">Full nội thất, có bếp và không gian riêng</div>
-              </div>
+              ))}
             </div>
           </div>
 
           <div className="form-row-2">
             <div className="form-group">
-              <label htmlFor="room-price">
-                Giá thuê (VNĐ/tháng) <span className="req">*</span>
-              </label>
+              <label htmlFor="room-price">Giá thuê (VNĐ/tháng)</label>
               <input
                 id="room-price"
                 type="number"
@@ -348,9 +353,7 @@ export default function CreateRoomPage() {
             </div>
 
             <div className="form-group">
-              <label htmlFor="room-area">
-                Diện tích (m²) <span className="req">*</span>
-              </label>
+              <label htmlFor="room-area">Diện tích (m²)</label>
               <input
                 id="room-area"
                 type="number"
@@ -367,55 +370,39 @@ export default function CreateRoomPage() {
         {/* Section 2: Vị trí & Địa chỉ */}
         <section className="form-section">
           <h3 className="section-title">
-            <span className="step-num">2</span> Vị trí & Địa chỉ
+            <span className="step-num">2</span> Vị trí & Địa chỉ (Đà Nẵng)
           </h3>
 
           <div className="form-row-2">
             <div className="form-group">
-              <label htmlFor="room-city">
-                Thành phố / Tỉnh <span className="req">*</span>
-              </label>
+              <label htmlFor="room-district">Quận / Huyện</label>
               <select
-                id="room-city"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
+                id="room-district"
+                required
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
               >
-                <option value="Hà Nội">Hà Nội</option>
-                <option value="Đà Nẵng">Đà Nẵng</option>
-                <option value="TP.HCM">TP. Hồ Chí Minh</option>
-                <option value="Huế">Thừa Thiên Huế</option>
-                <option value="Cần Thơ">Cần Thơ</option>
-                <option value="Hải Phòng">Hải Phòng</option>
+                <option value="">Chọn Quận / Huyện</option>
+                <option value="Hải Châu">Quận Hải Châu</option>
+                <option value="Thanh Khê">Quận Thanh Khê</option>
+                <option value="Sơn Trà">Quận Sơn Trà</option>
+                <option value="Ngũ Hành Sơn">Quận Ngũ Hành Sơn</option>
+                <option value="Liên Chiểu">Quận Liên Chiểu</option>
+                <option value="Cẩm Lệ">Quận Cẩm Lệ</option>
+                <option value="Hòa Vang">Huyện Hòa Vang</option>
               </select>
             </div>
 
             <div className="form-group">
-              <label htmlFor="room-district">
-                Quận / Huyện <span className="req">*</span>
-              </label>
+              <label htmlFor="room-address">Địa chỉ chi tiết (Số nhà, tên đường)</label>
               <input
-                id="room-district"
+                id="room-address"
                 type="text"
                 required
-                placeholder="VD: Ngũ Hành Sơn"
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
               />
             </div>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="room-address">
-              Địa chỉ chi tiết (Số nhà, tên đường) <span className="req">*</span>
-            </label>
-            <input
-              id="room-address"
-              type="text"
-              required
-              placeholder="VD: 26 Lê Trung Đình"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-            />
           </div>
 
           <LocationPicker
@@ -437,7 +424,7 @@ export default function CreateRoomPage() {
             <span className="step-num">3</span> Tiện nghi có sẵn trong phòng
           </h3>
           <div className="amenities-checkbox-grid">
-            {DEFAULT_AMENITIES.map((item) => {
+            {availableAmenities.map((item) => {
               const checked = amenities.includes(item)
               return (
                 <label
@@ -459,13 +446,12 @@ export default function CreateRoomPage() {
         {/* Section 4: Tải hình ảnh từ thiết bị & Mô tả */}
         <section className="form-section">
           <h3 className="section-title">
-            <span className="step-num">4</span> Hình ảnh & Mô tả phòng{' '}
-            <span className="req">*</span>
+            <span className="step-num">4</span> Hình ảnh & Mô tả phòng
           </h3>
 
           <div className="image-upload-wrapper">
             <label className="field-label">
-              Tải ảnh từ thiết bị (tối đa 10 ảnh) <span className="req">*</span>
+              Tải ảnh từ thiết bị (tối đa 10 ảnh)
             </label>
 
             {/* Hidden File Input */}

@@ -274,24 +274,30 @@ async function updatePostHandler(req, res) {
     const isSensitiveModified = hasPriceChange || hasTitleChange || hasDescChange || hasAddressChange || hasDistrictChange || hasImagesChange;
 
     // 3. Quản lý trạng thái xuất bản:
-    // Nếu bài đăng vốn đang ở trạng thái Chờ duyệt (pending) hoặc Bị từ chối (rejected):
+    // Nếu bài đăng vốn đang ở trạng thái chưa duyệt / yêu cầu sửa / từ chối / ẩn / hết hạn:
     // Người dùng TUYỆT ĐỐI không thể tự ý chuyển sang 'active' / 'available'
+    const unapprovedStatuses = ['pending', 'rejected', 'needs_revision', 'needs_review', 'hidden', 'expired'];
     const isCurrentlyUnapproved =
-      post.status === 'pending' ||
-      post.status === 'rejected' ||
+      unapprovedStatuses.includes(post.status) ||
       post.aiReviewStatus === 'pending_review' ||
       post.aiReviewStatus === 'rejected';
 
+    // Nếu bài đang bị yêu cầu chỉnh sửa hoặc bị từ chối, khi người đăng lưu lại -> tự động gửi duyệt lại
+    const isResubmittingForReview =
+      post.status === 'needs_revision' ||
+      post.status === 'rejected' ||
+      post.status === 'needs_review';
+
     if (isCurrentlyUnapproved) {
-      // Giữ nguyên trạng thái chưa duyệt, không cho phép client ghi đè thành active/available
-      req.body.status = post.status === 'rejected' ? 'rejected' : 'pending';
+      req.body.status = isResubmittingForReview ? 'pending' : post.status;
     }
 
-    // 4. Nếu có thông tin nhạy cảm thay đổi, kích hoạt AI quét lại
+    // 4. Nếu có thông tin nhạy cảm thay đổi hoặc người đăng bài gửi duyệt lại, kích hoạt AI quét lại
     let moderation = null;
-    if (isSensitiveModified) {
+    if (isSensitiveModified || isResubmittingForReview) {
       try {
         moderation = await moderatePost({
+          id: postId,
           landlordId: post.landlordId,
           title: req.body.title !== undefined ? req.body.title : post.title,
           description: req.body.description !== undefined ? req.body.description : post.description,
@@ -309,21 +315,18 @@ async function updatePostHandler(req, res) {
         req.body.aiSummary = moderation.summary;
 
         if (isCurrentlyUnapproved) {
-          // Nếu bài vốn đang pending/rejected:
           if (moderation.reviewStatus === 'rejected') {
             req.body.aiReviewStatus = 'rejected';
             req.body.status = 'rejected';
           } else {
-            // Tiếp tục giữ pending chờ Admin duyệt xác nhận
+            // Đưa về pending chờ Admin duyệt lại (sẽ tự xuất hiện trên chuông thông báo Admin)
             req.body.aiReviewStatus = 'pending_review';
             req.body.status = 'pending';
           }
         } else {
-          // Nếu bài trước đó đã được duyệt (approved / active):
           if (moderation.reviewStatus !== 'approved') {
-            // Phát hiện sửa đổi có rủi ro -> Lập tức thu hồi xuất bản công khai
             req.body.aiReviewStatus = moderation.reviewStatus;
-            req.body.status = moderation.postStatus; // 'pending' hoặc 'rejected'
+            req.body.status = moderation.postStatus;
           } else {
             req.body.aiReviewStatus = 'approved';
           }
@@ -332,7 +335,6 @@ async function updatePostHandler(req, res) {
         console.warn('Lỗi AI kiểm duyệt khi cập nhật bài đăng:', modErr.message);
       }
     } else if (!isCurrentlyUnapproved && req.body.status) {
-      // Nếu bài đã duyệt hợp lệ và người dùng chỉ toggle giữa 'active' (hoặc 'available') và 'rented':
       const requested = req.body.status.toLowerCase();
       if (requested === 'rented') {
         req.body.status = 'rented';
@@ -344,8 +346,10 @@ async function updatePostHandler(req, res) {
     const updatedPost = await updatePost(postId, req.body);
 
     let message = 'Cập nhật bài đăng thành công!';
-    if (updatedPost.status === 'pending' || updatedPost.aiReviewStatus === 'pending_review') {
-      message = 'Bài đăng đã được lưu nhưng đang ở trạng thái Chờ duyệt do hệ thống AI phát hiện thông tin cần xác minh.';
+    if (isResubmittingForReview && updatedPost.status === 'pending') {
+      message = 'Đã lưu chỉnh sửa và gửi duyệt lại cho Quản trị viên!';
+    } else if (updatedPost.status === 'pending' || updatedPost.aiReviewStatus === 'pending_review') {
+      message = 'Bài đăng đã được lưu và đang ở trạng thái Chờ duyệt để Quản trị viên xác minh.';
     } else if (updatedPost.status === 'rejected' || updatedPost.aiReviewStatus === 'rejected') {
       message = 'Bài đăng bị tạm dừng xuất bản do phát hiện dấu hiệu vi phạm (phá giá hoặc trùng lặp).';
     }
@@ -470,13 +474,45 @@ async function trackPostContactHandler(req, res) {
   }
 }
 
-// ================= AMENITIES HANDLERS (Chuẩn hóa 1NF) =================
+// ================= AMENITIES & ROOM TYPES HANDLERS =================
 async function listAmenitiesHandler(req, res) {
   try {
     const amenities = await listAllAmenities();
     return res.json({ amenities });
   } catch (err) {
     return res.status(500).json({ message: 'Lỗi tải danh mục tiện ích', error: err.message });
+  }
+}
+
+async function listRoomTypesHandler(req, res) {
+  try {
+    const { ensureAdminSystemTables } = require('../models/adminSystemModel');
+    await ensureAdminSystemTables();
+    const pool = await getPool();
+    const [rows] = await pool.query(
+      `SELECT id, name, code, description
+       FROM room_types
+       WHERE is_active = 1
+       ORDER BY id ASC`
+    );
+    const roomTypes =
+      rows.length > 0
+        ? rows
+            .filter((r) => r.code && String(r.code).trim())
+            .map((r) => ({
+              id: r.id,
+              code: String(r.code).trim(),
+              name: r.name,
+              description: r.description || '',
+            }))
+        : [
+            { id: 1, code: 'private', name: 'Phòng đơn', description: 'Phòng khép kín riêng tư cho 1-2 người, WC riêng' },
+            { id: 2, code: 'shared', name: 'Phòng đôi / Ở ghép', description: 'Dành cho 2+ người hoặc tìm bạn ở ghép' },
+            { id: 3, code: 'studio', name: 'Căn hộ / Studio', description: 'Full nội thất, có bếp và không gian riêng' },
+          ];
+    return res.json({ roomTypes });
+  } catch (err) {
+    return res.status(500).json({ message: 'Lỗi tải danh mục loại phòng', error: err.message });
   }
 }
 
@@ -490,4 +526,5 @@ module.exports = {
   trackPostViewHandler,
   trackPostContactHandler,
   listAmenitiesHandler,
+  listRoomTypesHandler,
 };

@@ -106,7 +106,6 @@ export default function RoomCard({ room }: RoomCardProps) {
           </div>
           {room.area ? (
             <div className="room-card-area">
-              <span className="area-icon">📐</span>
               <span>{room.area} m²</span>
             </div>
           ) : null}
@@ -121,7 +120,6 @@ export default function RoomCard({ room }: RoomCardProps) {
               : ''
           }${room.city ? `, ${room.city}` : ''}`}
         >
-          <span className="address-icon">📍</span>
           <span className="address-text">{getDisplayAddress()}</span>
         </div>
 
@@ -142,11 +140,10 @@ export default function RoomCard({ room }: RoomCardProps) {
         {/* 8. Thời gian đăng & 9. Nút xem chi tiết */}
         <div className="room-card-footer">
           <div className="room-card-date" title="Thời gian đăng">
-            <span className="date-icon">🕒</span>
             <span>{formatDate(room.postedDate)}</span>
           </div>
           <Link to={`/rooms/${room.id}`} className="room-card-btn">
-            Xem chi tiết <span className="btn-arrow">→</span>
+            Xem chi tiết
           </Link>
         </div>
       </div>

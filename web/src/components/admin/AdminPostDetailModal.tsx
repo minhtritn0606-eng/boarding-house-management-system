@@ -282,7 +282,7 @@ export default function AdminPostDetailModal({
                   {/* Admin Decision Box */}
                   <div style={{ background: '#ffffff', padding: '14px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
                     <div style={{ fontSize: '0.82rem', fontWeight: '700', color: '#0f172a', marginBottom: '8px' }}>
-                      Ghi chú / Lý do (khi từ chối hoặc yêu cầu chỉnh sửa)
+                      Nội dung / Ghi chú gửi về người đăng bài
                     </div>
                     <textarea
                       rows={2}
@@ -293,69 +293,75 @@ export default function AdminPostDetailModal({
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       <button
                         type="button"
+                        className="admin-btn-approve"
                         disabled={actionLoading}
-                        onClick={() => runAction(() => adminApi.approveRoom(postId), 'Đã duyệt bài đăng')}
-                        style={{ background: '#059669', color: '#fff', border: 'none', padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
+                        onClick={() => runAction(() => adminApi.approveRoom(postId), 'Đã duyệt và thông báo tới người đăng bài')}
+                        style={{ padding: '8px 14px', borderRadius: '6px', fontSize: '0.8rem' }}
                       >
                         Duyệt bài
                       </button>
                       <button
                         type="button"
-                        disabled={actionLoading}
-                        onClick={() =>
-                          runAction(
-                            () => adminApi.requestPostRevision(postId, noteInput.trim() || 'Vui lòng bổ sung và chỉnh sửa thông tin bài đăng.'),
-                            'Đã gửi yêu cầu chỉnh sửa'
-                          )
-                        }
-                        style={{ background: '#fff7ed', color: '#c2410c', border: '1px solid #fed7aa', padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
-                      >
-                        Yêu cầu chỉnh sửa
-                      </button>
-                      <button
-                        type="button"
-                        disabled={actionLoading}
-                        onClick={() =>
-                          runAction(
-                            () => adminApi.updatePostModerationStatus(postId, 'needs_review', noteInput.trim() || 'Chuyển trạng thái cần xem xét'),
-                            'Đã chuyển sang Cần xem xét'
-                          )
-                        }
-                        style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
-                      >
-                        Cần xem xét
-                      </button>
-                      <button
-                        type="button"
+                        className="admin-btn-reject"
                         disabled={actionLoading}
                         onClick={() =>
                           runAction(
                             () => adminApi.rejectRoom(postId, noteInput.trim() || 'Bài đăng vi phạm quy định hệ thống.'),
-                            'Đã từ chối bài đăng'
+                            'Đã từ chối và gửi lý do tới người đăng bài'
                           )
                         }
-                        style={{ background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
+                        style={{ padding: '8px 14px', borderRadius: '6px', fontSize: '0.8rem' }}
                       >
                         Từ chối
                       </button>
                       <button
                         type="button"
+                        className="admin-btn"
                         disabled={actionLoading}
                         onClick={() =>
                           runAction(
-                            () => adminApi.updatePostModerationStatus(postId, 'hidden', 'Admin ẩn bài đăng'),
-                            'Đã ẩn bài đăng'
+                            () => adminApi.requestPostRevision(postId, noteInput.trim() || 'Vui lòng bổ sung và chỉnh sửa thông tin bài đăng.'),
+                            'Đã gửi yêu cầu chỉnh sửa tới người đăng bài'
                           )
                         }
-                        style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
+                        style={{ padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem' }}
+                      >
+                        Yêu cầu chỉnh sửa
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn"
+                        disabled={actionLoading}
+                        onClick={() =>
+                          runAction(
+                            () => adminApi.updatePostModerationStatus(postId, 'needs_review', noteInput.trim() || 'Bài đăng đang được kiểm tra bổ sung.'),
+                            'Đã chuyển Cần xem xét và thông báo tới người đăng bài'
+                          )
+                        }
+                        style={{ padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem' }}
+                      >
+                        Cần xem xét
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn"
+                        disabled={actionLoading}
+                        onClick={() =>
+                          runAction(
+                            () => adminApi.updatePostModerationStatus(postId, 'hidden', noteInput.trim() || 'Quản trị viên tạm ẩn bài đăng.'),
+                            'Đã ẩn bài đăng và thông báo tới người đăng bài'
+                          )
+                        }
+                        style={{ padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem' }}
                       >
                         Ẩn bài
                       </button>
                       <button
                         type="button"
+                        className="admin-btn"
                         disabled={actionLoading}
                         onClick={() => runAction(() => adminApi.recheckRoomAI(postId), 'Đã quét lại AI')}
-                        style={{ background: '#ffffff', color: '#0f172a', border: '1px solid #cbd5e1', padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: '700', cursor: 'pointer' }}
+                        style={{ padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem' }}
                       >
                         Quét lại AI
                       </button>

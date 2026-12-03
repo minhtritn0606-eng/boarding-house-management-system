@@ -6,20 +6,17 @@ const { sendPasswordResetOtpEmail } = require('../services/emailService');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'boarding-house-super-secret-key-2026';
 
-async function ensurePasswordResetOtpsTable() {
-  const pool = await getPool();
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS password_reset_otps (
-      id BIGINT AUTO_INCREMENT PRIMARY KEY,
-      email VARCHAR(255) NOT NULL,
-      otp_code VARCHAR(10) NOT NULL,
-      expires_at DATETIME NOT NULL,
-      used_at DATETIME NULL DEFAULT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      INDEX idx_reset_email (email),
-      INDEX idx_reset_email_otp (email, otp_code)
-    )
-  `);
+// Lưu mã OTP quên mật khẩu tạm thời trong RAM (hết hạn sau 10 phút, dùng 1 lần)
+const OTP_TTL_MS = 10 * 60 * 1000;
+const passwordResetOtpStore = new Map();
+
+function pruneExpiredOtps() {
+  const now = Date.now();
+  for (const [email, entry] of passwordResetOtpStore.entries()) {
+    if (entry.expiresAt <= now) {
+      passwordResetOtpStore.delete(email);
+    }
+  }
 }
 
 function signToken(user) {
@@ -266,20 +263,13 @@ async function forgotPassword(req, res) {
       return res.status(404).json({ message: 'Không tìm thấy tài khoản nào với email này' });
     }
 
-    await ensurePasswordResetOtpsTable();
-    const pool = await getPool();
-
-    // Vô hiệu hóa các mã OTP cũ chưa sử dụng của email này
-    await pool.query(
-      'UPDATE password_reset_otps SET used_at = NOW() WHERE email = ? AND used_at IS NULL',
-      [rawEmail]
-    );
+    pruneExpiredOtps();
 
     const otpCode = String(Math.floor(100000 + Math.random() * 900000));
-    await pool.query(
-      'INSERT INTO password_reset_otps (email, otp_code, expires_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE))',
-      [rawEmail, otpCode]
-    );
+    passwordResetOtpStore.set(rawEmail, {
+      otpCode,
+      expiresAt: Date.now() + OTP_TTL_MS,
+    });
 
     const emailResult = await sendPasswordResetOtpEmail({
       toEmail: rawEmail,
@@ -331,25 +321,19 @@ async function resetPassword(req, res) {
       return res.status(404).json({ message: 'Tài khoản không tồn tại trên hệ thống' });
     }
 
-    await ensurePasswordResetOtpsTable();
-    const pool = await getPool();
+    pruneExpiredOtps();
+    const otpRecord = passwordResetOtpStore.get(rawEmail);
 
-    const [otpRows] = await pool.query(
-      `SELECT id, expires_at FROM password_reset_otps
-       WHERE email = ? AND otp_code = ? AND used_at IS NULL
-       ORDER BY id DESC LIMIT 1`,
-      [rawEmail, otpCode]
-    );
-
-    if (otpRows.length === 0) {
+    if (!otpRecord || otpRecord.otpCode !== otpCode) {
       return res.status(400).json({ message: 'Mã OTP không chính xác hoặc đã được sử dụng' });
     }
 
-    const otpRecord = otpRows[0];
-    if (new Date(otpRecord.expires_at).getTime() < Date.now()) {
+    if (otpRecord.expiresAt < Date.now()) {
+      passwordResetOtpStore.delete(rawEmail);
       return res.status(400).json({ message: 'Mã OTP đã hết hạn (quá 10 phút). Vui lòng yêu cầu gửi lại mã mới' });
     }
 
+    const pool = await getPool();
     const newHashedPassword = await bcrypt.hash(newPassword, 10);
     try {
       await pool.query(
@@ -363,7 +347,8 @@ async function resetPassword(req, res) {
       );
     }
 
-    await pool.query('UPDATE password_reset_otps SET used_at = NOW() WHERE id = ?', [otpRecord.id]);
+    // Xóa mã OTP ngay sau khi sử dụng thành công
+    passwordResetOtpStore.delete(rawEmail);
 
     return res.status(200).json({
       success: true,

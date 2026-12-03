@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
 import { roomApi, postApi } from '../services/api'
@@ -9,7 +9,6 @@ import AppointmentBookingForm from '../components/AppointmentBookingForm'
 
 export default function DetailPage() {
   const { id } = useParams()
-  const navigate = useNavigate()
   const { user } = useAuth()
   const { rooms, isLoading: isContextLoading } = useRooms()
 
@@ -193,17 +192,6 @@ export default function DetailPage() {
 
   return (
     <div className="detail-page-container">
-      <div className="detail-top-nav">
-        <button className="back-button" onClick={() => navigate(-1)}>
-          Quay lại
-        </button>
-        {isOwner && (
-          <Link to={`/rooms/${room.id}/edit`} className="btn-edit-post-top">
-            Chỉnh sửa bài đăng
-          </Link>
-        )}
-      </div>
-
       {(room.status === 'pending' || (room as any).aiReviewStatus === 'pending_review') && (
         <div
           style={{
@@ -244,44 +232,52 @@ export default function DetailPage() {
         <div className="room-detail-overview">
           <div className="overview-header-group">
             <div className="detail-header-badges">
-              <span className="room-type-badge">{getRoomTypeLabel(room.roomType)}</span>
-              {room.status === 'pending' || (room as any).aiReviewStatus === 'pending_review' ? (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    padding: '4px 10px',
-                    borderRadius: '20px',
-                    fontSize: '0.82rem',
-                    fontWeight: 700,
-                    background: '#fef3c7',
-                    color: '#b45309',
-                    border: '1px solid #fde68a',
-                  }}
-                >
-                  Chờ duyệt
-                </span>
-              ) : room.status === 'rejected' ? (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    padding: '4px 10px',
-                    borderRadius: '20px',
-                    fontSize: '0.82rem',
-                    fontWeight: 700,
-                    background: '#fee2e2',
-                    color: '#b91c1c',
-                    border: '1px solid #fecaca',
-                  }}
-                >
-                  Tạm dừng xuất bản
-                </span>
-              ) : (
-                <span className={`room-status-badge ${isAvailable ? 'available' : 'rented'}`}>
-                  <span className="status-dot"></span>
-                  {isAvailable ? 'Còn phòng' : 'Đã thuê'}
-                </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span className="room-type-badge">{getRoomTypeLabel(room.roomType)}</span>
+                {room.status === 'pending' || (room as any).aiReviewStatus === 'pending_review' ? (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '4px 10px',
+                      borderRadius: '20px',
+                      fontSize: '0.82rem',
+                      fontWeight: 700,
+                      background: '#fef3c7',
+                      color: '#b45309',
+                      border: '1px solid #fde68a',
+                    }}
+                  >
+                    Chờ duyệt
+                  </span>
+                ) : room.status === 'rejected' ? (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '4px 10px',
+                      borderRadius: '20px',
+                      fontSize: '0.82rem',
+                      fontWeight: 700,
+                      background: '#fee2e2',
+                      color: '#b91c1c',
+                      border: '1px solid #fecaca',
+                    }}
+                  >
+                    Tạm dừng xuất bản
+                  </span>
+                ) : (
+                  <span className={`room-status-badge ${isAvailable ? 'available' : 'rented'}`}>
+                    <span className="status-dot"></span>
+                    {isAvailable ? 'Còn phòng' : 'Đã thuê'}
+                  </span>
+                )}
+              </div>
+
+              {isOwner && (
+                <Link to={`/rooms/${room.id}/edit`} className="btn-edit-post-inline">
+                  Chỉnh sửa bài đăng
+                </Link>
               )}
             </div>
 

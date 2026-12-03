@@ -309,11 +309,11 @@ function InteractiveRoomMap({
               </div>
               <h4 class="popup-room-title" title="${room.title}">${room.title}</h4>
               <div class="popup-meta-line">
-                <span>📍 ${room.district || room.city}</span>
-                ${room.area ? `<span>📐 ${room.area} m²</span>` : ''}
+                <span>${room.district || room.city}</span>
+                ${room.area ? `<span>${room.area} m²</span>` : ''}
               </div>
               <button type="button" class="btn-popup-view-room" onclick="window.__navigateToRoom(${room.id})">
-                Xem chi tiết phòng ➔
+                Xem chi tiết phòng
               </button>
             </div>
           </div>
@@ -447,7 +447,7 @@ function InteractiveRoomMap({
         </button>
 
         <div className="map-rooms-counter-pill">
-          <span>📍 <strong>{rooms.length}</strong> phòng</span>
+          <span><strong>{rooms.length}</strong> phòng</span>
         </div>
       </div>
 

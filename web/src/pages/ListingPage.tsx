@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useRooms } from '../context/RoomContext'
+import { postApi } from '../services/api'
 import Pagination from '../components/Pagination'
 import RoomCard from '../components/RoomCard'
 import InteractiveRoomMap from '../components/InteractiveRoomMap'
@@ -9,23 +10,31 @@ import type { Room } from '../data/sampleRooms'
 type PriceRange = 'all' | 'under1.5' | '1.5-2.5' | '2.5-4' | 'above4'
 type ViewMode = 'cards' | 'map'
 
-interface AmenityOption {
-  id: string
-  label: string
-  keywords: string[]
-}
-
-const POPULAR_AMENITIES: AmenityOption[] = [
-  { id: 'ac', label: 'Điều hòa / Máy lạnh', keywords: ['điều hòa', 'máy lạnh'] },
-  { id: 'mezzanine', label: 'Gác lửng', keywords: ['gác lửng', 'gác'] },
-  { id: 'private_wc', label: 'Vệ sinh khép kín', keywords: ['vệ sinh riêng', 'khép kín', 'wc riêng', 'toilet riêng'] },
-  { id: 'washing_machine', label: 'Máy giặt', keywords: ['máy giặt'] },
-  { id: 'fridge', label: 'Tủ lạnh', keywords: ['tủ lạnh'] },
-  { id: 'free_hours', label: 'Giờ giấc tự do', keywords: ['giờ giấc tự do', 'không chung chủ', 'tự do'] },
-  { id: 'kitchen', label: 'Bếp nấu ăn', keywords: ['bếp', 'nấu ăn'] },
-  { id: 'parking', label: 'Chỗ để xe', keywords: ['để xe', 'chỗ để xe', 'nhà xe', 'hầm xe'] },
-  { id: 'balcony', label: 'Ban công / Cửa sổ', keywords: ['ban công', 'cửa sổ'] },
-  { id: 'wifi', label: 'Wifi tốc độ cao', keywords: ['wifi', 'mạng'] },
+const FALLBACK_AMENITIES = [
+  'Wifi tốc độ cao',
+  'Điều hòa',
+  'Máy giặt',
+  'Bình nóng lạnh',
+  'Nhà vệ sinh riêng',
+  'Tủ lạnh',
+  'Gác lửng',
+  'Chỗ để xe',
+  'Ban công',
+  'Thang máy',
+  'Giờ giấc tự do',
+  'Bếp nấu ăn',
+  'Camera an ninh',
+  'Bảo vệ 24/7',
+  'Khóa vân tay',
+  'Không chung chủ',
+  'Tủ quần áo',
+  'Giường nệm',
+  'Bàn làm việc',
+  'Cửa sổ',
+  'Nuôi thú cưng',
+  'Sân phơi',
+  'Tủ bếp',
+  'Tivi',
 ]
 
 export default function ListingPage() {
@@ -39,6 +48,48 @@ export default function ListingPage() {
 
   const [viewMode, setViewMode] = useState<ViewMode>(initialView)
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null)
+  const [availableAmenities, setAvailableAmenities] = useState<string[]>(FALLBACK_AMENITIES)
+  const [availableRoomTypes, setAvailableRoomTypes] = useState<Array<{ code: string; name: string }>>([
+    { code: 'private', name: 'Phòng đơn' },
+    { code: 'shared', name: 'Phòng đôi / Ở ghép' },
+    { code: 'studio', name: 'Căn hộ / Studio' },
+  ])
+  const [amenitiesOpen, setAmenitiesOpen] = useState(false)
+  const amenitiesDropdownRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    postApi
+      .getAmenities()
+      .then((res) => {
+        const names = (res?.amenities || [])
+          .map((a: any) => String(a?.name || '').trim())
+          .filter(Boolean)
+        if (names.length > 0) setAvailableAmenities(names)
+      })
+      .catch(() => {})
+
+    postApi
+      .getRoomTypes()
+      .then((res) => {
+        const list = (res?.roomTypes || []).filter((rt) => rt.code && rt.name)
+        if (list.length > 0) {
+          setAvailableRoomTypes(list.map((rt) => ({ code: rt.code, name: rt.name })))
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (amenitiesDropdownRef.current && !amenitiesDropdownRef.current.contains(e.target as Node)) {
+        setAmenitiesOpen(false)
+      }
+    }
+    if (amenitiesOpen) {
+      document.addEventListener('mousedown', handleClickOutside)
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [amenitiesOpen])
 
   const handleSelectRoom = useCallback((room: Room) => {
     setSelectedRoomId(room.id)
@@ -59,18 +110,17 @@ export default function ListingPage() {
   const [keyword, setKeyword] = useState(initialKeyword)
   const [priceRange, setPriceRange] = useState<PriceRange>(initialPrice)
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>([])
-  const [city, setCity] = useState('')
   const [district, setDistrict] = useState(initialDistrict)
   const [minArea, setMinArea] = useState('')
   const [roomType, setRoomType] = useState('')
   const [sort, setSort] = useState('new')
   const [page, setPage] = useState(1)
 
-  const toggleAmenity = (amenityId: string) => {
+  const toggleAmenity = (amenityName: string) => {
     setSelectedAmenities((prev) =>
-      prev.includes(amenityId)
-        ? prev.filter((id) => id !== amenityId)
-        : [...prev, amenityId]
+      prev.includes(amenityName)
+        ? prev.filter((name) => name !== amenityName)
+        : [...prev, amenityName]
     )
     setPage(1)
   }
@@ -92,10 +142,9 @@ export default function ListingPage() {
 
   const filtered = useMemo(() => {
     let out = rooms.filter((r) => {
-      const isNotRented = r.status !== 'rented'
-      const isNotUnapproved = r.status !== 'pending' && r.status !== 'rejected'
+      const isPublicActive = !r.status || r.status === 'active' || r.status === 'available'
       const isAiApproved = !r.aiReviewStatus || r.aiReviewStatus === 'approved'
-      return isNotRented && isNotUnapproved && isAiApproved
+      return isPublicActive && isAiApproved
     })
 
     // 1. Lọc theo từ khóa tự do (Keyword Search)
@@ -125,7 +174,7 @@ export default function ListingPage() {
       out = out.filter((r) => r.price > 4000000)
     }
 
-    // 3. Lọc theo tiện ích nổi bật (Amenities Filter)
+    // 3. Lọc theo tiện ích từ CSDL (Amenities Filter)
     if (selectedAmenities.length > 0) {
       out = out.filter((r) => {
         const listStr = Array.isArray(r.amenities)
@@ -133,17 +182,17 @@ export default function ListingPage() {
           : (r.amenities || '')
         const fullText = `${listStr} ${r.description || ''} ${r.title || ''}`.toLowerCase()
 
-        // Phòng phải thỏa mãn TẤT CẢ các tiện ích đã chọn
-        return selectedAmenities.every((amenityId) => {
-          const opt = POPULAR_AMENITIES.find((a) => a.id === amenityId)
-          if (!opt) return true
-          return opt.keywords.some((kw) => fullText.includes(kw))
+        return selectedAmenities.every((amenityName) => {
+          const lower = amenityName.toLowerCase()
+          if (fullText.includes(lower)) return true
+          if (lower.includes('điều hòa') && fullText.includes('máy lạnh')) return true
+          if (lower.includes('máy lạnh') && fullText.includes('điều hòa')) return true
+          return false
         })
       })
     }
 
     // 4. Các bộ lọc khác
-    if (city) out = out.filter((r) => r.city === city)
     if (district) out = out.filter((r) => (r.district || '').toLowerCase().includes(district.toLowerCase()))
     if (minArea) out = out.filter((r) => (r.area || 0) >= Number(minArea))
     if (roomType) out = out.filter((r) => r.roomType === roomType)
@@ -154,7 +203,7 @@ export default function ListingPage() {
     if (sort === 'new') out.sort((a, b) => (b.postedDate || '').localeCompare(a.postedDate || ''))
 
     return out
-  }, [rooms, keyword, priceRange, selectedAmenities, city, district, minArea, roomType, sort])
+  }, [rooms, keyword, priceRange, selectedAmenities, district, minArea, roomType, sort])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage))
   const shown = filtered.slice((page - 1) * perPage, page * perPage)
@@ -168,7 +217,6 @@ export default function ListingPage() {
     keyword ||
       priceRange !== 'all' ||
       selectedAmenities.length > 0 ||
-      city ||
       district ||
       minArea ||
       roomType
@@ -178,60 +226,27 @@ export default function ListingPage() {
     setKeyword('')
     setPriceRange('all')
     setSelectedAmenities([])
-    setCity('')
     setDistrict('')
     setMinArea('')
     setRoomType('')
     setSort('new')
     setPage(1)
     setSelectedRoomId(null)
+    setAmenitiesOpen(false)
   }
-
-  const allCities = [...new Set(rooms.map((r) => r.city))]
 
   return (
     <div>
-      {/* Header với tiêu đề và Nút chuyển đổi Dạng thẻ / Trên bản đồ */}
+      {/* Header tiêu đề */}
       <div className="listing-header">
         <div>
-          <h2>Danh sách phòng ({filtered.length} phòng)</h2>
-          <p className="listing-subtitle">Khám phá phòng trọ, studio và căn hộ mini tiện nghi tại Đà Nẵng và toàn quốc</p>
-        </div>
-
-        <div className="listing-view-switcher" role="tablist" aria-label="Chế độ hiển thị">
-          <button
-            type="button"
-            className={`view-switch-btn ${viewMode === 'cards' ? 'active' : ''}`}
-            onClick={() => setViewMode('cards')}
-            title="Xem danh sách dạng thẻ lưới"
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="7" height="7"></rect>
-              <rect x="14" y="3" width="7" height="7"></rect>
-              <rect x="14" y="14" width="7" height="7"></rect>
-              <rect x="3" y="14" width="7" height="7"></rect>
-            </svg>
-            <span>Xem dạng thẻ</span>
-          </button>
-          <button
-            type="button"
-            className={`view-switch-btn ${viewMode === 'map' ? 'active' : ''}`}
-            onClick={() => setViewMode('map')}
-            title="Xem vị trí và giá phòng trực tiếp trên bản đồ"
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
-              <line x1="8" y1="2" x2="8" y2="18"></line>
-              <line x1="16" y1="6" x2="16" y2="22"></line>
-            </svg>
-            <span>Xem trên bản đồ</span>
-          </button>
+          <h2>Danh Sách Có {filtered.length} Phòng</h2>
         </div>
       </div>
 
       {/* Khung tìm kiếm và bộ lọc nâng cao */}
       <div className="listing-search-container">
-        {/* Row 1: Ô tìm kiếm từ khóa tự do */}
+        {/* Row 1: Ô tìm kiếm từ khóa tự do + Nút chuyển đổi Dạng thẻ / Trên bản đồ */}
         <div className="search-keyword-row">
           <div className="search-keyword-box">
             <svg
@@ -266,6 +281,36 @@ export default function ListingPage() {
               </button>
             )}
           </div>
+
+          <div className="listing-view-switcher" role="tablist" aria-label="Chế độ hiển thị">
+            <button
+              type="button"
+              className={`view-switch-btn ${viewMode === 'cards' ? 'active' : ''}`}
+              onClick={() => setViewMode('cards')}
+              title="Xem danh sách dạng thẻ lưới"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="7" height="7"></rect>
+                <rect x="14" y="3" width="7" height="7"></rect>
+                <rect x="14" y="14" width="7" height="7"></rect>
+                <rect x="3" y="14" width="7" height="7"></rect>
+              </svg>
+              <span>Xem dạng thẻ</span>
+            </button>
+            <button
+              type="button"
+              className={`view-switch-btn ${viewMode === 'map' ? 'active' : ''}`}
+              onClick={() => setViewMode('map')}
+              title="Xem vị trí và giá phòng trực tiếp trên bản đồ"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+                <line x1="8" y1="2" x2="8" y2="18"></line>
+                <line x1="16" y1="6" x2="16" y2="22"></line>
+              </svg>
+              <span>Xem trên bản đồ</span>
+            </button>
+          </div>
         </div>
 
         {/* Row 2: Bộ lọc mức giá và các tiêu chí */}
@@ -283,17 +328,7 @@ export default function ListingPage() {
             <option value="above4">Trên 4 triệu</option>
           </select>
 
-          {/* Thành phố */}
-          <select value={city} onChange={(e) => handleFilterChange(setCity, e.target.value)}>
-            <option value="">Tất cả thành phố</option>
-            {allCities.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-
-          {/* Quận / Huyện */}
+          {/* Quận / Huyện Đà Nẵng */}
           <select value={district} onChange={(e) => handleFilterChange(setDistrict, e.target.value)}>
             <option value="">Tất cả quận/huyện</option>
             {allDistricts.map((d) => (
@@ -311,13 +346,136 @@ export default function ListingPage() {
             onChange={(e) => handleFilterChange(setMinArea, e.target.value)}
           />
 
-          {/* Loại phòng */}
+          {/* Loại phòng (đồng bộ từ CSDL) */}
           <select value={roomType} onChange={(e) => handleFilterChange(setRoomType, e.target.value)}>
             <option value="">Tất cả loại phòng</option>
-            <option value="private">Phòng đơn</option>
-            <option value="shared">Phòng đôi</option>
-            <option value="studio">Căn hộ mini / Studio</option>
+            {availableRoomTypes.map((rt) => (
+              <option key={rt.code} value={rt.code}>
+                {rt.name}
+              </option>
+            ))}
           </select>
+
+          {/* Tiện ích mở rộng (đầy đủ từ CSDL) ngay trên cùng hàng */}
+          <div ref={amenitiesDropdownRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              onClick={() => setAmenitiesOpen((prev) => !prev)}
+              style={{
+                width: '100%',
+                height: '100%',
+                minHeight: '40px',
+                padding: '8px 12px',
+                borderRadius: '10px',
+                border: amenitiesOpen || selectedAmenities.length > 0 ? '1px solid #2563eb' : '1px solid #d1d5db',
+                background: selectedAmenities.length > 0 ? '#eff6ff' : '#ffffff',
+                color: selectedAmenities.length > 0 ? '#1d4ed8' : '#334155',
+                fontSize: '0.88rem',
+                fontWeight: selectedAmenities.length > 0 ? 700 : 500,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <span>
+                {selectedAmenities.length > 0 ? `Tiện ích (${selectedAmenities.length})` : 'Tất cả tiện ích'}
+              </span>
+              <span style={{ fontSize: '0.7rem', color: '#64748b' }}>{amenitiesOpen ? '▲' : '▼'}</span>
+            </button>
+
+            {amenitiesOpen && (
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 8px)',
+                  right: 0,
+                  width: '540px',
+                  maxWidth: 'calc(100vw - 32px)',
+                  background: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '12px',
+                  boxShadow: '0 18px 40px rgba(15, 23, 42, 0.14)',
+                  padding: '14px 16px',
+                  zIndex: 100,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid #f1f5f9' }}>
+                  <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>
+                    Chọn tiện ích ({availableAmenities.length})
+                  </span>
+                  {selectedAmenities.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedAmenities([])
+                        setPage(1)
+                      }}
+                      style={{ background: 'none', border: 'none', padding: 0, fontSize: '0.78rem', fontWeight: 600, color: '#2563eb', cursor: 'pointer' }}
+                    >
+                      Bỏ chọn ({selectedAmenities.length})
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: '8px',
+                    maxHeight: '260px',
+                    overflowY: 'auto',
+                  }}
+                >
+                  {availableAmenities.map((name) => {
+                    const isChecked = selectedAmenities.includes(name)
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => toggleAmenity(name)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '7px',
+                          padding: '7px 9px',
+                          borderRadius: '7px',
+                          border: isChecked ? '1px solid #2563eb' : '1px solid #e2e8f0',
+                          background: isChecked ? '#eff6ff' : '#ffffff',
+                          color: isChecked ? '#1d4ed8' : '#334155',
+                          fontSize: '0.8rem',
+                          fontWeight: isChecked ? 600 : 500,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: '15px',
+                            height: '15px',
+                            borderRadius: '4px',
+                            border: isChecked ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                            background: isChecked ? '#2563eb' : '#ffffff',
+                            color: '#ffffff',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '0.68rem',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {isChecked ? '✓' : ''}
+                        </span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Sắp xếp */}
           <select value={sort} onChange={(e) => handleFilterChange(setSort, e.target.value)}>
@@ -327,61 +485,47 @@ export default function ListingPage() {
           </select>
         </section>
 
-        {/* Tiện ích nhanh & Nút đặt lại bộ lọc */}
-        <div className="filter-amenities-row">
-          <div className="amenities-row-header">
-            <span className="amenities-row-label">Tiện ích ưu tiên:</span>
-            {hasActiveFilter && (
-              <button
-                type="button"
-                className="btn-reset-all-filters"
-                onClick={handleResetFilters}
-                title="Đặt lại toàn bộ bộ lọc về mặc định"
-              >
-                Đặt lại bộ lọc ✕
-              </button>
-            )}
-          </div>
-          <div className="amenities-pills-list">
-            {POPULAR_AMENITIES.map((item) => {
-              const isChecked = selectedAmenities.includes(item.id)
-              return (
+        {/* Thanh hiển thị tiện ích đang chọn & nút đặt lại (chỉ hiện khi có bộ lọc) */}
+        {hasActiveFilter && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #f1f5f9' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              {selectedAmenities.map((name) => (
                 <button
-                  key={item.id}
+                  key={name}
                   type="button"
-                  className={`amenity-checkbox-btn ${isChecked ? 'checked' : ''}`}
-                  onClick={() => toggleAmenity(item.id)}
-                  title={`Lọc phòng có ${item.label}`}
+                  onClick={() => toggleAmenity(name)}
+                  style={{
+                    background: '#eff6ff',
+                    color: '#1d4ed8',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '999px',
+                    padding: '3px 10px',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
                 >
-                  <span className="amenity-checkbox-square">
-                    {isChecked && (
-                      <svg
-                        width="11"
-                        height="11"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="3.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    )}
-                  </span>
-                  <span className="amenity-checkbox-text">{item.label}</span>
+                  {name} ✕
                 </button>
-              )
-            })}
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn-reset-all-filters"
+              onClick={handleResetFilters}
+              title="Đặt lại toàn bộ bộ lọc về mặc định"
+            >
+              Đặt lại bộ lọc ✕
+            </button>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Hiển thị Nội dung tùy theo Chế độ xem: Dạng Thẻ hoặc Trên Bản Đồ */}
       {viewMode === 'cards' ? (
         <>
           {shown.length > 0 ? (
-            <section className="featured-grid">
+            <section className="listing-rooms-grid">
               {shown.map((r) => (
                 <RoomCard key={r.id} room={r} />
               ))}
@@ -455,7 +599,7 @@ export default function ListingPage() {
                             {room.title}
                           </h4>
                           <div className="map-sidebar-item-location">
-                            📍 {room.district || room.city}
+                            {room.district || room.city}
                             {room.area ? ` • ${room.area}m²` : ''}
                           </div>
 
@@ -465,7 +609,7 @@ export default function ListingPage() {
                               className="map-sidebar-link-btn"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              Xem chi tiết ➔
+                              Xem chi tiết
                             </Link>
                           </div>
                         </div>

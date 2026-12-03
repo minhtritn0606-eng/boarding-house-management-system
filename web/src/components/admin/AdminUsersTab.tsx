@@ -1,0 +1,220 @@
+import { formatDateVN, getInitials, PaginationBar } from './AdminShared'
+
+interface AdminUsersTabProps {
+  usersList: any[]
+  loading: boolean
+  actionLoadingId: number | string | null
+  userSearch: string
+  userRoleFilter: string
+  userApprovalFilter: string
+  currentPage: number
+  pageSize: number
+  onSearchChange: (val: string) => void
+  onRoleFilterChange: (val: string) => void
+  onApprovalFilterChange: (val: string) => void
+  onSearchSubmit: () => void
+  onPageChange: (page: number) => void
+  onOpenDetail: (userId: number) => void
+  onToggleLock: (userId: number, userName: string, isLocked: boolean) => void
+  onDelete: (userId: number, userName: string) => void
+}
+
+export default function AdminUsersTab({
+  usersList,
+  loading,
+  actionLoadingId,
+  userSearch,
+  userRoleFilter,
+  userApprovalFilter,
+  currentPage,
+  pageSize,
+  onSearchChange,
+  onRoleFilterChange,
+  onApprovalFilterChange,
+  onSearchSubmit,
+  onPageChange,
+  onOpenDetail,
+  onToggleLock,
+  onDelete,
+}: AdminUsersTabProps) {
+  const paginatedUsers = usersList.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+
+  return (
+    <div className="admin-card">
+      <div className="admin-toolbar">
+        <div style={{ display: 'flex', gap: '10px', flex: 1, minWidth: '260px' }}>
+          <input
+            type="text"
+            className="admin-input"
+            aria-label="Tìm kiếm người dùng"
+            value={userSearch}
+            onChange={(e) => onSearchChange(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && onSearchSubmit()}
+            style={{ flex: 1 }}
+          />
+          <button type="button" className="admin-btn-primary" onClick={onSearchSubmit}>
+            Tìm kiếm
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <select
+            className="admin-select"
+            value={userRoleFilter}
+            onChange={(e) => onRoleFilterChange(e.target.value)}
+          >
+            <option value="all">Tất cả vai trò</option>
+            <option value="admin">Người quản trị</option>
+            <option value="landlord">Chủ trọ</option>
+            <option value="poster">Người đăng bài</option>
+          </select>
+
+          <select
+            className="admin-select"
+            value={userApprovalFilter}
+            onChange={(e) => onApprovalFilterChange(e.target.value)}
+          >
+            <option value="all">Tất cả trạng thái</option>
+            <option value="approved">Đã kích hoạt</option>
+            <option value="pending">Chờ duyệt</option>
+            <option value="rejected">Bị từ chối</option>
+          </select>
+        </div>
+      </div>
+
+      {loading ? (
+        <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
+          Đang tải danh sách người dùng...
+        </div>
+      ) : usersList.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
+          Không tìm thấy người dùng phù hợp
+        </div>
+      ) : (
+        <>
+          <div style={{ overflowX: 'auto' }}>
+            <table
+              className="admin-table"
+              style={{ width: '100%', minWidth: '940px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}
+            >
+              <colgroup>
+                <col style={{ width: '21%' }} />
+                <col style={{ width: '21%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '13%' }} />
+                <col style={{ width: '22%' }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Người dùng</th>
+                  <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Email & SĐT</th>
+                  <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Vai trò</th>
+                  <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Ngày đăng ký</th>
+                  <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Trạng thái</th>
+                  <th style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedUsers.map((u) => {
+                  const isLocked = Number(u.is_locked) === 1
+                  return (
+                    <tr key={u.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '11px 12px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                          <div
+                            style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '50%',
+                              background: '#0f172a',
+                              color: '#fff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontWeight: '700',
+                              fontSize: '0.76rem',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {getInitials(u.full_name || u.email)}
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div title={u.full_name} style={{ fontWeight: '700', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {u.full_name}
+                            </div>
+                            <div style={{ fontSize: '0.73rem', color: '#94a3b8' }}>ID: #{u.id}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td style={{ padding: '11px 12px' }}>
+                        <div title={u.email} style={{ color: '#334155', fontWeight: '500', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {u.email}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {u.phone || 'Chưa có SĐT'}
+                        </div>
+                      </td>
+                      <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
+                        <span style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #e2e8f0', padding: '3px 8px', borderRadius: '4px', fontSize: '0.76rem', fontWeight: '700' }}>
+                          {u.role === 'admin' ? 'Người quản trị' : u.role === 'landlord' ? 'Chủ trọ' : 'Người đăng bài'}
+                        </span>
+                      </td>
+                      <td style={{ padding: '11px 12px', whiteSpace: 'nowrap', color: '#64748b', fontSize: '0.8rem' }}>
+                        {formatDateVN(u.created_at)}
+                      </td>
+                      <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
+                        {isLocked ? (
+                          <span style={{ display: 'inline-block', minWidth: '94px', textAlign: 'center', whiteSpace: 'nowrap', background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', padding: '3px 9px', borderRadius: '4px', fontWeight: '700', fontSize: '0.74rem', boxSizing: 'border-box' }}>
+                            Đang bị khóa
+                          </span>
+                        ) : u.approval_status === 'pending' ? (
+                          <span style={{ display: 'inline-block', minWidth: '94px', textAlign: 'center', whiteSpace: 'nowrap', background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a', padding: '3px 9px', borderRadius: '4px', fontWeight: '700', fontSize: '0.74rem', boxSizing: 'border-box' }}>
+                            Chờ duyệt
+                          </span>
+                        ) : u.approval_status === 'rejected' ? (
+                          <span style={{ display: 'inline-block', minWidth: '94px', textAlign: 'center', whiteSpace: 'nowrap', background: '#fef2f2', color: '#dc2626', border: '1px solid #fecaca', padding: '3px 9px', borderRadius: '4px', fontWeight: '700', fontSize: '0.74rem', boxSizing: 'border-box' }}>
+                            Bị từ chối
+                          </span>
+                        ) : (
+                          <span style={{ display: 'inline-block', minWidth: '94px', textAlign: 'center', whiteSpace: 'nowrap', background: '#f0fdf4', color: '#059669', border: '1px solid #bbf7d0', padding: '3px 9px', borderRadius: '4px', fontWeight: '700', fontSize: '0.74rem', boxSizing: 'border-box' }}>
+                            Đã kích hoạt
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px' }}>
+                          <button type="button" className="admin-btn" onClick={() => onOpenDetail(u.id)}>
+                            Chi tiết / Sửa
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-btn"
+                            disabled={actionLoadingId === u.id}
+                            onClick={() => onToggleLock(u.id, u.full_name || u.email, isLocked)}
+                            style={{ width: '74px', textAlign: 'center', boxSizing: 'border-box' }}
+                          >
+                            {isLocked ? 'Mở khóa' : 'Khóa'}
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-btn"
+                            disabled={actionLoadingId === u.id}
+                            onClick={() => onDelete(u.id, u.full_name)}
+                          >
+                            Xóa
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar currentPage={currentPage} totalItems={usersList.length} pageSize={pageSize} onPageChange={onPageChange} />
+        </>
+      )}
+    </div>
+  )
+}

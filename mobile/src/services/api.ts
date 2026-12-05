@@ -357,6 +357,20 @@ export const mobilePaymentApi = {
   },
 }
 
+// ================= CATALOG (ROOM TYPES & AMENITIES) =================
+export const mobileCatalogApi = {
+  getRoomTypes: async () => {
+    return await mobileRequest<{ roomTypes: Array<{ id: number; code: string; name: string; description?: string }> }>(
+      '/posts/room-types/list'
+    )
+  },
+  getAmenities: async () => {
+    return await mobileRequest<{ amenities: Array<{ id: number; name: string; category?: string }> }>(
+      '/posts/amenities/list'
+    )
+  },
+}
+
 // ================= NOTIFICATIONS =================
 export interface AppNotification {
   id: number

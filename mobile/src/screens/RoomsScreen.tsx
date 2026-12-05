@@ -18,8 +18,16 @@ import NotificationBellButton from '../components/NotificationBellButton'
 import { useRooms } from '../context/RoomContext'
 import { useBills } from '../context/BillContext'
 import { useAuth } from '../context/AuthContext'
+import { mobileCatalogApi } from '../services/api'
 import type { MobileRoom, RoomType } from '../types/room'
 import type { TabType } from '../components/BottomTabBar'
+
+const DEFAULT_ROOM_TYPES = [
+  { key: 'private', label: 'Phòng đơn' },
+  { key: 'shared', label: 'Ở ghép' },
+  { key: 'studio', label: 'Studio' },
+  { key: 'house', label: 'Nguyên căn' },
+]
 
 const ALL_AMENITIES = [
   'Wifi tốc độ cao',
@@ -84,6 +92,30 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   const [filterFloor, setFilterFloor] = useState<'all' | number>('all')
   const [isFloorModalOpen, setIsFloorModalOpen] = useState(false)
   const [expandedRoomIds, setExpandedRoomIds] = useState<Record<string, boolean>>({})
+  const [roomTypeOptions, setRoomTypeOptions] = useState(DEFAULT_ROOM_TYPES)
+  const [availableAmenities, setAvailableAmenities] = useState<string[]>(ALL_AMENITIES)
+
+  useEffect(() => {
+    mobileCatalogApi
+      .getRoomTypes()
+      .then((res) => {
+        const list = (res?.roomTypes || []).filter((rt) => rt.code && rt.name)
+        if (list.length > 0) {
+          setRoomTypeOptions(list.map((rt) => ({ key: rt.code, label: rt.name })))
+        }
+      })
+      .catch(() => {})
+
+    mobileCatalogApi
+      .getAmenities()
+      .then((res) => {
+        const names = (res?.amenities || []).map((a) => String(a?.name || '').trim()).filter(Boolean)
+        if (names.length > 0) {
+          setAvailableAmenities(names)
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   // Phân trang 15 card mỗi trang
   const ITEMS_PER_PAGE = 15
@@ -215,7 +247,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
     setFormArea('')
     setFormFloor('1')
     setFormRoomType('private')
-    setFormAmenities(['Wifi tốc độ cao', 'Nóng lạnh'])
+    setFormAmenities(['Wifi tốc độ cao', 'Bình nóng lạnh'])
     setFormNote('')
     setFormElectricRate(String(utilitySettings.electricRate))
     setFormWaterRate(String(utilitySettings.waterRate))
@@ -446,12 +478,16 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
             {paginatedRooms.map((room, idx) => {
               const isAvailable = room.status === 'available'
               const isExpanded = !!expandedRoomIds[room.id]
+              const matchedType = roomTypeOptions.find((t) => t.key === room.roomType)
               const roomTypeLabel =
-                room.roomType === 'studio'
+                matchedType?.label ||
+                (room.roomType === 'studio'
                   ? 'Studio'
                   : room.roomType === 'shared'
                     ? 'Ở ghép'
-                    : 'Khép kín'
+                    : room.roomType === 'house'
+                      ? 'Nguyên căn'
+                      : 'Phòng đơn')
 
               return (
                 <View
@@ -856,12 +892,8 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
 
               {/* Room Type */}
               <Text style={styles.formLabel}>Loại phòng</Text>
-              <View style={styles.typeRow}>
-                {[
-                  { key: 'private', label: 'Khép kín' },
-                  { key: 'shared', label: 'Ở ghép' },
-                  { key: 'studio', label: 'Studio' },
-                ].map((t) => {
+              <View style={[styles.typeRow, { flexWrap: 'wrap' }]}>
+                {roomTypeOptions.map((t) => {
                   const isSelected = formRoomType === t.key
                   return (
                     <TouchableOpacity
@@ -943,7 +975,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
               {/* Amenities */}
               <Text style={styles.formLabel}>Tiện nghi phòng trọ</Text>
               <View style={styles.amenitySelectGrid}>
-                {ALL_AMENITIES.map((item) => {
+                {availableAmenities.map((item) => {
                   const isChecked = formAmenities.includes(item)
                   return (
                     <TouchableOpacity

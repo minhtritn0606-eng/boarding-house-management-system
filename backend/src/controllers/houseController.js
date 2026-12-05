@@ -10,6 +10,7 @@ const {
 } = require('../models/houseModel');
 const { getPool } = require('../config/database');
 const { resolveValidUser } = require('../utils/userResolver');
+const { checkHouseOwnership } = require('../utils/ownershipHelper');
 
 async function listHousesHandler(req, res) {
   try {
@@ -55,10 +56,12 @@ async function createHouseHandler(req, res) {
 async function updateHouseHandler(req, res) {
   try {
     const houseId = Number(req.params.id);
-    const house = await findHouseById(houseId);
-
-    if (!house) {
+    const ownership = await checkHouseOwnership(req, houseId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'House not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền chỉnh sửa nhà trọ này' });
     }
 
     const updatedHouse = await updateHouse(houseId, req.body);
@@ -71,10 +74,12 @@ async function updateHouseHandler(req, res) {
 async function deleteHouseHandler(req, res) {
   try {
     const houseId = Number(req.params.id);
-    const house = await findHouseById(houseId);
-
-    if (!house) {
+    const ownership = await checkHouseOwnership(req, houseId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'House not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền xóa nhà trọ này' });
     }
 
     await deleteHouse(houseId);
@@ -125,6 +130,13 @@ async function getHouseUtilitiesHandler(req, res) {
 async function saveHouseUtilitiesHandler(req, res) {
   try {
     const houseId = Number(req.params.id) || 1;
+    const ownership = await checkHouseOwnership(req, houseId);
+    if (!ownership.exists) {
+      return res.status(404).json({ message: 'House not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền cập nhật đơn giá nhà trọ này' });
+    }
     const settings = await saveHouseUtilitySettings(houseId, req.body);
     return res.status(200).json({ message: 'Cập nhật đơn giá thành công', settings });
   } catch (error) {

@@ -5,13 +5,13 @@ const {
   deleteTenantHandler,
   listTenantsHandler,
 } = require('../controllers/tenantController');
-const { optionalAuth } = require('../middlewares/authMiddleware');
+const { authenticateToken } = require('../middlewares/authMiddleware');
 
 const router = express.Router();
 
-router.get('/', optionalAuth, listTenantsHandler);
-router.post('/', optionalAuth, createTenantHandler);
-router.put('/:id', optionalAuth, updateTenantHandler);
-router.delete('/:id', optionalAuth, deleteTenantHandler);
+router.get('/', authenticateToken, listTenantsHandler);
+router.post('/', authenticateToken, createTenantHandler);
+router.put('/:id', authenticateToken, updateTenantHandler);
+router.delete('/:id', authenticateToken, deleteTenantHandler);
 
 module.exports = router;

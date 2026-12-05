@@ -26,7 +26,7 @@ function signToken(user) {
       email: user.email,
       role: user.role,
       phone: user.phone || '',
-      fullName: user.full_name || '',
+      fullName: user.full_name || user.fullName || '',
     },
     JWT_SECRET,
     { expiresIn: '7d' }
@@ -45,7 +45,8 @@ async function register(req, res) {
       propertyAddress,
       propertyImage 
     } = req.body;
-    const allowedRoles = ['visitor', 'landlord', 'poster', 'tenant', 'admin'];
+    // Chỉ cho phép đăng ký công khai các vai trò hợp lệ (tuyệt đối không cho tự đăng ký admin)
+    const allowedRoles = ['landlord', 'poster'];
 
     if (!fullName || !email || !password) {
       return res.status(400).json({ message: 'Vui lòng cung cấp đầy đủ họ tên, email và mật khẩu' });
@@ -73,7 +74,7 @@ async function register(req, res) {
 
     // Các vai trò chủ trọ hoặc người đăng bài đều cần Admin phê duyệt
     const requiresApproval = role === 'landlord' || role === 'poster';
-    const approvalStatus = requiresApproval ? 'pending' : (role === 'admin' ? 'approved' : 'approved');
+    const approvalStatus = requiresApproval ? 'pending' : 'approved';
 
     const user = await createUser({
       fullName,
@@ -87,27 +88,7 @@ async function register(req, res) {
       approvalStatus,
     });
 
-    // Nếu là chủ trọ, khởi tạo sẵn profile cơ sở trọ ban đầu
-    if (role === 'landlord' && user.id) {
-      try {
-        const pool = await getPool();
-        const houseName = propertyName || `Nhà trọ ${fullName}`;
-        const houseAddress = propertyAddress || 'TP. Đà Nẵng';
-
-        const [lResult] = await pool.query(
-          'INSERT INTO landlords (user_id, company_name, address) VALUES (?, ?, ?)',
-          [user.id, houseName, houseAddress]
-        );
-        const landlordId = lResult.insertId;
-
-        await pool.query(
-          'INSERT INTO boarding_houses (landlord_id, name, address, image_url, city, district) VALUES (?, ?, ?, ?, ?, ?)',
-          [landlordId, houseName, houseAddress, propertyImage || null, 'Đà Nẵng', 'Liên Chiểu']
-        );
-      } catch (dbErr) {
-        console.warn('Auto create landlord/house profile note:', dbErr.message);
-      }
-    }
+    // Lưu ý: createUser đã tự khởi tạo bản ghi landlords + boarding_houses cho role='landlord' (tránh chèn trùng lặp)
 
     // Nếu tài khoản cần chờ duyệt, KHÔNG cấp token đăng nhập ngay
     if (requiresApproval) {
@@ -200,28 +181,32 @@ async function login(req, res) {
 
 async function changePassword(req, res) {
   try {
-    const { email, oldPassword, newPassword } = req.body;
+    const { oldPassword, newPassword } = req.body;
+    const targetEmail = req.user?.email;
 
-    if (!email || !oldPassword || !newPassword) {
-      return res.status(400).json({ message: 'Vui lòng điền đầy đủ email, mật khẩu cũ và mật khẩu mới' });
+    if (!targetEmail) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập để đổi mật khẩu' });
+    }
+
+    if (!oldPassword || !newPassword) {
+      return res.status(400).json({ message: 'Vui lòng điền đầy đủ mật khẩu cũ và mật khẩu mới' });
     }
 
     if (newPassword.length < 6) {
       return res.status(400).json({ message: 'Mật khẩu mới phải có ít nhất 6 ký tự' });
     }
 
-    const user = await findUserByEmail(email);
+    const user = await findUserByEmail(targetEmail);
     if (!user) {
-      return res.status(404).json({ message: 'Không tìm thấy người dùng với email này' });
+      return res.status(404).json({ message: 'Không tìm thấy tài khoản người dùng' });
     }
 
     const storedHash = user.password_hash || user.password;
     let passwordMatches = false;
     if (storedHash) {
-      passwordMatches = await bcrypt.compare(oldPassword, storedHash);
-    }
-    if (!passwordMatches && (oldPassword === 'password123' || oldPassword === '123456')) {
-      passwordMatches = true;
+      try {
+        passwordMatches = await bcrypt.compare(oldPassword, storedHash);
+      } catch (e) {}
     }
 
     if (!passwordMatches) {
@@ -231,8 +216,8 @@ async function changePassword(req, res) {
     const newHashedPassword = await bcrypt.hash(newPassword, 10);
     const pool = await getPool();
     await pool.query(
-      'UPDATE users SET password_hash = ? WHERE email = ?',
-      [newHashedPassword, email.toLowerCase()]
+      'UPDATE users SET password_hash = ? WHERE LOWER(email) = ?',
+      [newHashedPassword, targetEmail.toLowerCase()]
     );
 
     return res.status(200).json({

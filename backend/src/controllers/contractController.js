@@ -9,6 +9,7 @@ const { findTenantById } = require('../models/tenantModel');
 const { findHouseById } = require('../models/houseModel');
 const { getPool } = require('../config/database');
 const { resolveValidUser } = require('../utils/userResolver');
+const { isAdmin, checkContractOwnership } = require('../utils/ownershipHelper');
 
 async function createContractHandler(req, res) {
   try {
@@ -51,10 +52,12 @@ async function createContractHandler(req, res) {
 async function cancelContractHandler(req, res) {
   try {
     const contractId = Number(req.params.id);
-    const contract = await findContractById(contractId);
-
-    if (!contract) {
+    const ownership = await checkContractOwnership(req, contractId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'Contract not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền hủy hợp đồng này' });
     }
 
     const cancelled = await cancelContract(contractId);
@@ -67,7 +70,7 @@ async function cancelContractHandler(req, res) {
 async function listContractsHandler(req, res) {
   try {
     const pool = await getPool();
-    const [rows] = await pool.query(`
+    let sql = `
       SELECT c.*, 
              r.title AS room_title, r.price AS room_price,
              t.full_name AS tenant_name, t.phone AS tenant_phone,
@@ -76,8 +79,16 @@ async function listContractsHandler(req, res) {
       LEFT JOIN rooms r ON c.room_id = r.id
       LEFT JOIN tenants t ON c.tenant_id = t.id
       LEFT JOIN boarding_houses h ON r.boarding_house_id = h.id
-      ORDER BY c.id DESC
-    `);
+      LEFT JOIN landlords l ON h.landlord_id = l.id
+      WHERE 1=1
+    `;
+    const params = [];
+    if (!isAdmin(req)) {
+      sql += ' AND l.user_id = ?';
+      params.push(req.user.id);
+    }
+    sql += ' ORDER BY c.id DESC';
+    const [rows] = await pool.query(sql, params);
     return res.status(200).json({ contracts: rows });
   } catch (error) {
     return res.status(500).json({ message: 'Could not fetch contracts', error: error.message });

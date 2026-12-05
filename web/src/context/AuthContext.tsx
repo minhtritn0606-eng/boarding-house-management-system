@@ -35,12 +35,25 @@ const AUTH_STORAGE_KEY = 'boarding_house_auth_user'
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<LandlordUser | null>(() => {
     try {
+      const token = localStorage.getItem('boarding_house_token')
+      if (!token) {
+        localStorage.removeItem(AUTH_STORAGE_KEY)
+        return null
+      }
       const saved = localStorage.getItem(AUTH_STORAGE_KEY)
       return saved ? JSON.parse(saved) : null
     } catch {
       return null
     }
   })
+
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      setUser(null)
+    }
+    window.addEventListener('auth-expired', handleAuthExpired)
+    return () => window.removeEventListener('auth-expired', handleAuthExpired)
+  }, [])
 
   useEffect(() => {
     try {

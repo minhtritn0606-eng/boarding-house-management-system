@@ -1,6 +1,6 @@
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const dotenv = require('dotenv');
 const { testConnection } = require('./config/database');
 const authRoutes = require('./routes/authRoutes');
 const houseRoutes = require('./routes/houseRoutes');
@@ -15,8 +15,6 @@ const postRoutes = require('./routes/postRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const landlordAiRoutes = require('./routes/landlordAiRoutes');
-
-dotenv.config();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -52,6 +50,22 @@ app.use('/api/posts', postRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/landlord-ai', landlordAiRoutes);
+
+// 404 JSON fallback cho các API không tồn tại
+app.use((req, res) => {
+  res.status(404).json({ message: `Không tìm thấy đường dẫn ${req.method} ${req.originalUrl}` });
+});
+
+// Global error-handling middleware
+app.use((err, req, res, next) => {
+  console.error('Unhandled server error:', err);
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ message: 'Dữ liệu JSON gửi lên không hợp lệ' });
+  }
+  return res.status(err.status || 500).json({
+    message: err.message || 'Đã xảy ra lỗi hệ thống',
+  });
+});
 
 if (require.main === module) {
   app.listen(PORT, async () => {

@@ -7,6 +7,7 @@ const {
 } = require('../models/roomModel');
 const { getPool } = require('../config/database');
 const { resolveValidUser } = require('../utils/userResolver');
+const { checkRoomOwnership } = require('../utils/ownershipHelper');
 
 async function createRoomHandler(req, res) {
   try {
@@ -121,10 +122,12 @@ async function createRoomHandler(req, res) {
 async function updateRoomHandler(req, res) {
   try {
     const roomId = Number(req.params.id);
-    const room = await findRoomById(roomId);
-
-    if (!room) {
+    const ownership = await checkRoomOwnership(req, roomId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'Room not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền chỉnh sửa phòng này' });
     }
 
     const updatedRoom = await updateRoom(roomId, req.body);
@@ -137,10 +140,12 @@ async function updateRoomHandler(req, res) {
 async function deleteRoomHandler(req, res) {
   try {
     const roomId = Number(req.params.id);
-    const room = await findRoomById(roomId);
-
-    if (!room) {
+    const ownership = await checkRoomOwnership(req, roomId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'Room not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền xóa phòng này' });
     }
 
     await deleteRoom(roomId);
@@ -153,8 +158,15 @@ async function deleteRoomHandler(req, res) {
 async function publishRoomHandler(req, res) {
   try {
     const roomId = Number(req.params.id);
-    const room = await findRoomById(roomId);
+    const ownership = await checkRoomOwnership(req, roomId);
+    if (!ownership.exists) {
+      return res.status(404).json({ message: 'Room not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền đăng/gỡ phòng này' });
+    }
 
+    const room = await findRoomById(roomId);
     if (!room) {
       return res.status(404).json({ message: 'Room not found' });
     }

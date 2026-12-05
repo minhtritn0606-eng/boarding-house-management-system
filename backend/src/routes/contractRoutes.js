@@ -4,12 +4,12 @@ const {
   cancelContractHandler,
   listContractsHandler,
 } = require('../controllers/contractController');
-const { optionalAuth } = require('../middlewares/authMiddleware');
+const { authenticateToken } = require('../middlewares/authMiddleware');
 
 const router = express.Router();
 
-router.get('/', optionalAuth, listContractsHandler);
-router.post('/', optionalAuth, createContractHandler);
-router.post('/:id/cancel', optionalAuth, cancelContractHandler);
+router.get('/', authenticateToken, listContractsHandler);
+router.post('/', authenticateToken, createContractHandler);
+router.post('/:id/cancel', authenticateToken, cancelContractHandler);
 
 module.exports = router;

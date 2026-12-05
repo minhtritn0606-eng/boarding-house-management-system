@@ -12,7 +12,7 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
-import { mobilePaymentApi } from '../services/api'
+import { mobileHouseApi, mobilePaymentApi } from '../services/api'
 import type { BillItem } from '../types/bill'
 import type { Tenant } from '../types/tenant'
 
@@ -50,8 +50,12 @@ export default function BatchSendBillsModal({
     if (visible) {
       setSentIds(new Set())
       setScope('unpaid')
-      mobilePaymentApi
-        .getHouseBanking(1)
+      mobileHouseApi
+        .getHouses()
+        .then((housesRes) => {
+          const houseId = Number(housesRes?.houses?.[0]?.id) || 1
+          return mobilePaymentApi.getHouseBanking(houseId)
+        })
         .then((res) => {
           if (res?.settings?.bankAccount) {
             setBankingInfo({

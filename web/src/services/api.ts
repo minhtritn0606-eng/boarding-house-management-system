@@ -48,6 +48,13 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   const data = await response.json().catch(() => ({}))
 
   if (!response.ok) {
+    if (response.status === 401 && token && !endpoint.startsWith('/auth/login')) {
+      setAuthToken(null)
+      try {
+        localStorage.removeItem('boarding_house_auth_user')
+      } catch {}
+      window.dispatchEvent(new Event('auth-expired'))
+    }
     throw new Error(data.message || `Lỗi yêu cầu máy chủ (Mã: ${response.status})`)
   }
 

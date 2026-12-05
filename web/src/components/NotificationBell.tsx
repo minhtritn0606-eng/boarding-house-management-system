@@ -160,40 +160,41 @@ export default function NotificationBell() {
     }
   }
 
+  const classifyNotification = (n: AppNotification): 'appointment' | 'rejected' | 'approved' | 'other' => {
+    const t = (n.title || '').toLowerCase()
+    if (n.type === 'appointment' || t.includes('lịch hẹn') || t.includes('xem phòng')) {
+      return 'appointment'
+    }
+    if (n.type === 'rejected' || t.includes('từ chối') || t.includes('tạm dừng')) {
+      return 'rejected'
+    }
+    if (
+      n.type === 'approved' ||
+      (t.includes('đã duyệt') && !t.includes('chờ duyệt')) ||
+      t.includes('phê duyệt') ||
+      t.includes('xuất bản thành công')
+    ) {
+      return 'approved'
+    }
+    return 'other'
+  }
+
   const counts = useMemo(() => {
     let appointment = 0
     let rejected = 0
     let approved = 0
     for (const n of notifications) {
-      const t = (n.title || '').toLowerCase()
-      if (n.type === 'appointment' || t.includes('lịch hẹn') || t.includes('xem phòng')) {
-        appointment++
-      } else if (n.type === 'rejected' || t.includes('từ chối') || t.includes('tạm dừng')) {
-        rejected++
-      } else if (n.type === 'approved' || t.includes('duyệt')) {
-        approved++
-      }
+      const cat = classifyNotification(n)
+      if (cat === 'appointment') appointment++
+      else if (cat === 'rejected') rejected++
+      else if (cat === 'approved') approved++
     }
     return { all: notifications.length, appointment, rejected, approved }
   }, [notifications])
 
   const filteredNotifications = useMemo(() => {
-    if (activeFilter === 'appointment') {
-      return notifications.filter(
-        (n) => n.type === 'appointment' || n.title.toLowerCase().includes('lịch hẹn') || n.title.toLowerCase().includes('xem phòng')
-      )
-    }
-    if (activeFilter === 'rejected') {
-      return notifications.filter(
-        (n) => n.type === 'rejected' || n.title.toLowerCase().includes('từ chối') || n.title.toLowerCase().includes('tạm dừng')
-      )
-    }
-    if (activeFilter === 'approved') {
-      return notifications.filter(
-        (n) => n.type === 'approved' || n.title.toLowerCase().includes('duyệt')
-      )
-    }
-    return notifications
+    if (activeFilter === 'all') return notifications
+    return notifications.filter((n) => classifyNotification(n) === activeFilter)
   }, [notifications, activeFilter])
 
   const getNotificationMeta = (type?: string, title?: string): {

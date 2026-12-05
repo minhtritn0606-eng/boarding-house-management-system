@@ -78,6 +78,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   }
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setTenants([])
+      return
+    }
     refreshTenants()
   }, [user?.id, isAuthenticated])
 

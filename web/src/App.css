@@ -789,7 +789,7 @@ body {
    ========================================================================== */
 .listing-header {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
@@ -3478,6 +3478,7 @@ body {
 }
 
 @media (max-width: 900px) {
+
   .my-kpi-grid,
   .my-engagement-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));

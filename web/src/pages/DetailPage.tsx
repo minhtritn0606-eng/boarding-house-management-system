@@ -425,15 +425,18 @@ export default function DetailPage() {
             </div>
 
             {/* Directions Banner / Info */}
-            {mapMode === 'directions' && activeOriginText && (
+            {mapMode === 'directions' && (
               <div className="route-info-card">
-                <div className="route-text">
-                  Tuyến đường từ: <strong>{activeOriginText}</strong> đến <strong>{room.address}</strong>
-                </div>
+                {activeOriginText && (
+                  <div className="route-text">
+                    Tuyến đường từ: <strong>{activeOriginText}</strong> đến <strong>{room.address}</strong>
+                  </div>
+                )}
 
                 <form onSubmit={handleCustomOriginSubmit} className="custom-origin-form">
                   <input
                     type="text"
+                    placeholder="Nhập địa chỉ xuất phát của bạn..."
                     value={customOrigin}
                     onChange={(e) => setCustomOrigin(e.target.value)}
                   />

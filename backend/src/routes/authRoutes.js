@@ -6,12 +6,13 @@ const {
   forgotPassword,
   resetPassword,
 } = require('../controllers/authController');
+const { authenticateToken } = require('../middlewares/authMiddleware');
 
 const router = express.Router();
 
 router.post('/register', register);
 router.post('/login', login);
-router.post('/change-password', changePassword);
+router.post('/change-password', authenticateToken, changePassword);
 router.post('/forgot-password', forgotPassword);
 router.post('/reset-password', resetPassword);
 

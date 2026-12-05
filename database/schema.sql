@@ -100,11 +100,15 @@ CREATE TABLE rooms (
     price DECIMAL(12, 2) NOT NULL,
     area DECIMAL(8, 2) DEFAULT 20.00,
     floor INT DEFAULT 1,
-    room_type VARCHAR(50) NOT NULL DEFAULT 'standard',
-    status ENUM('available', 'rented', 'maintenance', 'hidden') NOT NULL DEFAULT 'available',
+    room_type VARCHAR(50) NOT NULL DEFAULT 'private',
+    status VARCHAR(50) NOT NULL DEFAULT 'available',
     is_published BOOLEAN NOT NULL DEFAULT FALSE,
     available_from DATE DEFAULT NULL,
     amenities TEXT DEFAULT NULL,
+    electric_rate DECIMAL(10, 2) DEFAULT NULL,
+    water_rate DECIMAL(10, 2) DEFAULT NULL,
+    internet_fee DECIMAL(10, 2) DEFAULT NULL,
+    trash_fee DECIMAL(10, 2) DEFAULT NULL,
     note TEXT DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -227,8 +231,8 @@ CREATE TABLE utility_bills (
     
     -- Tổng kết & thanh toán (hỗ trợ đối soát VietQR)
     total_amount DECIMAL(12, 2) NOT NULL,
-    status ENUM('pending', 'unpaid', 'paid', 'overdue') NOT NULL DEFAULT 'pending',
-    payment_method ENUM('cash', 'banking') DEFAULT NULL,
+    status VARCHAR(50) NOT NULL DEFAULT 'unpaid',
+    payment_method VARCHAR(50) DEFAULT NULL,
     payment_code VARCHAR(50) DEFAULT NULL,
     paid_amount DECIMAL(12, 2) DEFAULT 0.00,
     transaction_id VARCHAR(100) DEFAULT NULL,
@@ -379,6 +383,7 @@ CREATE TABLE house_banking_settings (
     bank_name VARCHAR(100) DEFAULT 'MB Bank',
     bank_account VARCHAR(50) DEFAULT '0905888999',
     bank_holder_name VARCHAR(150) DEFAULT 'TRAN VAN NAM',
+    webhook_secret VARCHAR(120) DEFAULT NULL,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_banking_settings_house FOREIGN KEY (house_id) REFERENCES boarding_houses(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

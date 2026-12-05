@@ -7,16 +7,16 @@ const {
   getHouseUtilitiesHandler,
   saveHouseUtilitiesHandler,
 } = require('../controllers/houseController');
-const { optionalAuth } = require('../middlewares/authMiddleware');
+const { authenticateToken, optionalAuth } = require('../middlewares/authMiddleware');
 
 const router = express.Router();
 
 router.get('/', optionalAuth, listHousesHandler);
-router.post('/', optionalAuth, createHouseHandler);
-router.get('/:id/utilities', optionalAuth, getHouseUtilitiesHandler);
-router.put('/:id/utilities', optionalAuth, saveHouseUtilitiesHandler);
-router.post('/:id/utilities', optionalAuth, saveHouseUtilitiesHandler);
-router.put('/:id', optionalAuth, updateHouseHandler);
-router.delete('/:id', optionalAuth, deleteHouseHandler);
+router.post('/', authenticateToken, createHouseHandler);
+router.get('/:id/utilities', authenticateToken, getHouseUtilitiesHandler);
+router.put('/:id/utilities', authenticateToken, saveHouseUtilitiesHandler);
+router.post('/:id/utilities', authenticateToken, saveHouseUtilitiesHandler);
+router.put('/:id', authenticateToken, updateHouseHandler);
+router.delete('/:id', authenticateToken, deleteHouseHandler);
 
 module.exports = router;

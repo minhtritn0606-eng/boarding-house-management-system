@@ -192,10 +192,10 @@ async function listBills(filters = {}) {
   const values = [];
 
   if (filters.userId) {
-    query += ' AND (l.user_id = ? OR b.landlord_id = ?)';
-    values.push(filters.userId, filters.userId);
+    query += ' AND l.user_id = ?';
+    values.push(filters.userId);
   } else if (filters.landlordId) {
-    query += ' AND (b.landlord_id = ?)';
+    query += ' AND b.landlord_id = ?';
     values.push(filters.landlordId);
   }
 
@@ -249,22 +249,22 @@ function formatBillRow(row) {
     tenantPhone: row.tenant_phone || '0905 888 999',
     month: monthDate.getMonth() + 1,
     year: monthDate.getFullYear(),
-    roomFee: Number(row.room_fee) || 2500000,
+    roomFee: row.room_fee != null ? Number(row.room_fee) : 2500000,
     oldElectricMeter: row.old_electric_meter || 0,
     newElectricMeter: row.new_electric_meter || 0,
     electricUsage: row.electricity_units || Math.max(0, (row.new_electric_meter || 0) - (row.old_electric_meter || 0)),
-    electricRate: Number(row.electric_rate) || 3500,
-    electricAmount: Number(row.electricity_amount) || 0,
+    electricRate: row.electric_rate != null ? Number(row.electric_rate) : 3500,
+    electricAmount: row.electricity_amount != null ? Number(row.electricity_amount) : 0,
     oldWaterMeter: row.old_water_meter || 0,
     newWaterMeter: row.new_water_meter || 0,
     waterUsage: row.water_units || Math.max(0, (row.new_water_meter || 0) - (row.old_water_meter || 0)),
-    waterRate: Number(row.water_rate) || 15000,
-    waterAmount: Number(row.water_amount) || 0,
-    internetFee: Number(row.internet_fee) || 100000,
-    trashFee: Number(row.trash_fee) || 30000,
-    otherFee: Number(row.other_fee) || 0,
+    waterRate: row.water_rate != null ? Number(row.water_rate) : 15000,
+    waterAmount: row.water_amount != null ? Number(row.water_amount) : 0,
+    internetFee: row.internet_fee != null ? Number(row.internet_fee) : 0,
+    trashFee: row.trash_fee != null ? Number(row.trash_fee) : 0,
+    otherFee: row.other_fee != null ? Number(row.other_fee) : 0,
     otherFeeNote: row.other_fee_note || '',
-    totalAmount: Number(row.total_amount) || 2500000,
+    totalAmount: row.total_amount != null ? Number(row.total_amount) : 0,
     status: row.status || 'unpaid',
     dueDate: row.due_date ? new Date(row.due_date).toISOString().split('T')[0] : '2026-08-25',
     paidDate: row.paid_at ? new Date(row.paid_at).toISOString().split('T')[0] : undefined,

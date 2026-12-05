@@ -11,6 +11,7 @@ const { getPool } = require('../config/database');
 const { moderatePost } = require('../services/aiModeratorService');
 const { createNotification, getLandlordUserIdByPostId } = require('../models/notificationModel');
 const { listAllAmenities } = require('../models/amenityModel');
+const { checkPostOwnership } = require('../utils/ownershipHelper');
 
 async function resolveValidUser(pool, userPayload) {
   let userId = userPayload?.id;
@@ -251,8 +252,15 @@ async function getPostDetailsHandler(req, res) {
 async function updatePostHandler(req, res) {
   try {
     const postId = Number(req.params.id);
-    const post = await findPostById(postId);
+    const ownership = await checkPostOwnership(req, postId);
+    if (!ownership.exists) {
+      return res.status(404).json({ message: 'Không tìm thấy bài đăng' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền chỉnh sửa bài đăng này' });
+    }
 
+    const post = await findPostById(postId);
     if (!post) {
       return res.status(404).json({ message: 'Không tìm thấy bài đăng' });
     }
@@ -397,10 +405,12 @@ async function updatePostHandler(req, res) {
 async function deletePostHandler(req, res) {
   try {
     const postId = Number(req.params.id);
-    const post = await findPostById(postId);
-
-    if (!post) {
+    const ownership = await checkPostOwnership(req, postId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'Không tìm thấy bài đăng' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền xóa bài đăng này' });
     }
 
     await deletePost(postId);
@@ -413,6 +423,14 @@ async function deletePostHandler(req, res) {
 async function recheckPostAIHandler(req, res) {
   try {
     const postId = Number(req.params.id);
+    const ownership = await checkPostOwnership(req, postId);
+    if (!ownership.exists) {
+      return res.status(404).json({ message: 'Không tìm thấy bài đăng' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền thực hiện thao tác này' });
+    }
+
     const post = await findPostById(postId);
     if (!post) {
       return res.status(404).json({ message: 'Không tìm thấy bài đăng' });

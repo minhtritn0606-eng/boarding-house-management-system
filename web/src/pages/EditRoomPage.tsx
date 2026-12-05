@@ -82,8 +82,9 @@ export default function EditRoomPage() {
       roomApi
         .getRoomDetails(id)
         .then((res) => {
-          if (res && res.room) {
-            setDirectRoom(res.room)
+          const found = res?.room || res?.post
+          if (found) {
+            setDirectRoom(found)
           }
         })
         .catch((err) => {
@@ -193,7 +194,25 @@ export default function EditRoomPage() {
         <h3>Không tìm thấy bài đăng phòng trọ</h3>
         <p>Phòng này có thể đã bị xóa hoặc không tồn tại trong CSDL.</p>
         <Link to="/my-rooms" className="btn-primary" style={{ display: 'inline-block', marginTop: '12px' }}>
-          ← Về danh sách phòng của tôi
+          Về danh sách phòng của tôi
+        </Link>
+      </div>
+    )
+  }
+
+  const canEditRoom = Boolean(
+    user &&
+      (user.role === 'admin' ||
+        (room.ownerEmail && user.email.toLowerCase() === room.ownerEmail.toLowerCase()))
+  )
+
+  if (!canEditRoom) {
+    return (
+      <div className="empty-state">
+        <h3>Bạn không có quyền chỉnh sửa bài đăng này</h3>
+        <p>Chỉ chủ bài đăng hoặc Quản trị viên mới có thể cập nhật nội dung bài đăng.</p>
+        <Link to={`/rooms/${room.id}`} className="btn-primary" style={{ display: 'inline-block', marginTop: '12px' }}>
+          Quay lại chi tiết phòng
         </Link>
       </div>
     )

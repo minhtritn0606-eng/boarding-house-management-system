@@ -152,8 +152,15 @@ export default function MyRoomsPage() {
       showToast({
         type: 'success',
         title: 'Cập nhật thành công',
-        message: `Đã cập nhật trạng thái lịch hẹn sang: ${newStatus === 'confirmed' ? 'Đã xác nhận' : newStatus === 'cancelled' ? 'Đã từ chối' : 'Chờ xác nhận'
-          }`,
+        message: `Đã cập nhật trạng thái lịch hẹn sang: ${
+          newStatus === 'confirmed'
+            ? 'Đã xác nhận'
+            : newStatus === 'completed'
+              ? 'Đã xem phòng'
+              : newStatus === 'cancelled'
+                ? 'Đã hủy'
+                : 'Chờ xác nhận'
+        }`,
       })
     } catch (err) {
       console.error('Không thể cập nhật trạng thái:', err)
@@ -440,14 +447,13 @@ export default function MyRoomsPage() {
               <table className="my-rooms-table">
                 <thead>
                   <tr>
-                    <th style={{ width: '25%' }}>Phòng</th>
-                    <th style={{ width: '13%' }}>Khu vực</th>
-                    <th style={{ width: '10%' }}>Giá thuê</th>
-                    <th style={{ width: '7%' }}>Diện tích</th>
-                    <th style={{ width: '10%' }}>Tương tác</th>
-                    <th style={{ width: '13%' }}>Trạng thái</th>
-                    <th style={{ width: '9%' }}>Ngày đăng</th>
-                    <th style={{ width: '13%', textAlign: 'right' }}>Thao tác</th>
+                    <th style={{ width: '29%', textAlign: 'center' }}>Phòng</th>
+                    <th style={{ width: '14%', textAlign: 'center' }}>Khu vực</th>
+                    <th style={{ width: '10%', textAlign: 'center' }}>Giá thuê</th>
+                    <th style={{ width: '9%', textAlign: 'center' }}>Tương tác</th>
+                    <th style={{ width: '11%', textAlign: 'center' }}>Trạng thái</th>
+                    <th style={{ width: '9%', textAlign: 'center' }}>Ngày đăng</th>
+                    <th style={{ width: '13%', textAlign: 'center' }}>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -472,7 +478,7 @@ export default function MyRoomsPage() {
                               <div className="room-cell-type">{getRoomTypeLabel(room.roomType)}</div>
                               {(room as any).aiFlags && (room as any).aiFlags.length > 0 && (
                                 <div className="my-ai-note">
-                                  Lưu ý: {(room as any).aiFlags[0]}
+                                  {(room as any).aiFlags[0]}
                                 </div>
                               )}
                             </div>
@@ -480,16 +486,17 @@ export default function MyRoomsPage() {
                         </td>
                         <td>
                           <span className="location-text">
-                            {room.district ? `${room.district}, ` : ''}
-                            {room.city}
+                            {room.district || '—'}
                           </span>
                         </td>
                         <td style={{ whiteSpace: 'nowrap' }}>
                           <strong className="price-text">
                             {room.price.toLocaleString('vi-VN')}₫
                           </strong>
+                          <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '2px' }}>
+                            {room.area} m²
+                          </div>
                         </td>
-                        <td style={{ whiteSpace: 'nowrap', color: '#334155' }}>{room.area} m²</td>
                         <td>
                           <div className="my-metrics-col">
                             <span title="Lượt xem bài đăng">
@@ -554,8 +561,8 @@ export default function MyRoomsPage() {
                               {togglingRoomId === room.id
                                 ? 'Đang lưu...'
                                 : isAvailable
-                                  ? 'Còn phòng'
-                                  : 'Đã thuê'}
+                                  ? 'Hiển thị'
+                                  : 'Ẩn bài đăng'}
                             </button>
                           )}
                         </td>

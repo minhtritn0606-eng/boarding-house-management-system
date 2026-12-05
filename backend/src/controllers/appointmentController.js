@@ -4,6 +4,7 @@ const {
   updateAppointmentStatus,
   deleteAppointment,
 } = require('../models/appointmentModel');
+const { checkAppointmentOwnership } = require('../utils/ownershipHelper');
 
 async function createAppointmentHandler(req, res) {
   try {
@@ -68,6 +69,14 @@ async function updateAppointmentStatusHandler(req, res) {
       return res.status(400).json({ message: 'Trạng thái là bắt buộc' });
     }
 
+    const ownership = await checkAppointmentOwnership(req, id);
+    if (!ownership.exists) {
+      return res.status(404).json({ message: 'Không tìm thấy lịch hẹn xem phòng' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền cập nhật lịch hẹn này' });
+    }
+
     const appointment = await updateAppointmentStatus(id, status, {
       viewingDate,
       viewingTime,
@@ -88,6 +97,14 @@ async function updateAppointmentStatusHandler(req, res) {
 async function deleteAppointmentHandler(req, res) {
   try {
     const id = Number(req.params.id);
+    const ownership = await checkAppointmentOwnership(req, id);
+    if (!ownership.exists) {
+      return res.status(404).json({ message: 'Không tìm thấy lịch hẹn xem phòng' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền xóa lịch hẹn này' });
+    }
+
     await deleteAppointment(id);
     return res.status(200).json({ message: 'Đã xóa lịch hẹn xem phòng' });
   } catch (error) {

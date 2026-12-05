@@ -11,7 +11,7 @@ const {
   listAmenitiesHandler,
   listRoomTypesHandler,
 } = require('../controllers/postController');
-const { optionalAuth } = require('../middlewares/authMiddleware');
+const { authenticateToken, optionalAuth } = require('../middlewares/authMiddleware');
 
 const router = express.Router();
 
@@ -24,9 +24,9 @@ router.get('/:id', optionalAuth, getPostDetailsHandler);
 router.post('/:id/track-view', trackPostViewHandler);
 router.post('/:id/track-contact', trackPostContactHandler);
 
-router.post('/', optionalAuth, createPostHandler);
-router.put('/:id', optionalAuth, updatePostHandler);
-router.delete('/:id', optionalAuth, deletePostHandler);
-router.post('/:id/recheck-ai', optionalAuth, recheckPostAIHandler);
+router.post('/', authenticateToken, createPostHandler);
+router.put('/:id', authenticateToken, updatePostHandler);
+router.delete('/:id', authenticateToken, deletePostHandler);
+router.post('/:id/recheck-ai', authenticateToken, recheckPostAIHandler);
 
 module.exports = router;

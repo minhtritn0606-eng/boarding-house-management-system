@@ -70,7 +70,7 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
           ownerEmail: r.ownerEmail || r.owner_email || '',
           tenantName: r.tenantName || r.tenant_name || (r.status === 'rented' ? 'Khách thuê' : undefined),
           tenantPhone: r.tenantPhone || r.tenant_phone || undefined,
-          amenities: Array.isArray(r.amenities) ? r.amenities : ['Wifi', 'Điều hòa', 'Nóng lạnh'],
+          amenities: Array.isArray(r.amenities) ? r.amenities : ['Wifi tốc độ cao', 'Điều hòa', 'Bình nóng lạnh'],
           floor: r.floor || 1,
           isPublished: Boolean(r.isPublished ?? r.is_published),
           electricRate: r.electricRate != null ? Number(r.electricRate) : undefined,
@@ -108,6 +108,11 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
   }
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setRooms([])
+      setBranches([])
+      return
+    }
     refreshRooms()
   }, [user?.id, isAuthenticated])
 

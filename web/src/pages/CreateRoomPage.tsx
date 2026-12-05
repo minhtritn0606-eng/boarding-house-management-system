@@ -234,56 +234,65 @@ export default function CreateRoomPage() {
 
     setIsSubmitting(true)
 
-    const created = await addRoom({
-      title: title.trim(),
-      city,
-      district: district.trim() || undefined,
-      address: address.trim(),
-      price: numPrice,
-      area: numArea,
-      roomType: roomType,
-      latitude,
-      longitude,
-      amenities,
-      images: images,
-      description:
-        description.trim() || 'Phòng sạch đẹp, thoáng mát, khu vực an ninh tốt.',
-      contact: contactPhone.trim() || user?.phone || '0900 123 456',
-      ownerName: ownerName.trim() || user?.name || 'Chủ trọ',
-      ownerEmail: user?.email,
-      status: 'available',
-    })
-
-    if (created.status === 'pending' || (created as any).aiReviewStatus === 'pending_review') {
-      showToast({
-        type: 'warning',
-        title: 'Chờ Quản Trị Viên Duyệt',
-        message: 'Bài đăng của bạn đã được gửi thành công và đang ở trạng thái CHỜ DUYỆT (Hệ thống AI phát hiện một số thông tin cần quản trị viên xác minh).',
-        duration: 6000,
+    try {
+      const created = await addRoom({
+        title: title.trim(),
+        city,
+        district: district.trim() || undefined,
+        address: address.trim(),
+        price: numPrice,
+        area: numArea,
+        roomType: roomType,
+        latitude,
+        longitude,
+        amenities,
+        images: images,
+        description:
+          description.trim() || 'Phòng sạch đẹp, thoáng mát, khu vực an ninh tốt.',
+        contact: contactPhone.trim() || user?.phone || '',
+        ownerName: ownerName.trim() || user?.name || 'Chủ trọ',
+        ownerEmail: user?.email,
+        status: 'available',
       })
-      setIsSubmitting(false)
-      navigate('/my-rooms')
-      return
-    } else if (created.status === 'rejected') {
+
+      if (created.status === 'pending' || (created as any).aiReviewStatus === 'pending_review') {
+        showToast({
+          type: 'warning',
+          title: 'Chờ Quản Trị Viên Duyệt',
+          message: 'Bài đăng của bạn đã được gửi thành công và đang ở trạng thái CHỜ DUYỆT (Hệ thống AI phát hiện một số thông tin cần quản trị viên xác minh).',
+          duration: 6000,
+        })
+        navigate('/my-rooms')
+        return
+      } else if (created.status === 'rejected') {
+        showToast({
+          type: 'error',
+          title: 'Bài Đăng Bị Tạm Dừng',
+          message: 'Hệ thống AI phát hiện nghi vấn vi phạm (phá giá hoặc trùng lặp thông tin). Vui lòng kiểm tra lại trong mục Quản lý tin.',
+          duration: 6000,
+        })
+        navigate('/my-rooms')
+        return
+      }
+
+      showToast({
+        type: 'success',
+        title: 'Đăng Tin Thành Công',
+        message: 'Bài đăng phòng trọ đã được AI duyệt và xuất bản công khai thành công!',
+        duration: 4000,
+      })
+      navigate(`/rooms/${created.id}`)
+    } catch (err: any) {
+      const msg = err?.message || 'Không thể đăng bài lúc này. Vui lòng thử lại.'
+      setError(msg)
       showToast({
         type: 'error',
-        title: 'Bài Đăng Bị Tạm Dừng',
-        message: 'Hệ thống AI phát hiện nghi vấn vi phạm (phá giá hoặc trùng lặp thông tin). Vui lòng kiểm tra lại trong mục Quản lý tin.',
-        duration: 6000,
+        title: 'Đăng tin thất bại',
+        message: msg,
       })
+    } finally {
       setIsSubmitting(false)
-      navigate('/my-rooms')
-      return
     }
-
-    showToast({
-      type: 'success',
-      title: 'Đăng Tin Thành Công',
-      message: 'Bài đăng phòng trọ đã được AI duyệt và xuất bản công khai thành công!',
-      duration: 4000,
-    })
-    setIsSubmitting(false)
-    navigate(`/rooms/${created.id}`)
   }
 
   return (

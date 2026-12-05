@@ -244,14 +244,17 @@ export default function ChatBot() {
             <div style={{ display: 'flex', gap: '4px' }}>
               <button
                 type="button"
-                onClick={() => setMessages([
-                  {
-                    id: 'welcome-reset',
-                    sender: 'bot',
-                    text: 'Chào bạn! Tôi có thể hỗ trợ bạn tìm phòng trọ hoặc giải đáp thông tin bài đăng nào?',
-                    timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-                  },
-                ])}
+                onClick={() => {
+                  setMessages([
+                    {
+                      id: 'welcome-reset',
+                      sender: 'bot',
+                      text: 'Chào bạn! Tôi có thể hỗ trợ bạn tìm phòng trọ hoặc giải đáp thông tin bài đăng nào?',
+                      timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+                    },
+                  ])
+                  setQuickReplies(DEFAULT_QUICK_REPLIES)
+                }}
                 title="Làm mới đoạn chat"
                 style={{
                   background: 'transparent',
@@ -372,8 +375,11 @@ export default function ChatBot() {
                           }}
                         >
                           <img
-                            src={room.image}
+                            src={room.image || 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=400'}
                             alt={room.title}
+                            onError={(e) => {
+                              e.currentTarget.src = 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=400'
+                            }}
                             style={{ width: '70px', height: '60px', borderRadius: '6px', objectFit: 'cover' }}
                           />
                           <div style={{ flex: 1, minWidth: 0 }}>

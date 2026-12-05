@@ -170,6 +170,7 @@ async function findUserByEmail(email) {
           approval_status: row.approval_status || (row.role === 'admin' ? 'approved' : 'approved'),
           approved_at: row.approved_at,
           rejection_reason: row.rejection_reason,
+          is_locked: Number(row.is_locked || 0),
         };
       }
     } catch (error) {

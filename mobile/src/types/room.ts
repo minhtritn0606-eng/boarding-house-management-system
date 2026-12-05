@@ -1,6 +1,6 @@
 export type RoomStatus = 'available' | 'rented' | 'maintenance'
 
-export type RoomType = 'private' | 'shared' | 'studio'
+export type RoomType = string
 
 export interface MobileRoom {
   id: string

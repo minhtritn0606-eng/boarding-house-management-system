@@ -605,7 +605,7 @@ export default function ListingPage() {
 
                           <div className="map-sidebar-item-footer">
                             <Link
-                              to={`/room/${room.id}`}
+                              to={`/rooms/${room.id}`}
                               className="map-sidebar-link-btn"
                               onClick={(e) => e.stopPropagation()}
                             >

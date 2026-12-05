@@ -1,33 +1,130 @@
 const { getPool } = require('../config/database');
 const paymentModel = require('../models/paymentModel');
-const { getBillById } = require('../models/billModel');
+const { isAdmin, checkBillOwnership, checkHouseOwnership } = require('../utils/ownershipHelper');
 
 const DEFAULT_SECURE_TOKEN = process.env.CASSO_SECURE_TOKEN || 'nhatro_secret_token_2026';
 
-// 1. Webhook nhận biến động số dư từ Casso.vn
+// Chuẩn hóa payload Webhook từ SePay, Casso V1 (mảng) hoặc Casso V2 (object) về cùng 1 format
+function normalizeWebhookRecords(body = {}) {
+  // 1. SePay format: { id, transferType: 'in', transferAmount, content, transactionDate, accountNumber }
+  if (body.transferAmount !== undefined || body.content !== undefined) {
+    if (body.transferType && String(body.transferType).toLowerCase() !== 'in') {
+      return [];
+    }
+    return [
+      {
+        id: body.id || Math.floor(Date.now() / 1000),
+        amount: Number(body.transferAmount || body.amount || 0),
+        description: body.content || body.description || '',
+        when: body.transactionDate || body.when || new Date().toISOString(),
+        bank_sub_acc_id: body.accountNumber || body.subAccount || null,
+      },
+    ];
+  }
+
+  // 2. Casso V1 format: { data: [ { id, amount, description, when, bank_sub_acc_id } ] }
+  if (Array.isArray(body.data)) {
+    return body.data;
+  }
+
+  // 3. Casso V2 format: { data: { id, amount, description, transactionDateTime, accountNumber } }
+  if (body.data && typeof body.data === 'object') {
+    const d = body.data;
+    return [
+      {
+        id: d.id || Math.floor(Date.now() / 1000),
+        amount: Number(d.amount || 0),
+        description: d.description || '',
+        when: d.transactionDateTime || d.when || new Date().toISOString(),
+        bank_sub_acc_id: d.accountNumber || d.bank_sub_acc_id || null,
+      },
+    ];
+  }
+
+  return [];
+}
+
+function extractIncomingWebhookToken(req) {
+  const cassoToken = req.headers['secure-token'];
+  if (cassoToken) return String(cassoToken).trim();
+
+  const authHeader = req.headers['authorization'];
+  if (authHeader) {
+    const raw = String(authHeader).trim();
+    const match = raw.match(/^(?:Apikey|Bearer)\s+(.+)$/i);
+    return match ? match[1].trim() : raw;
+  }
+  return '';
+}
+
+// 1a. Webhook đa nhà trọ (SePay / Casso V1 & V2): POST /api/payments/webhook/:houseId
+async function handleHouseWebhook(req, res) {
+  try {
+    const houseId = Number(req.params.houseId);
+    if (!houseId) {
+      return res.status(400).json({ error: 1, message: 'houseId không hợp lệ' });
+    }
+
+    const banking = await paymentModel.getHouseBankingSettings(houseId);
+    const expectedSecret = banking.webhookSecret || process.env.CASSO_SECURE_TOKEN || '';
+    if (expectedSecret) {
+      const incomingToken = extractIncomingWebhookToken(req);
+      if (incomingToken !== expectedSecret) {
+        console.warn(`Webhook Unauthorized for house #${houseId}`);
+        return res.status(401).json({ error: 1, message: 'Invalid webhook secret / API key' });
+      }
+    }
+
+    const records = normalizeWebhookRecords(req.body);
+    if (records.length === 0) {
+      return res.json({ error: 0, success: true, message: 'No incoming credit transactions to process' });
+    }
+
+    const results = [];
+    for (const record of records) {
+      const result = await paymentModel.processCassoRecord(record, houseId);
+      results.push(result);
+    }
+
+    return res.json({
+      error: 0,
+      success: true,
+      message: 'House webhook processed successfully',
+      houseId,
+      count: results.length,
+      results,
+    });
+  } catch (error) {
+    console.error('Error handling house webhook:', error);
+    return res.status(500).json({ error: 1, message: error.message });
+  }
+}
+
+// 1b. Webhook chung nhận từ Casso.vn / SePay (tương thích ngược)
 async function handleCassoWebhook(req, res) {
   try {
-    const secureToken = req.headers['secure-token'];
+    const incomingToken = extractIncomingWebhookToken(req);
 
     // Kiểm tra token bảo mật nếu môi trường có đặt
-    if (process.env.CASSO_SECURE_TOKEN && secureToken !== process.env.CASSO_SECURE_TOKEN) {
+    if (process.env.CASSO_SECURE_TOKEN && incomingToken !== process.env.CASSO_SECURE_TOKEN) {
       console.warn('Casso Webhook Unauthorized: Invalid secure-token');
       return res.status(401).json({ error: 1, message: 'Invalid secure-token' });
     }
 
-    const { data } = req.body;
-    if (!Array.isArray(data) || data.length === 0) {
-      return res.json({ error: 0, message: 'No data to process' });
+    const records = normalizeWebhookRecords(req.body);
+    if (records.length === 0) {
+      return res.json({ error: 0, success: true, message: 'No data to process' });
     }
 
     const results = [];
-    for (const record of data) {
+    for (const record of records) {
       const result = await paymentModel.processCassoRecord(record);
       results.push(result);
     }
 
     return res.json({
       error: 0,
+      success: true,
       message: 'Webhook processed successfully',
       count: results.length,
       results,
@@ -42,6 +139,14 @@ async function handleCassoWebhook(req, res) {
 async function getBillPaymentQr(req, res) {
   try {
     const { billId } = req.params;
+    const ownership = await checkBillOwnership(req, Number(billId));
+    if (!ownership.exists) {
+      return res.status(404).json({ error: 1, message: 'Không tìm thấy hóa đơn' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ error: 1, message: 'Bạn không có quyền xem mã QR hóa đơn này' });
+    }
+
     const pool = await getPool();
 
     const [bills] = await pool.query(
@@ -115,14 +220,23 @@ async function getHouseBanking(req, res) {
 // 4. Lưu/Cập nhật thông tin tài khoản ngân hàng nhà trọ
 async function updateHouseBanking(req, res) {
   try {
-    const houseId = req.params.houseId || 1;
-    const { bankName, bankAccount, bankHolderName, bankBin } = req.body;
+    const houseId = Number(req.params.houseId || 1);
+    const ownership = await checkHouseOwnership(req, houseId);
+    if (!ownership.exists) {
+      return res.status(404).json({ error: 1, message: 'Không tìm thấy cơ sở nhà trọ' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ error: 1, message: 'Bạn không có quyền thay đổi tài khoản ngân hàng cơ sở này' });
+    }
 
-    const updated = await paymentModel.saveHouseBankingSettings(Number(houseId), {
+    const { bankName, bankAccount, bankHolderName, bankBin, webhookSecret } = req.body;
+
+    const updated = await paymentModel.saveHouseBankingSettings(houseId, {
       bankName,
       bankAccount,
       bankHolderName,
       bankBin,
+      webhookSecret,
     });
 
     return res.json({
@@ -135,11 +249,12 @@ async function updateHouseBanking(req, res) {
   }
 }
 
-// 5. Xem lịch sử giao dịch chuyển khoản gần đây
+// 5. Xem lịch sử giao dịch chuyển khoản gần đây (lọc theo chủ trọ đang đăng nhập)
 async function listTransactions(req, res) {
   try {
-    const limit = Number(req.query.limit) || 20;
-    const transactions = await paymentModel.listRecentTransactions(limit);
+    const limit = Number(req.query.limit) || 30;
+    const scopedUserId = isAdmin(req) ? null : req.user?.id;
+    const transactions = await paymentModel.listRecentTransactions(limit, scopedUserId);
     return res.json({ error: 0, transactions });
   } catch (error) {
     return res.status(500).json({ error: 1, message: error.message });
@@ -150,6 +265,15 @@ async function listTransactions(req, res) {
 async function simulateWebhook(req, res) {
   try {
     const { billId, amount, description } = req.body;
+    if (billId) {
+      const ownership = await checkBillOwnership(req, Number(billId));
+      if (!ownership.exists) {
+        return res.status(404).json({ error: 1, message: 'Không tìm thấy hóa đơn' });
+      }
+      if (!ownership.allowed) {
+        return res.status(403).json({ error: 1, message: 'Bạn không có quyền thao tác trên hóa đơn này' });
+      }
+    }
     let paymentCode = 'HDTEST';
     let targetAmount = Number(amount) || 2500000;
 
@@ -188,6 +312,7 @@ async function simulateWebhook(req, res) {
 }
 
 module.exports = {
+  handleHouseWebhook,
   handleCassoWebhook,
   getBillPaymentQr,
   getHouseBanking,

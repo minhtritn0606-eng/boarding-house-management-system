@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import './App.css'
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import { RoomProvider } from './context/RoomContext'
 import { ToastProvider } from './context/ToastContext'
@@ -44,6 +44,18 @@ function UserLayout() {
           <Route path="/create-room" element={<CreateRoomPage />} />
           <Route path="/my-rooms" element={<MyRoomsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
+          <Route
+            path="*"
+            element={
+              <div className="empty-state" style={{ margin: '40px auto', maxWidth: '520px' }}>
+                <h3>Không tìm thấy trang (404)</h3>
+                <p>Đường dẫn bạn truy cập không tồn tại hoặc đã bị thay đổi.</p>
+                <Link to="/" className="btn-primary" style={{ display: 'inline-block', marginTop: '12px' }}>
+                  Về Trang chủ
+                </Link>
+              </div>
+            }
+          />
         </Routes>
       </div>
       {!isNotificationsPage && <Footer />}

@@ -7,6 +7,7 @@ const {
 } = require('../models/billModel');
 
 const { getPool } = require('../config/database');
+const { isAdmin, checkBillOwnership } = require('../utils/ownershipHelper');
 
 async function createBillHandler(req, res) {
   try {
@@ -28,10 +29,12 @@ async function createBillHandler(req, res) {
 async function updateBillHandler(req, res) {
   try {
     const billId = Number(req.params.id);
-    const bill = await findBillById(billId);
-
-    if (!bill) {
+    const ownership = await checkBillOwnership(req, billId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'Bill not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền chỉnh sửa hóa đơn này' });
     }
 
     const updatedBill = await updateBill(billId, req.body);
@@ -44,10 +47,12 @@ async function updateBillHandler(req, res) {
 async function deleteBillHandler(req, res) {
   try {
     const billId = Number(req.params.id);
-    const bill = await findBillById(billId);
-
-    if (!bill) {
+    const ownership = await checkBillOwnership(req, billId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'Bill not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền xóa hóa đơn này' });
     }
 
     await deleteBill(billId);
@@ -59,8 +64,8 @@ async function deleteBillHandler(req, res) {
 
 async function listBillsHandler(req, res) {
   try {
-    const userId = req.user?.id || req.query.userId;
-    const bills = await listBills({ userId, ...req.query });
+    const userId = isAdmin(req) ? (req.query.userId || undefined) : req.user.id;
+    const bills = await listBills({ ...req.query, userId });
     return res.status(200).json({ bills });
   } catch (error) {
     return res.status(500).json({ message: 'Could not fetch bills', error: error.message });

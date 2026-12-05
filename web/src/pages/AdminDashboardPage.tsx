@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { adminApi, type AdminStats, type AdminAnalytics } from '../services/api'
@@ -90,11 +90,17 @@ export default function AdminDashboardPage() {
   } | null>(null)
   const [reasonInput, setReasonInput] = useState('')
   const [modalSubmitting, setModalSubmitting] = useState(false)
+  const [subTabRefreshKey, setSubTabRefreshKey] = useState(0)
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const showNotification = (message: string, type: 'success' | 'error' = 'success') => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current)
+    }
     setNotification({ type, message })
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setNotification(null)
+      toastTimerRef.current = null
     }, 4000)
   }
 
@@ -481,10 +487,14 @@ export default function AdminDashboardPage() {
               className="admin-btn"
               onClick={() => {
                 fetchStatsAndAnalytics()
+                setNotifRefreshTick((t) => t + 1)
                 if (activeTab === 'approvals') fetchPendingUsers()
                 if (activeTab === 'users') fetchUsers()
                 if (activeTab === 'houses') fetchHouses()
                 if (activeTab === 'rooms') fetchRooms()
+                if (activeTab === 'catalog' || activeTab === 'settings') {
+                  setSubTabRefreshKey((k) => k + 1)
+                }
                 showNotification('Đã làm mới dữ liệu')
               }}
               style={{ padding: '7px 13px', fontSize: '0.82rem', borderRadius: '6px' }}
@@ -586,11 +596,11 @@ export default function AdminDashboardPage() {
               onDelete={handleDeleteRoom}
             />
           )}
-          {activeTab === 'catalog' && <AdminCatalogTab onNotify={showNotification} />}
+          {activeTab === 'catalog' && <AdminCatalogTab key={`catalog-${subTabRefreshKey}`} onNotify={showNotification} />}
 
           {/* TAB 8: SYSTEM & AUDIT LOGS */}
           {activeTab === 'settings' && (
-            <AdminSystemTab user={user} analytics={analytics} onNotify={showNotification} />
+            <AdminSystemTab key={`settings-${subTabRefreshKey}`} user={user} analytics={analytics} onNotify={showNotification} />
           )}
 
           {/* Detail Modals */}

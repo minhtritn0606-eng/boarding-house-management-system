@@ -20,6 +20,7 @@ import { useBills } from '../context/BillContext'
 import { useTenants } from '../context/TenantContext'
 import { useRooms } from '../context/RoomContext'
 import { useAuth } from '../context/AuthContext'
+import { useNotifications } from '../context/NotificationContext'
 import { mobilePaymentApi } from '../services/api'
 import PaginationControl from '../components/PaginationControl'
 import NotificationBellButton from '../components/NotificationBellButton'
@@ -56,12 +57,14 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   // Báo cáo Thu - Chi Bảng tính Excel
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
 
+  const { refreshNotifications } = useNotifications()
   const [isRefreshing, setIsRefreshing] = useState(false)
 
   const handleRefresh = async () => {
     setIsRefreshing(true)
     try {
       if (refreshBills) await refreshBills()
+      await refreshNotifications()
     } catch { }
     setIsRefreshing(false)
   }
@@ -764,6 +767,25 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     }
   }
 
+  // Tự động kiểm tra trạng thái thanh toán mỗi 5 giây khi đang mở mã VietQR
+  useEffect(() => {
+    if (!isQrModalOpen || !qrModalBill) return
+    const timer = setInterval(async () => {
+      try {
+        const res = await mobilePaymentApi.getBillQr(qrModalBill.id)
+        if (res && res.status === 'paid') {
+          setIsQrModalOpen(false)
+          if (refreshBills) await refreshBills()
+          await refreshNotifications()
+          showToast(`Đã nhận thanh toán tự động ${formatVND(qrModalBill.totalAmount)} - ${qrModalBill.roomNumber}!`)
+        }
+      } catch {
+        // Bỏ qua lỗi mạng tạm thời trong lúc polling
+      }
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [isQrModalOpen, qrModalBill?.id])
+
   // Giả lập webhook thanh toán tự động (Test Mode)
   const handleSimulateWebhook = async () => {
     if (!qrModalBill) return
@@ -778,6 +800,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       if (res && res.error === 0) {
         setIsQrModalOpen(false)
         if (refreshBills) await refreshBills()
+        await refreshNotifications()
         showToast(`Webhook xác nhận: Đã gạch nợ ${formatVND(qrModalBill.totalAmount)} phòng ${qrModalBill.roomNumber}!`)
       } else {
         showToast(res?.message || 'Không thể giả lập thanh toán')

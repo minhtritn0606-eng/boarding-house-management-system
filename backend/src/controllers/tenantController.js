@@ -7,6 +7,7 @@ const {
 } = require('../models/tenantModel');
 
 const { getPool } = require('../config/database');
+const { isAdmin, checkTenantOwnership } = require('../utils/ownershipHelper');
 
 async function createTenantHandler(req, res) {
   try {
@@ -70,10 +71,12 @@ async function createTenantHandler(req, res) {
 async function updateTenantHandler(req, res) {
   try {
     const tenantId = Number(req.params.id);
-    const tenant = await findTenantById(tenantId);
-
-    if (!tenant) {
+    const ownership = await checkTenantOwnership(req, tenantId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'Tenant not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền chỉnh sửa khách thuê này' });
     }
 
     const updatedTenant = await updateTenant(tenantId, req.body);
@@ -86,10 +89,12 @@ async function updateTenantHandler(req, res) {
 async function deleteTenantHandler(req, res) {
   try {
     const tenantId = Number(req.params.id);
-    const tenant = await findTenantById(tenantId);
-
-    if (!tenant) {
+    const ownership = await checkTenantOwnership(req, tenantId);
+    if (!ownership.exists) {
       return res.status(404).json({ message: 'Tenant not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền xóa khách thuê này' });
     }
 
     await deleteTenant(tenantId);
@@ -101,8 +106,8 @@ async function deleteTenantHandler(req, res) {
 
 async function listTenantsHandler(req, res) {
   try {
-    const userId = req.user?.id || req.query.userId;
-    const tenants = await listTenants({ userId, ...req.query });
+    const userId = isAdmin(req) ? (req.query.userId || undefined) : req.user.id;
+    const tenants = await listTenants({ ...req.query, userId });
     return res.status(200).json({ tenants });
   } catch (error) {
     return res.status(500).json({ message: 'Could not fetch tenants', error: error.message });

@@ -35,6 +35,7 @@ export function BillProvider({ children }: { children: React.ReactNode }) {
   const { user, isAuthenticated } = useAuth()
   const [bills, setBills] = useState<BillItem[]>([])
   const [utilitySettings, setUtilitySettings] = useState<UtilitySettings>(DEFAULT_UTILITY_SETTINGS)
+  const [primaryHouseId, setPrimaryHouseId] = useState<number>(1)
   const [isLoading, setIsLoading] = useState(false)
 
   const refreshBills = async () => {
@@ -65,7 +66,7 @@ export function BillProvider({ children }: { children: React.ReactNode }) {
           trashFee: Number(b.trashFee) || 0,
           otherFee: Number(b.otherFee) || 0,
           totalAmount: Number(b.totalAmount) || 0,
-          status: (b.status === 'paid' ? 'paid' : 'unpaid') as BillStatus,
+          status: (b.status === 'paid' ? 'paid' : b.status === 'overdue' ? 'overdue' : 'unpaid') as BillStatus,
           dueDate: b.dueDate || '',
           paidDate: b.paidDate,
           paymentMethod: b.paymentMethod,
@@ -81,7 +82,10 @@ export function BillProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      const utilRes = await mobileHouseApi.getHouseUtilities(1)
+      const housesRes = await mobileHouseApi.getHouses().catch(() => null)
+      const resolvedHouseId = Number(housesRes?.houses?.[0]?.id) || 1
+      setPrimaryHouseId(resolvedHouseId)
+      const utilRes = await mobileHouseApi.getHouseUtilities(resolvedHouseId)
       if (utilRes && utilRes.settings) {
         setUtilitySettings({
           electricRate: Number(utilRes.settings.electricRate) || 3500,
@@ -101,6 +105,10 @@ export function BillProvider({ children }: { children: React.ReactNode }) {
   }
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setBills([])
+      return
+    }
     refreshBills()
   }, [user?.id, isAuthenticated])
 
@@ -109,7 +117,7 @@ export function BillProvider({ children }: { children: React.ReactNode }) {
     setUtilitySettings(merged)
 
     try {
-      await mobileHouseApi.updateHouseUtilities(1, merged)
+      await mobileHouseApi.updateHouseUtilities(primaryHouseId, merged)
     } catch (e: any) {
       console.log('Mobile update house utilities error:', e.message)
     }

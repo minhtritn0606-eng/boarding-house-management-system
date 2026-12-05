@@ -192,7 +192,8 @@ async function handleChatbotMessage(req, res) {
     if (currentRoom && (trimmedMsg.includes('phòng này') || trimmedMsg.includes('ở đây') || trimmedMsg.includes('chủ trọ này') || trimmedMsg.includes('giá này'))) {
       const formattedPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(currentRoom.price);
 
-      let reply = `Bạn đang xem bài đăng **"${currentRoom.title}"** tại **${currentRoom.house_name}** (${currentRoom.house_address}, ${currentRoom.house_district || currentRoom.house_city}):\n\n`;
+      const locationLabel = currentRoom.house_name || currentRoom.house_district || currentRoom.house_city || 'Đà Nẵng';
+      let reply = `Bạn đang xem bài đăng **"${currentRoom.title}"** tại **${locationLabel}** (${currentRoom.house_address}, ${currentRoom.house_district || currentRoom.house_city}):\n\n`;
       reply += `• **Giá thuê**: ${formattedPrice}/tháng (Diện tích ~${currentRoom.area || 20}m²)\n`;
       reply += `• **Chủ trọ**: ${currentRoom.landlord_name} - SĐT: **${currentRoom.landlord_phone || 'Chưa cập nhật'}**\n`;
       reply += `• **Tiện ích**: ${currentRoom.amenities || 'Đầy đủ tiện nghi cơ bản'}\n`;

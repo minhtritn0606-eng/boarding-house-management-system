@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
+import { AppState } from 'react-native'
 import { mobileNotificationApi, mobileHouseApi, type AppNotification } from '../services/api'
 import { useAuth } from './AuthContext'
 import { useBills } from './BillContext'
@@ -107,6 +108,8 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     }
   }, [timeTick])
 
+  const [primaryHouseId, setPrimaryHouseId] = useState<number>(1)
+
   const persistStateToServer = useCallback(
     async (
       prefs: NotificationPreferences,
@@ -119,12 +122,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         deletedSystemKeys: nextDeletedKeys.slice(-50),
       }
       try {
-        await mobileHouseApi.updateHouseUtilities(1, { notificationPrefs: payload })
+        await mobileHouseApi.updateHouseUtilities(primaryHouseId, { notificationPrefs: payload })
       } catch {
         // Keep optimistic state if offline
       }
     },
-    []
+    [primaryHouseId]
   )
 
   // Tải cấu hình thông báo & trạng thái đã đọc/đã xóa từ CSDL mỗi khi đăng nhập
@@ -136,7 +139,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       return
     }
     mobileHouseApi
-      .getHouseUtilities(1)
+      .getHouses()
+      .then((housesRes) => {
+        const resolvedId = Number(housesRes?.houses?.[0]?.id) || 1
+        setPrimaryHouseId(resolvedId)
+        return mobileHouseApi.getHouseUtilities(resolvedId)
+      })
       .then((res) => {
         const saved = res?.settings?.notificationPrefs as PersistedNotificationState | null
         if (saved) {
@@ -340,24 +348,41 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     timeTick,
   ])
 
-  const refreshNotifications = useCallback(async () => {
+  const refreshNotifications = useCallback(async (silent = false) => {
     if (!isAuthenticated) return
-    setIsLoading(true)
+    if (!silent) setIsLoading(true)
     try {
       const res = await mobileNotificationApi.getNotifications(40)
       setServerNotifications(res.notifications || [])
     } catch {
       // Keep existing server notifications if offline
     } finally {
-      setIsLoading(false)
+      if (!silent) setIsLoading(false)
     }
   }, [isAuthenticated])
 
   useEffect(() => {
-    if (isAuthenticated) {
-      refreshNotifications()
-    } else {
+    if (!isAuthenticated) {
       setServerNotifications([])
+      return
+    }
+    refreshNotifications()
+
+    // Tự động cập nhật chuông thông báo mỗi 15 giây (để nhận thông báo thanh toán / lịch hẹn mới ngay lập tức)
+    const interval = setInterval(() => {
+      refreshNotifications(true)
+    }, 15000)
+
+    // Tự động cập nhật ngay khi người dùng quay lại ứng dụng từ app ngân hàng / Zalo
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        refreshNotifications(true)
+      }
+    })
+
+    return () => {
+      clearInterval(interval)
+      appStateSub.remove()
     }
   }, [isAuthenticated, refreshNotifications])
 

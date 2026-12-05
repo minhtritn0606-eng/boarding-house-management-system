@@ -156,10 +156,9 @@ async function listAppointments({ landlordId, userId, roomId, status }) {
     query += ` AND (
       l.user_id = ? 
       OR u.id = ? 
-      OR v.landlord_id = ? 
       OR v.landlord_id IN (SELECT id FROM landlords WHERE user_id = ?)
     )`;
-    values.push(userId, userId, userId, userId);
+    values.push(userId, userId, userId);
   } else if (landlordId) {
     query += ' AND (l.id = ? OR v.landlord_id = ?)';
     values.push(landlordId, landlordId);

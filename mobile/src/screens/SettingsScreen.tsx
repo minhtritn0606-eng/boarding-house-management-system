@@ -11,6 +11,7 @@ import {
   Modal,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import * as Clipboard from 'expo-clipboard'
 import ConfirmModal from '../components/ConfirmModal'
 import InAppToast from '../components/InAppToast'
 import { useAuth } from '../context/AuthContext'
@@ -92,22 +93,27 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
   )
   const [isSavingUtility, setIsSavingUtility] = useState(false)
 
-  // 4. Thông tin ngân hàng nhận thanh toán (VietQR)
+  // 4. Thông tin ngân hàng nhận thanh toán (VietQR & Webhook SePay/Casso)
   const [bankName, setBankName] = useState('')
   const [bankAccount, setBankAccount] = useState('')
   const [bankAccountHolder, setBankAccountHolder] = useState('')
+  const [webhookSecret, setWebhookSecret] = useState('')
   const [isSavingBanking, setIsSavingBanking] = useState(false)
 
-  // Tải cài đặt ngân hàng thực tế từ database
+  // Tải cài đặt ngân hàng thực tế từ database theo nhà trọ của chủ trọ đang đăng nhập
+  const activeHouseId = Number(primaryHouse?.id) || 1
+  const webhookPath = `/api/payments/webhook/${activeHouseId}`
+
   useEffect(() => {
-    mobilePaymentApi.getHouseBanking(1).then((res) => {
+    mobilePaymentApi.getHouseBanking(activeHouseId).then((res) => {
       if (res?.settings) {
         if (res.settings.bankName) setBankName(res.settings.bankName)
         if (res.settings.bankAccount) setBankAccount(res.settings.bankAccount)
         if (res.settings.bankHolderName) setBankAccountHolder(res.settings.bankHolderName)
+        setWebhookSecret(res.settings.webhookSecret || '')
       }
     }).catch(() => { })
-  }, [])
+  }, [activeHouseId])
 
   const handleSaveBanking = async () => {
     if (!bankAccount.trim()) {
@@ -121,10 +127,11 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
 
     setIsSavingBanking(true)
     try {
-      await mobilePaymentApi.updateHouseBanking(1, {
+      await mobilePaymentApi.updateHouseBanking(activeHouseId, {
         bankName: bankName.trim(),
         bankAccount: bankAccount.trim(),
         bankHolderName: bankAccountHolder.trim().toUpperCase(),
+        webhookSecret: webhookSecret.trim(),
       })
       showToast('Đã lưu thông tin tài khoản ngân hàng')
       setActiveModal('none')
@@ -658,6 +665,70 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 onChangeText={(val) => setBankAccountHolder(val.toUpperCase())}
                 placeholder="VD: TRAN VAN NAM"
               />
+
+              {/* Multi-tenant Webhook Config (SePay / Casso) */}
+              <View
+                style={{
+                  marginTop: 14,
+                  padding: 12,
+                  borderRadius: 10,
+                  backgroundColor: '#f8fafc',
+                  borderWidth: 1,
+                  borderColor: '#e2e8f0',
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#0f172a', marginBottom: 4 }}>
+                  Tự động gạch nợ (Webhook SePay / Casso)
+                </Text>
+                <Text style={{ fontSize: 11.5, color: '#64748b', lineHeight: 16, marginBottom: 8 }}>
+                  Tùy chọn: Dán đường dẫn bên dưới vào SePay hoặc Casso kèm Mã bảo mật để tự động đánh dấu đã thu tiền khi khách chuyển khoản.
+                </Text>
+
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    backgroundColor: '#ffffff',
+                    borderWidth: 1,
+                    borderColor: '#cbd5e1',
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    marginBottom: 10,
+                    gap: 8,
+                  }}
+                >
+                  <Text style={{ flex: 1, fontSize: 11.5, color: '#1e293b', fontWeight: '600' }} numberOfLines={1}>
+                    {webhookPath}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      await Clipboard.setStringAsync(webhookPath)
+                      showToast('Đã sao chép đường dẫn Webhook!')
+                    }}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 4,
+                      borderRadius: 6,
+                      backgroundColor: '#eff6ff',
+                      borderWidth: 1,
+                      borderColor: '#bfdbfe',
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#2563eb' }}>Sao chép</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={[styles.fieldLabel, { marginTop: 2 }]}>Mã bảo mật Webhook (API Key / Secure Token)</Text>
+                <TextInput
+                  style={styles.formInput}
+                  value={webhookSecret}
+                  onChangeText={setWebhookSecret}
+                  placeholder="Để trống nếu chỉ dùng VietQR thủ công"
+                  autoCapitalize="none"
+                />
+              </View>
             </ScrollView>
 
             <View style={styles.modalFooter}>

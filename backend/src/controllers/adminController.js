@@ -108,9 +108,9 @@ async function getAllUsers(req, res) {
         u.email, 
         u.phone, 
         u.role, 
-        bh.name AS property_name,
-        bh.address AS property_address,
-        bh.image_url AS property_image,
+        (SELECT bh.name FROM boarding_houses bh JOIN landlords l ON bh.landlord_id = l.id WHERE l.user_id = u.id ORDER BY bh.id ASC LIMIT 1) AS property_name,
+        (SELECT bh.address FROM boarding_houses bh JOIN landlords l ON bh.landlord_id = l.id WHERE l.user_id = u.id ORDER BY bh.id ASC LIMIT 1) AS property_address,
+        (SELECT bh.image_url FROM boarding_houses bh JOIN landlords l ON bh.landlord_id = l.id WHERE l.user_id = u.id ORDER BY bh.id ASC LIMIT 1) AS property_image,
         u.approval_status,
         u.approved_at,
         u.rejection_reason,
@@ -125,8 +125,6 @@ async function getAllUsers(req, res) {
          JOIN landlords l3 ON bh3.landlord_id = l3.id 
          WHERE l3.user_id = u.id) AS rooms_count
       FROM users u
-      LEFT JOIN landlords l ON u.id = l.user_id
-      LEFT JOIN boarding_houses bh ON l.id = bh.landlord_id
       WHERE 1=1
     `;
     const params = [];
@@ -172,14 +170,12 @@ async function getPendingUsers(req, res) {
         u.email, 
         u.phone, 
         u.role, 
-        bh.name AS property_name,
-        bh.address AS property_address,
-        bh.image_url AS property_image,
+        (SELECT bh.name FROM boarding_houses bh JOIN landlords l ON bh.landlord_id = l.id WHERE l.user_id = u.id ORDER BY bh.id ASC LIMIT 1) AS property_name,
+        (SELECT bh.address FROM boarding_houses bh JOIN landlords l ON bh.landlord_id = l.id WHERE l.user_id = u.id ORDER BY bh.id ASC LIMIT 1) AS property_address,
+        (SELECT bh.image_url FROM boarding_houses bh JOIN landlords l ON bh.landlord_id = l.id WHERE l.user_id = u.id ORDER BY bh.id ASC LIMIT 1) AS property_image,
         u.approval_status, 
         u.created_at 
       FROM users u
-      LEFT JOIN landlords l ON u.id = l.user_id
-      LEFT JOIN boarding_houses bh ON l.id = bh.landlord_id
       WHERE u.approval_status = 'pending' 
       ORDER BY u.id DESC
     `);
@@ -650,7 +646,6 @@ async function deleteRoomAdmin(req, res) {
     const roomId = Number(req.params.id);
 
     await pool.query('DELETE FROM posts WHERE id = ?', [roomId]);
-    await pool.query('DELETE FROM rooms WHERE id = ?', [roomId]);
 
     return res.status(200).json({ message: 'Đã xóa bài đăng phòng trọ thành công', roomId });
   } catch (error) {

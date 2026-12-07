@@ -19,6 +19,7 @@ export default function LoginPage() {
   const [propertyName, setPropertyName] = useState('')
   const [propertyAddress, setPropertyAddress] = useState('')
   const [propertyImage, setPropertyImage] = useState('')
+  const [imageInputMode, setImageInputMode] = useState<'file' | 'url'>('file')
 
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
@@ -206,12 +207,14 @@ export default function LoginPage() {
     }
   }
 
+  const cardSizeClass =
+    registerSuccess || tab !== 'register' ? 'auth-card-compact' : 'auth-card-wide'
+
   return (
     <div className="auth-page-container">
-      <div className="auth-card" style={{ maxWidth: '520px' }}>
+      <div className={`auth-card ${cardSizeClass}`}>
         <div className="auth-header">
           <h2>Cổng Đăng Nhập & Đăng Ký</h2>
-          <p>Dành cho Chủ nhà trọ và Người đăng tin cho thuê phòng</p>
         </div>
 
         {message && <div className="auth-alert info">{message}</div>}
@@ -531,227 +534,193 @@ export default function LoginPage() {
                 </form>
               )
             ) : (
-              <form onSubmit={handleRegister} className="auth-form">
+              <form onSubmit={handleRegister} className="auth-form auth-form-register">
                 {/* Lựa chọn vai trò khi đăng ký */}
-                <div className="form-group">
-                  <label style={{ display: 'block', marginBottom: '8px', fontWeight: '700' }}>
-                    Chọn vai trò tài khoản:
-                  </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <div
-                      onClick={() => setRole('landlord')}
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: '8px',
-                        border: role === 'landlord' ? '2px solid #2563eb' : '1px solid #cbd5e1',
-                        background: role === 'landlord' ? '#eff6ff' : '#ffffff',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      <div style={{ fontWeight: '700', color: role === 'landlord' ? '#1d4ed8' : '#1e293b', fontSize: '0.9rem' }}>
-                        Chủ nhà trọ
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
-                        Quản lý cơ sở trọ, phòng, khách thuê và hóa đơn
-                      </div>
+                <div className="auth-role-grid">
+                  <button
+                    type="button"
+                    className={`auth-role-card ${role === 'landlord' ? 'active' : ''}`}
+                    onClick={() => setRole('landlord')}
+                  >
+                    <span className="auth-role-title">Chủ nhà trọ</span>
+                    <span className="auth-role-desc">Quản lý cơ sở trọ, phòng, đăng bài cho thuê </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`auth-role-card ${role === 'poster' ? 'active' : ''}`}
+                    onClick={() => setRole('poster')}
+                  >
+                    <span className="auth-role-title">Người đăng bài</span>
+                    <span className="auth-role-desc">Đăng tin tìm khách, nhận lịch hẹn xem phòng</span>
+                  </button>
+                </div>
+
+                <div className="auth-register-split">
+                  {/* Cột trái: Thông tin tài khoản (cố định vị trí cho cả 2 vai trò) */}
+                  <div className="auth-section-panel">
+                    <div className="auth-section-title">Thông tin tài khoản</div>
+
+                    <div className="form-group">
+                      <label htmlFor="reg-name">Họ và tên</label>
+                      <input
+                        id="reg-name"
+                        type="text"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
                     </div>
 
-                    <div
-                      onClick={() => setRole('poster')}
-                      style={{
-                        padding: '12px 14px',
-                        borderRadius: '8px',
-                        border: role === 'poster' ? '2px solid #2563eb' : '1px solid #cbd5e1',
-                        background: role === 'poster' ? '#eff6ff' : '#ffffff',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      <div style={{ fontWeight: '700', color: role === 'poster' ? '#1d4ed8' : '#1e293b', fontSize: '0.9rem' }}>
-                        Người đăng bài
+                    <div className="form-group">
+                      <label htmlFor="reg-email">Email</label>
+                      <input
+                        id="reg-email"
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="auth-grid-2">
+                      <div className="form-group">
+                        <label htmlFor="reg-phone">Số điện thoại</label>
+                        <input
+                          id="reg-phone"
+                          type="tel"
+                          required
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                        />
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
-                        Đăng tin tìm khách, nhận lịch hẹn xem phòng
+
+                      <div className="form-group">
+                        <label htmlFor="reg-password">Mật khẩu</label>
+                        <input
+                          id="reg-password"
+                          type="password"
+                          required
+                          minLength={6}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                        />
                       </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="form-group">
-                  <label htmlFor="reg-name">Họ và tên</label>
-                  <input
-                    id="reg-name"
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </div>
+                  {/* Cột phải: Thông tin nhà trọ (Chủ trọ) hoặc Quyền hạn (Người đăng bài) */}
+                  {role === 'landlord' ? (
+                    <div className="auth-section-panel">
+                      <div className="auth-section-title">Thông tin cơ sở nhà trọ</div>
 
-                <div className="form-group">
-                  <label htmlFor="reg-email">Email</label>
-                  <input
-                    id="reg-email"
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="reg-phone">Số điện thoại</label>
-                  <input
-                    id="reg-phone"
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label htmlFor="reg-password">Mật khẩu</label>
-                  <input
-                    id="reg-password"
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-
-                {/* Phần thông tin bổ sung dành riêng cho Chủ trọ */}
-                {role === 'landlord' && (
-                  <div
-                    style={{
-                      background: '#f8fafc',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      padding: '16px',
-                      marginBottom: '16px',
-                    }}
-                  >
-                    <div style={{ fontWeight: '700', color: '#0f172a', marginBottom: '12px', fontSize: '0.9rem' }}>
-                      Thông tin cơ sở nhà trọ
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: '12px' }}>
-                      <label htmlFor="reg-property-name" style={{ fontSize: '0.85rem' }}>
-                        Tên nhà trọ <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <input
-                        id="reg-property-name"
-                        type="text"
-                        required
-                        value={propertyName}
-                        onChange={(e) => setPropertyName(e.target.value)}
-                      />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: '12px' }}>
-                      <label htmlFor="reg-property-address" style={{ fontSize: '0.85rem' }}>
-                        Địa chỉ nhà trọ <span style={{ color: '#dc2626' }}>*</span>
-                      </label>
-                      <input
-                        id="reg-property-address"
-                        type="text"
-                        required
-                        value={propertyAddress}
-                        onChange={(e) => setPropertyAddress(e.target.value)}
-                      />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label htmlFor="reg-property-image" style={{ fontSize: '0.85rem' }}>
-                        Hình ảnh nhà trọ
-                      </label>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+                      <div className="form-group">
+                        <label htmlFor="reg-property-name">
+                          Tên nhà trọ <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
                         <input
-                          id="reg-property-image-file"
-                          type="file"
-                          accept="image/*"
-                          onChange={handleImageUpload}
-                          style={{ fontSize: '0.82rem' }}
-                        />
-                        <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                          Hoặc dán liên kết URL hình ảnh:
-                        </div>
-                        <input
-                          id="reg-property-image"
-                          type="url"
-                          value={propertyImage.startsWith('data:image') ? '' : propertyImage}
-                          onChange={(e) => setPropertyImage(e.target.value)}
+                          id="reg-property-name"
+                          type="text"
+                          required
+                          value={propertyName}
+                          onChange={(e) => setPropertyName(e.target.value)}
                         />
                       </div>
 
-                      {propertyImage && (
-                        <div style={{ marginTop: '10px' }}>
-                          <div style={{ fontSize: '0.78rem', color: '#475569', marginBottom: '4px' }}>
-                            Xem trước hình ảnh:
-                          </div>
-                          <div style={{ position: 'relative', display: 'inline-block' }}>
-                            <img
-                              src={propertyImage}
-                              alt="Xem trước nhà trọ"
-                              style={{
-                                width: '120px',
-                                height: '80px',
-                                objectFit: 'cover',
-                                borderRadius: '6px',
-                                border: '1px solid #cbd5e1',
-                              }}
-                            />
+                      <div className="form-group">
+                        <label htmlFor="reg-property-address">
+                          Địa chỉ nhà trọ <span style={{ color: '#dc2626' }}>*</span>
+                        </label>
+                        <input
+                          id="reg-property-address"
+                          type="text"
+                          required
+                          value={propertyAddress}
+                          onChange={(e) => setPropertyAddress(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="form-group">
+                        <div className="auth-image-label-row">
+                          <label htmlFor={imageInputMode === 'file' ? 'reg-property-image-file' : 'reg-property-image'}>
+                            Hình ảnh nhà trọ
+                          </label>
+                          <div className="auth-image-mode-switch">
                             <button
                               type="button"
-                              onClick={() => setPropertyImage('')}
-                              style={{
-                                position: 'absolute',
-                                top: '-6px',
-                                right: '-6px',
-                                background: '#dc2626',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '50%',
-                                width: '20px',
-                                height: '20px',
-                                fontSize: '11px',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                              title="Xóa ảnh"
+                              className={imageInputMode === 'file' ? 'active' : ''}
+                              onClick={() => setImageInputMode('file')}
                             >
-                              ✕
+                              Tải ảnh
+                            </button>
+                            <button
+                              type="button"
+                              className={imageInputMode === 'url' ? 'active' : ''}
+                              onClick={() => setImageInputMode('url')}
+                            >
+                              Dán URL
                             </button>
                           </div>
                         </div>
-                      )}
-                    </div>
-                  </div>
-                )}
 
-                <div
-                  style={{
-                    background: '#f8fafc',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '6px',
-                    padding: '10px 12px',
-                    fontSize: '0.78rem',
-                    color: '#64748b',
-                    lineHeight: '1.4',
-                    marginBottom: '14px',
-                  }}
-                >
-                  <strong>Quy định xét duyệt:</strong> Tài khoản mới sẽ được Quản trị viên đối chiếu thông tin trước khi kích hoạt.
+                        <div className="auth-image-input-row">
+                          {imageInputMode === 'file' ? (
+                            <input
+                              id="reg-property-image-file"
+                              type="file"
+                              accept="image/*"
+                              onChange={handleImageUpload}
+                              className="auth-file-input"
+                            />
+                          ) : (
+                            <input
+                              id="reg-property-image"
+                              type="url"
+                              placeholder="https://..."
+                              value={propertyImage.startsWith('data:image') ? '' : propertyImage}
+                              onChange={(e) => setPropertyImage(e.target.value)}
+                            />
+                          )}
+
+                          {propertyImage && (
+                            <div className="auth-image-thumb">
+                              <img src={propertyImage} alt="Xem trước nhà trọ" />
+                              <button
+                                type="button"
+                                onClick={() => setPropertyImage('')}
+                                title="Xóa ảnh"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="auth-section-panel auth-poster-panel">
+                      <div className="auth-section-title">Quyền hạn Người đăng bài</div>
+                      <p className="auth-poster-lead">
+                        Vai trò này không cần khai báo cơ sở nhà trọ. Sau khi được phê duyệt, bạn có thể:
+                      </p>
+                      <ul className="auth-poster-list">
+                        <li>Đăng tin cho thuê phòng trọ, căn hộ và cập nhật trạng thái phòng trống.</li>
+                        <li>Quản lý danh sách tin đã đăng, chỉnh sửa giá và hình ảnh linh hoạt.</li>
+                        <li>Nhận thông báo và lịch hẹn xem phòng trực tiếp từ khách thuê.</li>
+                      </ul>
+                    </div>
+                  )}
                 </div>
 
-                <button type="submit" className="btn-primary auth-submit-btn" disabled={loading}>
-                  {loading ? 'Đang gửi thông tin...' : 'Đăng Ký Tài Khoản'}
-                </button>
+                <div className="auth-register-footer">
+                  <div className="auth-approval-note">
+                    <strong>Lưu ý xét duyệt:</strong> Tài khoản mới sẽ được Quản trị viên đối chiếu trước khi kích hoạt.
+                  </div>
+
+                  <button type="submit" className="btn-primary auth-submit-btn auth-register-submit" disabled={loading}>
+                    {loading ? 'Đang gửi thông tin...' : 'Đăng ký tài khoản'}
+                  </button>
+                </div>
               </form>
             )}
           </>

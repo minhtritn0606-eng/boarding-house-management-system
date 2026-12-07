@@ -13,10 +13,12 @@ import AdminUserDetailModal from '../components/admin/AdminUserDetailModal'
 import AdminCatalogTab from '../components/admin/AdminCatalogTab'
 import AdminSystemTab from '../components/admin/AdminSystemTab'
 import AdminNotificationBell from '../components/admin/AdminNotificationBell'
+import AdminNotificationsTab from '../components/admin/AdminNotificationsTab'
 import '../styles/admin.css'
 
 type TabType =
   | 'overview'
+  | 'notifications'
   | 'approvals'
   | 'users'
   | 'houses'
@@ -336,6 +338,7 @@ export default function AdminDashboardPage() {
       count: stats?.users?.pending_approvals || 0,
       alert: (stats?.users?.pending_approvals || 0) > 0,
     },
+    { id: 'notifications', label: 'Thông báo' },
     { id: 'users', label: 'Người dùng', count: stats?.users?.total_users || 0 },
     { id: 'houses', label: 'Cơ sở & Dãy trọ', count: stats?.houses?.total_houses || 0 },
     {
@@ -466,6 +469,7 @@ export default function AdminDashboardPage() {
           <div>
             <h2 className="admin-header-title">
               {activeTab === 'overview' && 'Tổng quan hệ thống'}
+              {activeTab === 'notifications' && 'Trung tâm thông báo'}
               {activeTab === 'approvals' && 'Duyệt tài khoản'}
               {activeTab === 'users' && 'Người dùng & Phân quyền'}
               {activeTab === 'houses' && 'Cơ sở & Dãy trọ'}
@@ -480,6 +484,7 @@ export default function AdminDashboardPage() {
               refreshTrigger={notifRefreshTick}
               onNavigateTab={(tab) => setActiveTab(tab)}
               onOpenPost={(postId) => setDetailPostId(postId)}
+              onOpenAllNotifications={() => setActiveTab('notifications')}
             />
 
             <button
@@ -517,6 +522,16 @@ export default function AdminDashboardPage() {
                 if (tab === 'rooms' && preset) setRoomHouseFilter('all')
                 setActiveTab(tab)
               }}
+            />
+          )}
+
+          {/* TAB 1B: NOTIFICATIONS CENTER */}
+          {activeTab === 'notifications' && (
+            <AdminNotificationsTab
+              refreshTrigger={notifRefreshTick}
+              onNavigateTab={(tab) => setActiveTab(tab)}
+              onOpenPost={(postId) => setDetailPostId(postId)}
+              onOpenUser={(userId) => setDetailUserId(userId)}
             />
           )}
 

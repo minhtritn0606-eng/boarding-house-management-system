@@ -31,11 +31,14 @@ function ScrollToTop() {
 function UserLayout() {
   const location = useLocation()
   const isNotificationsPage = location.pathname.startsWith('/notifications')
+  const isAuthPage = location.pathname === '/login'
 
   return (
     <div className={`app-shell ${isNotificationsPage ? 'app-shell--fixed' : ''}`}>
       <Navbar />
-      <div className={`container ${isNotificationsPage ? 'container--fixed' : ''}`}>
+      <div
+        className={`container ${isNotificationsPage ? 'container--fixed' : ''} ${isAuthPage ? 'container--auth' : ''}`}
+      >
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/rooms" element={<ListingPage />} />
@@ -60,7 +63,7 @@ function UserLayout() {
           />
         </Routes>
       </div>
-      {!isNotificationsPage && <Footer />}
+      {!isNotificationsPage && !isAuthPage && <Footer />}
       {/* 💬 Trợ Lý Chatbot AI nổi trên tất cả các trang người dùng */}
       <ChatBot />
     </div>

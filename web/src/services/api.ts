@@ -3,7 +3,7 @@
  * Connects React Frontend to Express Backend RESTful APIs
  */
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '')
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/+$/, '')
 
 const TOKEN_KEY = 'boarding_house_token'
 
@@ -55,9 +55,15 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       } catch {}
       window.dispatchEvent(new Event('auth-expired'))
       if (data.code === 'ACCOUNT_LOCKED') {
-        window.alert(
-          data.message || 'Tài khoản của bạn đã bị Quản trị viên tạm khóa. Phiên đăng nhập đã kết thúc.'
-        )
+        try {
+          sessionStorage.setItem(
+            'auth_notice_error',
+            data.message || 'Tài khoản của bạn đã bị Quản trị viên tạm khóa. Phiên đăng nhập đã kết thúc.'
+          )
+        } catch {}
+        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+          window.location.href = '/login'
+        }
       }
     }
     throw new Error(data.message || `Lỗi yêu cầu máy chủ (Mã: ${response.status})`)
@@ -696,10 +702,14 @@ export const appointmentApi = {
     return await request<{ appointments: ViewingAppointment[] }>(`/appointments${qs}`)
   },
 
-  updateAppointmentStatus: async (id: number | string, status: string) => {
+  updateAppointmentStatus: async (
+    id: number | string,
+    status: string,
+    schedule?: { viewingDate?: string; viewingTime?: string; note?: string }
+  ) => {
     return await request<{ message: string; appointment: ViewingAppointment }>(`/appointments/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...(schedule || {}) }),
     })
   },
 

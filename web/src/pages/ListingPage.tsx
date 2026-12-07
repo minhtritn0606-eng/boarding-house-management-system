@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useRooms } from '../context/RoomContext'
+import { useSavedRooms } from '../context/SavedRoomsContext'
 import { postApi } from '../services/api'
 import Pagination from '../components/Pagination'
 import RoomCard from '../components/RoomCard'
@@ -39,12 +40,22 @@ const FALLBACK_AMENITIES = [
 
 export default function ListingPage() {
   const { rooms } = useRooms()
-  const [searchParams] = useSearchParams()
+  const { savedIds } = useSavedRooms()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const initialKeyword = searchParams.get('q') || ''
   const initialPrice = (searchParams.get('price') as PriceRange) || 'all'
   const initialDistrict = searchParams.get('district') || ''
   const initialView = searchParams.get('view') === 'map' ? 'map' : 'cards'
+  const initialRoomType = searchParams.get('roomType') || ''
+  const initialMinArea = searchParams.get('minArea') || ''
+  const initialSort = searchParams.get('sort') || 'new'
+  const initialSavedOnly = searchParams.get('saved') === '1'
+  const initialAmenities = (searchParams.get('amenities') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const initialPage = Math.max(1, Number(searchParams.get('page')) || 1)
 
   const [viewMode, setViewMode] = useState<ViewMode>(initialView)
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null)
@@ -109,12 +120,45 @@ export default function ListingPage() {
 
   const [keyword, setKeyword] = useState(initialKeyword)
   const [priceRange, setPriceRange] = useState<PriceRange>(initialPrice)
-  const [selectedAmenities, setSelectedAmenities] = useState<string[]>([])
+  const [selectedAmenities, setSelectedAmenities] = useState<string[]>(initialAmenities)
   const [district, setDistrict] = useState(initialDistrict)
-  const [minArea, setMinArea] = useState('')
-  const [roomType, setRoomType] = useState('')
-  const [sort, setSort] = useState('new')
-  const [page, setPage] = useState(1)
+  const [minArea, setMinArea] = useState(initialMinArea)
+  const [roomType, setRoomType] = useState(initialRoomType)
+  const [sort, setSort] = useState(initialSort)
+  const [savedOnly, setSavedOnly] = useState(initialSavedOnly)
+  const [page, setPage] = useState(initialPage)
+
+  // Đồng bộ toàn bộ bộ lọc tìm kiếm lên URL Query để giữ nguyên khi bấm Quay lại hoặc chia sẻ link
+  useEffect(() => {
+    const next = new URLSearchParams()
+    if (keyword.trim()) next.set('q', keyword.trim())
+    if (priceRange !== 'all') next.set('price', priceRange)
+    if (district) next.set('district', district)
+    if (roomType) next.set('roomType', roomType)
+    if (minArea) next.set('minArea', minArea)
+    if (selectedAmenities.length > 0) next.set('amenities', selectedAmenities.join(','))
+    if (sort !== 'new') next.set('sort', sort)
+    if (viewMode === 'map') next.set('view', 'map')
+    if (savedOnly) next.set('saved', '1')
+    if (page > 1) next.set('page', String(page))
+
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true })
+    }
+  }, [
+    keyword,
+    priceRange,
+    district,
+    roomType,
+    minArea,
+    selectedAmenities,
+    sort,
+    viewMode,
+    savedOnly,
+    page,
+    searchParams,
+    setSearchParams,
+  ])
 
   const toggleAmenity = (amenityName: string) => {
     setSelectedAmenities((prev) =>
@@ -193,6 +237,7 @@ export default function ListingPage() {
     }
 
     // 4. Các bộ lọc khác
+    if (savedOnly) out = out.filter((r) => savedIds.includes(r.id))
     if (district) out = out.filter((r) => (r.district || '').toLowerCase().includes(district.toLowerCase()))
     if (minArea) out = out.filter((r) => (r.area || 0) >= Number(minArea))
     if (roomType) out = out.filter((r) => r.roomType === roomType)
@@ -203,7 +248,7 @@ export default function ListingPage() {
     if (sort === 'new') out.sort((a, b) => (b.postedDate || '').localeCompare(a.postedDate || ''))
 
     return out
-  }, [rooms, keyword, priceRange, selectedAmenities, district, minArea, roomType, sort])
+  }, [rooms, keyword, priceRange, selectedAmenities, district, minArea, roomType, sort, savedOnly, savedIds])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage))
   const shown = filtered.slice((page - 1) * perPage, page * perPage)
@@ -219,7 +264,8 @@ export default function ListingPage() {
       selectedAmenities.length > 0 ||
       district ||
       minArea ||
-      roomType
+      roomType ||
+      savedOnly
   )
 
   const handleResetFilters = () => {
@@ -230,6 +276,7 @@ export default function ListingPage() {
     setMinArea('')
     setRoomType('')
     setSort('new')
+    setSavedOnly(false)
     setPage(1)
     setSelectedRoomId(null)
     setAmenitiesOpen(false)
@@ -240,7 +287,11 @@ export default function ListingPage() {
       {/* Header tiêu đề */}
       <div className="listing-header">
         <div>
-          <h2>Danh Sách Có {filtered.length} Phòng</h2>
+          <h2>
+            {savedOnly
+              ? `Phòng Đã Lưu (${filtered.length})`
+              : `Danh Sách Có ${filtered.length} Phòng`}
+          </h2>
         </div>
       </div>
 
@@ -483,6 +534,30 @@ export default function ListingPage() {
             <option value="price-asc">Giá tăng dần</option>
             <option value="price-desc">Giá giảm dần</option>
           </select>
+
+          {/* Bộ lọc phòng đã lưu */}
+          <button
+            type="button"
+            className={`listing-saved-toggle ${savedOnly ? 'active' : ''}`}
+            onClick={() => {
+              setSavedOnly((prev) => !prev)
+              setPage(1)
+            }}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill={savedOnly ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+            </svg>
+            <span>Đã lưu ({savedIds.length})</span>
+          </button>
         </section>
 
         {/* Thanh hiển thị tiện ích đang chọn & nút đặt lại (chỉ hiện khi có bộ lọc) */}

@@ -1,4 +1,6 @@
 const { getPool } = require('../config/database');
+const { emitToUser } = require('../services/realtimeService');
+const { isValidExpoPushToken, sendExpoPushMessages } = require('../services/pushNotificationService');
 
 /**
  * Đảm bảo bảng notifications tồn tại và có các cột cần thiết
@@ -44,6 +46,31 @@ async function createNotification({ userId, title, message, type = 'system', lin
       `INSERT INTO notifications (user_id, title, message, type, link, is_read) VALUES (?, ?, ?, ?, ?, FALSE)`,
       [userId, title, message, type, link]
     );
+    emitToUser(userId, 'notification', {
+      id: res.insertId,
+      title,
+      message,
+      type,
+      link,
+    });
+
+    // Đẩy Expo Push Notification tới các thiết bị Mobile của người dùng (chạy ngầm không chặn response)
+    getUserPushTokens(userId)
+      .then((tokens) => {
+        if (tokens.length === 0) return null;
+        return sendExpoPushMessages(tokens, {
+          title,
+          body: message,
+          data: { notificationId: res.insertId, type, link },
+        });
+      })
+      .then((pushRes) => {
+        if (pushRes?.invalidTokens?.length) {
+          return Promise.all(pushRes.invalidTokens.map((t) => unregisterPushToken(userId, t)));
+        }
+      })
+      .catch(() => {});
+
     return res.insertId;
   } catch (error) {
     console.error('Lỗi khi tạo thông báo:', error.message);
@@ -136,8 +163,59 @@ async function getLandlordUserIdByPostId(postId) {
   return null;
 }
 
+/**
+ * Đảm bảo bảng user_push_tokens tồn tại để lưu Expo Push Token của các thiết bị Mobile
+ */
+async function ensurePushTokensTable() {
+  const pool = await getPool();
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_push_tokens (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      user_id BIGINT NOT NULL,
+      token VARCHAR(255) NOT NULL UNIQUE,
+      platform VARCHAR(30) DEFAULT 'unknown',
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      INDEX idx_push_tokens_user (user_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+}
+
+async function registerPushToken(userId, token, platform = 'unknown') {
+  if (!userId || !isValidExpoPushToken(token)) return false;
+  await ensurePushTokensTable();
+  const pool = await getPool();
+  await pool.query(
+    `INSERT INTO user_push_tokens (user_id, token, platform)
+     VALUES (?, ?, ?)
+     ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), platform = VALUES(platform), updated_at = CURRENT_TIMESTAMP`,
+    [userId, token.trim(), String(platform || 'unknown').slice(0, 30)]
+  );
+  return true;
+}
+
+async function unregisterPushToken(userId, token) {
+  if (!token) return false;
+  await ensurePushTokensTable();
+  const pool = await getPool();
+  await pool.query(`DELETE FROM user_push_tokens WHERE user_id = ? AND token = ?`, [userId, token.trim()]);
+  return true;
+}
+
+async function getUserPushTokens(userId) {
+  if (!userId) return [];
+  try {
+    await ensurePushTokensTable();
+    const pool = await getPool();
+    const [rows] = await pool.query(`SELECT token FROM user_push_tokens WHERE user_id = ?`, [userId]);
+    return rows.map((r) => r.token).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 module.exports = {
   ensureNotificationsTable,
+  ensurePushTokensTable,
   createNotification,
   getUserNotifications,
   markNotificationAsRead,
@@ -145,4 +223,7 @@ module.exports = {
   getUnreadCount,
   deleteNotification,
   getLandlordUserIdByPostId,
+  registerPushToken,
+  unregisterPushToken,
+  getUserPushTokens,
 };

@@ -4,7 +4,27 @@ const {
   markAllNotificationsAsRead,
   getUnreadCount,
   deleteNotification,
+  registerPushToken,
+  unregisterPushToken,
 } = require('../models/notificationModel');
+const { registerSseClient } = require('../services/realtimeService');
+const { isValidExpoPushToken } = require('../services/pushNotificationService');
+
+/**
+ * Mở luồng Server-Sent Events (SSE) cho người dùng đã xác thực
+ */
+function streamNotificationsHandler(req, res) {
+  const userId = req.user?.id;
+  if (!userId) {
+    return res.status(401).json({ message: 'Vui lòng đăng nhập' });
+  }
+  registerSseClient({
+    userId,
+    role: req.user?.role,
+    req,
+    res,
+  });
+}
 
 /**
  * Lấy danh sách thông báo và số lượng chưa đọc của người dùng hiện tại
@@ -93,9 +113,56 @@ async function deleteNotificationHandler(req, res) {
   }
 }
 
+/**
+ * Đăng ký Expo Push Token cho thiết bị di động của người dùng
+ */
+async function registerPushTokenHandler(req, res) {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập' });
+    }
+
+    const token = String(req.body?.token || '').trim();
+    const platform = String(req.body?.platform || 'unknown').slice(0, 30);
+    if (!isValidExpoPushToken(token)) {
+      return res.status(400).json({ message: 'Expo Push Token không hợp lệ' });
+    }
+
+    await registerPushToken(userId, token, platform);
+    return res.status(200).json({ message: 'Đã đăng ký nhận thông báo đẩy thành công' });
+  } catch (error) {
+    console.error('Lỗi đăng ký push token:', error);
+    return res.status(500).json({ message: 'Không thể đăng ký push token', error: error.message });
+  }
+}
+
+/**
+ * Hủy đăng ký Expo Push Token khi đăng xuất trên thiết bị di động
+ */
+async function unregisterPushTokenHandler(req, res) {
+  try {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập' });
+    }
+
+    const token = String(req.body?.token || '').trim();
+    if (token) {
+      await unregisterPushToken(userId, token);
+    }
+    return res.status(200).json({ message: 'Đã hủy đăng ký thông báo đẩy' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Không thể hủy push token', error: error.message });
+  }
+}
+
 module.exports = {
+  streamNotificationsHandler,
   getNotificationsHandler,
   markAsReadHandler,
   markAllAsReadHandler,
   deleteNotificationHandler,
+  registerPushTokenHandler,
+  unregisterPushTokenHandler,
 };

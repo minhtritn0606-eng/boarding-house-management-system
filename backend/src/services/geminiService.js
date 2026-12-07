@@ -1,5 +1,4 @@
 const { GoogleGenAI } = require('@google/genai');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 /**
  * Service tích hợp Google Gemini AI (Mô hình RAG)
@@ -65,16 +64,8 @@ NGỮ CẢNH HIỆN TẠI CỦA NGƯỜI DÙNG:
 ${currentRoomContext}`;
 
     let rawReply = '';
-    const candidateModels = [
-      'gemini-1.5-flash',
-      'gemini-1.5-flash-8b',
-      'gemini-1.5-pro',
-      'gemini-2.0-flash',
-      'gemini-2.5-flash',
-      'gemini-pro',
-    ];
 
-    // ================= ƯU TIÊN 1: Sử dụng @google/genai SDK mới nhất (gemini-2.5-flash) =================
+    // Sử dụng @google/genai SDK chính thức (gemini-2.5-flash -> 2.0-flash -> 1.5-flash)
     try {
       const ai = new GoogleGenAI({ apiKey });
       const modernModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
@@ -86,7 +77,7 @@ ${currentRoomContext}`;
           });
           rawReply = response.text || '';
           if (rawReply) {
-            console.log(`[Gemini AI GenAI SDK] Phản hồi thành công qua model mới: ${mName}`);
+            console.log(`[Gemini AI GenAI SDK] Phản hồi thành công qua model: ${mName}`);
             break;
           }
         } catch (e) {
@@ -95,30 +86,6 @@ ${currentRoomContext}`;
       }
     } catch (sdkError) {
       console.warn('[Gemini AI] GenAI SDK error:', sdkError.message);
-    }
-
-    // ================= DỰ PHÒNG: Thử @google/generative-ai SDK =================
-    if (!rawReply) {
-      try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const legacyModels = ['gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-pro'];
-        for (const mName of legacyModels) {
-          try {
-            const model = genAI.getGenerativeModel({
-              model: mName,
-              systemInstruction,
-            });
-            const result = await model.generateContent(message);
-            rawReply = result.response.text();
-            if (rawReply) {
-              console.log(`[Gemini AI] Responded successfully via legacy model: ${mName}`);
-              break;
-            }
-          } catch (e1) {
-            // thử tiếp
-          }
-        }
-      } catch (sdk2Error) {}
     }
 
     if (!rawReply) {

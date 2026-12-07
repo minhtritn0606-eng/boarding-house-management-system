@@ -1,11 +1,41 @@
 import { Link } from 'react-router-dom'
 import type { Room } from '../data/sampleRooms'
+import { useSavedRooms } from '../context/SavedRoomsContext'
+import { useToast } from '../context/ToastContext'
 
 interface RoomCardProps {
   room: Room
 }
 
 export default function RoomCard({ room }: RoomCardProps) {
+  const { isSaved, toggleSave, isCompared, toggleCompare } = useSavedRooms()
+  const { showToast } = useToast()
+  const saved = isSaved(room.id)
+  const compared = isCompared(room.id)
+
+  const handleToggleSave = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const nowSaved = toggleSave(room.id)
+    showToast({
+      type: nowSaved ? 'success' : 'info',
+      title: nowSaved ? 'Đã lưu phòng yêu thích' : 'Đã bỏ lưu phòng',
+      message: room.title,
+    })
+  }
+
+  const handleToggleCompare = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const res = toggleCompare(room.id)
+    if (res.limitReached) {
+      showToast({
+        type: 'warning',
+        title: 'Tối đa 3 phòng so sánh',
+        message: 'Vui lòng bỏ bớt 1 phòng ở thanh so sánh bên dưới trước khi chọn thêm.',
+      })
+    }
+  }
   // Format posted date (YYYY-MM-DD -> DD/MM/YYYY)
   const formatDate = (dateStr?: string) => {
     if (!dateStr) return 'Mới đăng'
@@ -20,7 +50,6 @@ export default function RoomCard({ room }: RoomCardProps) {
     }
   }
 
-  const isAvailable = room.status !== 'rented'
   const displayedAmenities = room.amenities?.slice(0, 3) || []
   const remainingCount = (room.amenities?.length || 0) - displayedAmenities.length
 
@@ -81,14 +110,42 @@ export default function RoomCard({ room }: RoomCardProps) {
         <Link to={`/rooms/${room.id}`} className="room-card-image-link" tabIndex={-1}>
           <img src={thumbnail} alt={room.title} loading="lazy" />
         </Link>
-        <div className="room-badge-group">
-          <span className={`room-status-badge ${isAvailable ? 'available' : 'rented'}`}>
-            <span className="status-dot"></span>
-            {isAvailable ? 'Còn phòng' : 'Đã thuê'}
-          </span>
-          {room.roomType && (
+        {room.roomType && (
+          <div className="room-badge-group">
             <span className="room-type-badge">{getRoomTypeLabel(room.roomType)}</span>
-          )}
+          </div>
+        )}
+
+        <div className="room-card-quick-actions">
+          <button
+            type="button"
+            className={`room-quick-btn ${compared ? 'is-active' : ''}`}
+            onClick={handleToggleCompare}
+            title={compared ? 'Bỏ khỏi so sánh' : 'Thêm vào so sánh'}
+            aria-label={compared ? 'Bỏ khỏi so sánh' : 'Thêm vào so sánh'}
+          >
+            {compared ? 'Đã chọn' : 'So sánh'}
+          </button>
+          <button
+            type="button"
+            className={`room-quick-heart ${saved ? 'is-saved' : ''}`}
+            onClick={handleToggleSave}
+            title={saved ? 'Bỏ lưu phòng' : 'Lưu phòng yêu thích'}
+            aria-label={saved ? 'Bỏ lưu phòng' : 'Lưu phòng yêu thích'}
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill={saved ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+            </svg>
+          </button>
         </div>
       </div>
 

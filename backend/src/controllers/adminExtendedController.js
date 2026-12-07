@@ -1,6 +1,7 @@
 const { getPool } = require('../config/database');
 const { ensureAdminSystemTables, logAdminAction } = require('../models/adminSystemModel');
 const { createNotification, getLandlordUserIdByPostId } = require('../models/notificationModel');
+const { emitToUser } = require('../services/realtimeService');
 
 function getAdminActor(req) {
   return {
@@ -262,6 +263,13 @@ async function toggleUserLockAdmin(req, res) {
 
     const nextLocked = Number(rows[0].is_locked) === 1 ? 0 : 1;
     await pool.query('UPDATE users SET is_locked = ? WHERE id = ?', [nextLocked, userId]);
+
+    if (nextLocked === 1) {
+      emitToUser(userId, 'account_locked', {
+        code: 'ACCOUNT_LOCKED',
+        message: 'Tài khoản của bạn đã bị Quản trị viên tạm khóa. Phiên đăng nhập đã kết thúc.',
+      });
+    }
 
     const actor = getAdminActor(req);
     await logAdminAction({

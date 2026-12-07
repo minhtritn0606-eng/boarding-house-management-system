@@ -21,7 +21,16 @@ export default function LoginPage() {
   const [propertyImage, setPropertyImage] = useState('')
   const [imageInputMode, setImageInputMode] = useState<'file' | 'url'>('file')
 
-  const [error, setError] = useState('')
+  const [error, setError] = useState(() => {
+    try {
+      const notice = sessionStorage.getItem('auth_notice_error')
+      if (notice) {
+        sessionStorage.removeItem('auth_notice_error')
+        return notice
+      }
+    } catch {}
+    return ''
+  })
   const [successMsg, setSuccessMsg] = useState('')
   const [loading, setLoading] = useState(false)
   const [registerSuccess, setRegisterSuccess] = useState<{ email: string; role: string; message: string } | null>(null)

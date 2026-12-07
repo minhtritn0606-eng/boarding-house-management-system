@@ -108,12 +108,16 @@ export default function AdminNotificationBell({
 
   useEffect(() => {
     fetchAdminNotifs()
-    const interval = setInterval(fetchAdminNotifs, 45000)
+    // Dự phòng đồng bộ ngầm mỗi 2 phút (cập nhật tức thì đã có luồng SSE)
+    const interval = setInterval(fetchAdminNotifs, 120000)
     const syncRead = () => setReadIds(getStoredReadIds())
+    const handleRealtimeAdminNotif = () => fetchAdminNotifs()
     window.addEventListener('admin-notifications-read-updated', syncRead)
+    window.addEventListener('admin-notification-updated', handleRealtimeAdminNotif)
     return () => {
       clearInterval(interval)
       window.removeEventListener('admin-notifications-read-updated', syncRead)
+      window.removeEventListener('admin-notification-updated', handleRealtimeAdminNotif)
     }
   }, [refreshTrigger])
 

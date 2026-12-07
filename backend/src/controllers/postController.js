@@ -198,6 +198,12 @@ async function createPostHandler(req, res) {
       } catch (e) {}
     }
 
+    const { emitToAdmins } = require('../services/realtimeService');
+    emitToAdmins('admin_notification', {
+      category: 'post_review',
+      postId: post?.id,
+    });
+
     return res.status(201).json({ message, post, room: post, moderation });
   } catch (error) {
     console.error('Lỗi khi tạo bài đăng:', error);

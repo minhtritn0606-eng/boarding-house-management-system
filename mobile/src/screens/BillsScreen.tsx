@@ -26,6 +26,7 @@ import PaginationControl from '../components/PaginationControl'
 import NotificationBellButton from '../components/NotificationBellButton'
 import BillReceiptImageModal from '../components/BillReceiptImageModal'
 import BatchSendBillsModal from '../components/BatchSendBillsModal'
+import BatchMeterScanModal from '../components/BatchMeterScanModal'
 import InAppToast from '../components/InAppToast'
 import type { BillItem, BillStatus } from '../types/bill'
 
@@ -147,6 +148,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   }
 
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false)
+  const [isAiMeterScanOpen, setIsAiMeterScanOpen] = useState(false)
   const [batchMonth, setBatchMonth] = useState(currentMonth)
   const [batchYear, setBatchYear] = useState(currentYear)
   const [batchRooms, setBatchRooms] = useState<BatchRoomItem[]>([])
@@ -2006,6 +2008,23 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                   </Text>
                 </View>
                 <TouchableOpacity
+                  onPress={() => setIsAiMeterScanOpen(true)}
+                  style={{
+                    backgroundColor: '#eff6ff',
+                    borderWidth: 1,
+                    borderColor: '#bfdbfe',
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: 8,
+                    marginRight: 8,
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={{ color: '#1d4ed8', fontSize: 12, fontWeight: '700' }}>
+                    Quét ảnh AI
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
                   onPress={() => setIsBatchModalOpen(false)}
                   style={styles.batchCloseBtn}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -2366,6 +2385,29 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
           setReceiptBill(bill)
         }}
         onShowToast={showToast}
+      />
+
+      <BatchMeterScanModal
+        visible={isAiMeterScanOpen}
+        rooms={batchRooms
+          .filter((r) => !r.isLocked)
+          .map((r) => ({
+            id: r.roomId,
+            roomNumber: r.roomNumber,
+            oldElectric: r.oldElectric,
+          }))}
+        onClose={() => setIsAiMeterScanOpen(false)}
+        onApplyReadings={(entries) => {
+          const mapById = new Map(entries.map((e) => [String(e.roomId), e.newElectric]))
+          setBatchRooms((prev) =>
+            prev.map((item) => {
+              if (item.isLocked) return item
+              const nextVal = mapById.get(String(item.roomId))
+              return nextVal !== undefined ? { ...item, newElectric: nextVal } : item
+            })
+          )
+          showToast(`Đã tự điền số điện cho ${entries.length} phòng từ ảnh công tơ!`)
+        }}
       />
 
       {/* ============================================================== */}

@@ -6,8 +6,14 @@
 import { Platform, NativeModules } from 'react-native'
 import Constants from 'expo-constants'
 
-// Host IP of backend server on current network (Realme 2 Hotspot: 192.168.111.41)
-const LAN_HOST = '192.168.111.41'
+// Biến môi trường cấu hình URL API (ưu tiên cao nhất cho môi trường Production / Staging / Local)
+const ENV_API_URL = (process.env.EXPO_PUBLIC_API_URL || '').trim()
+
+function normalizeApiBaseUrl(raw: string): string {
+  const cleaned = raw.trim().replace(/\/+$/, '')
+  if (!cleaned) return ''
+  return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`
+}
 
 /**
  * Trích xuất địa chỉ IP của máy tính từ bất kỳ định dạng URL nào của Expo / React Native:
@@ -46,19 +52,24 @@ export const getDevServerHost = (): string | null => {
 }
 
 export const getDefaultHost = () => {
-  // If running on web browser
+  // 1. Ưu tiên biến môi trường EXPO_PUBLIC_API_URL (Production / Staging / Local .env)
+  if (ENV_API_URL) {
+    return normalizeApiBaseUrl(ENV_API_URL)
+  }
+
+  // 2. Nếu chạy trên trình duyệt web
   if (Platform.OS === 'web') {
     return 'http://localhost:5000/api'
   }
 
-  // 1. Tự động nhận diện IP máy tính từ mã QR Expo / Metro Bundler
+  // 3. Tự động nhận diện IP máy tính từ mã QR Expo / Metro Bundler
   const autoHost = getDevServerHost()
   if (autoHost) {
     return `http://${autoHost}:5000/api`
   }
 
-  // 2. Dự phòng IP khi chạy không có kết nối Metro
-  return `http://${LAN_HOST}:5000/api`
+  // 4. Fallback mặc định cho máy ảo / local
+  return Platform.OS === 'android' ? 'http://10.0.2.2:5000/api' : 'http://localhost:5000/api'
 }
 
 let customApiUrl: string | null = null
@@ -318,6 +329,37 @@ export const mobileBillApi = {
       method: 'DELETE',
     })
   },
+  batchScanMeters: async (payload: {
+    images: string[]
+    rooms: Array<{ id: number | string; roomNumber: string; oldElectric: number }>
+  }) => {
+    return await mobileRequest<{
+      modelsReady: boolean
+      aiOffline?: boolean
+      message?: string
+      total?: number
+      matchedCount?: number
+      results: Array<{
+        index: number
+        matchedRoomId: number | string | null
+        matchedRoomNumber: string
+        oldElectric: number
+        matchType: string
+        detectedRoomCode: string
+        roomConfidence: number
+        detectedReading: number | null
+        readingRaw: string
+        readingConfidence: number
+        roomCrop: string
+        meterCrop: string
+        status: 'matched' | 'warning' | 'needs_review'
+        warnings: string[]
+      }>
+    }>('/bills/batch-scan-meters', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
 }
 
 // ================= APPOINTMENTS =================
@@ -422,6 +464,18 @@ export const mobileNotificationApi = {
   deleteNotification: async (id: number | string) => {
     return await mobileRequest<{ message: string; unreadCount: number }>(`/notifications/${id}`, {
       method: 'DELETE',
+    })
+  },
+  registerPushToken: async (token: string, platform: string) => {
+    return await mobileRequest<{ message: string }>('/notifications/push-token', {
+      method: 'POST',
+      body: JSON.stringify({ token, platform }),
+    })
+  },
+  unregisterPushToken: async (token: string) => {
+    return await mobileRequest<{ message: string }>('/notifications/push-token', {
+      method: 'DELETE',
+      body: JSON.stringify({ token }),
     })
   },
 }

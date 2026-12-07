@@ -6,6 +6,8 @@
     "expo": "^58.0.0",
     "expo-asset": "~58.0.19",
     "expo-clipboard": "^58.0.4",
+    "expo-image-picker": "^58.0.10",
+    "expo-notifications": "^58.1.11",
     "expo-sharing": "^58.0.24",
     "expo-status-bar": "~58.0.4",
     "react": "19.3.0",

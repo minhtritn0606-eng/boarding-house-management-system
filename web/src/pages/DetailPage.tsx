@@ -1,16 +1,21 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
+import { useSavedRooms } from '../context/SavedRoomsContext'
+import { useToast } from '../context/ToastContext'
 import { roomApi, postApi } from '../services/api'
 import type { Room } from '../data/sampleRooms'
 import Carousel from '../components/Carousel'
 import AppointmentBookingForm from '../components/AppointmentBookingForm'
+import RoomCard from '../components/RoomCard'
 
 export default function DetailPage() {
   const { id } = useParams()
   const { user } = useAuth()
   const { rooms, isLoading: isContextLoading } = useRooms()
+  const { isSaved, toggleSave, isCompared, toggleCompare } = useSavedRooms()
+  const { showToast } = useToast()
 
   const [directRoom, setDirectRoom] = useState<Room | null>(null)
   const [isDirectLoading, setIsDirectLoading] = useState(false)
@@ -28,6 +33,72 @@ export default function DetailPage() {
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
   }, [id])
+
+  // Cập nhật tiêu đề tab trình duyệt động theo tên phòng & giá thuê
+  useEffect(() => {
+    if (!room?.title) return
+    const priceLabel = room.price
+      ? `${(Number(room.price) / 1_000_000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} triệu/tháng`
+      : ''
+    document.title = priceLabel
+      ? `${room.title} - ${priceLabel} | BoardingHouse`
+      : `${room.title} | BoardingHouse`
+  }, [room?.title, room?.price])
+
+  // Gợi ý tối đa 3 phòng tương tự (ưu tiên cùng quận và mức giá gần nhất)
+  const relatedRooms = useMemo(() => {
+    if (!room) return []
+    const candidates = rooms.filter((r) => {
+      if (String(r.id) === String(room.id)) return false
+      const isPublicActive = !r.status || r.status === 'active' || r.status === 'available'
+      const isAiApproved = !r.aiReviewStatus || r.aiReviewStatus === 'approved'
+      return isPublicActive && isAiApproved
+    })
+
+    const targetDistrict = (room.district || '').trim().toLowerCase()
+    const targetPrice = Number(room.price) || 0
+
+    return candidates
+      .map((r) => {
+        const sameDistrict =
+          targetDistrict && (r.district || '').trim().toLowerCase() === targetDistrict ? 1 : 0
+        const priceDiff = Math.abs((Number(r.price) || 0) - targetPrice)
+        return { room: r, sameDistrict, priceDiff }
+      })
+      .sort((a, b) => {
+        if (b.sameDistrict !== a.sameDistrict) return b.sameDistrict - a.sameDistrict
+        return a.priceDiff - b.priceDiff
+      })
+      .slice(0, 3)
+      .map((item) => item.room)
+  }, [rooms, room])
+
+  const handleCopyShareLink = async () => {
+    const shareUrl = window.location.href
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl)
+      } else {
+        const textarea = document.createElement('textarea')
+        textarea.value = shareUrl
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand('copy')
+        document.body.removeChild(textarea)
+      }
+      showToast({
+        type: 'success',
+        title: 'Đã sao chép liên kết',
+        message: 'Bạn có thể dán liên kết này để gửi cho bạn bè qua Zalo hoặc Messenger.',
+      })
+    } catch {
+      showToast({
+        type: 'error',
+        title: 'Không thể sao chép',
+        message: 'Vui lòng sao chép trực tiếp đường dẫn trên thanh địa chỉ trình duyệt.',
+      })
+    }
+  }
 
   useEffect(() => {
     if (!contextRoom && id) {
@@ -274,11 +345,79 @@ export default function DetailPage() {
                 )}
               </div>
 
-              {isOwner && (
-                <Link to={`/rooms/${room.id}/edit`} className="btn-edit-post-inline">
-                  Chỉnh sửa bài đăng
-                </Link>
-              )}
+              <div className="detail-quick-actions">
+                <button
+                  type="button"
+                  className={`detail-action-pill ${isSaved(room.id) ? 'is-saved' : ''}`}
+                  onClick={() => {
+                    const nowSaved = toggleSave(room.id)
+                    showToast({
+                      type: nowSaved ? 'success' : 'info',
+                      title: nowSaved ? 'Đã lưu phòng yêu thích' : 'Đã bỏ lưu phòng',
+                      message: room.title,
+                    })
+                  }}
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill={isSaved(room.id) ? 'currentColor' : 'none'}
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                  </svg>
+                  <span>{isSaved(room.id) ? 'Đã lưu' : 'Lưu tin'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`detail-action-pill ${isCompared(room.id) ? 'is-compared' : ''}`}
+                  onClick={() => {
+                    const res = toggleCompare(room.id)
+                    if (res.limitReached) {
+                      showToast({
+                        type: 'warning',
+                        title: 'Tối đa 3 phòng so sánh',
+                        message: 'Vui lòng bỏ bớt 1 phòng ở thanh so sánh bên dưới trước khi thêm.',
+                      })
+                    }
+                  }}
+                >
+                  <span>{isCompared(room.id) ? 'Đã chọn so sánh' : 'So sánh'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="detail-icon-action-btn"
+                  onClick={handleCopyShareLink}
+                  title="Sao chép liên kết phòng"
+                  aria-label="Sao chép liên kết phòng"
+                >
+                  <svg
+                    width="17"
+                    height="17"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                  </svg>
+                </button>
+
+                {isOwner && (
+                  <Link to={`/rooms/${room.id}/edit`} className="btn-edit-post-inline">
+                    Chỉnh sửa bài đăng
+                  </Link>
+                )}
+              </div>
             </div>
 
             <h1 className="room-detail-title">{room.title}</h1>
@@ -473,6 +612,31 @@ export default function DetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Phòng tương tự cùng khu vực / tầm giá */}
+      {relatedRooms.length > 0 && (
+        <section className="detail-related-section">
+          <div className="detail-related-head">
+            <h3>
+              Phòng tương tự {room.district ? `khu vực ${room.district}` : 'dành cho bạn'}
+            </h3>
+            <Link
+              to={
+                room.district
+                  ? `/rooms?district=${encodeURIComponent(room.district)}`
+                  : '/rooms'
+              }
+            >
+              Xem tất cả →
+            </Link>
+          </div>
+          <div className="detail-related-grid">
+            {relatedRooms.map((item) => (
+              <RoomCard key={item.id} room={item} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

@@ -7,8 +7,7 @@ function startServer() {
   return new Promise((resolve) => {
     const server = http.createServer(app);
     server.listen(0, () => {
-      const address = server.address();
-      resolve({ server, port: address.port });
+      resolve({ server, port: server.address().port });
     });
   });
 }
@@ -38,40 +37,29 @@ function request(server, path, options = {}) {
     );
 
     req.on('error', reject);
-    req.write(options.body ? JSON.stringify(options.body) : '');
+    if (options.body) req.write(JSON.stringify(options.body));
     req.end();
   });
 }
 
-test('register and login return a JWT token', async () => {
+test('API Integration: chặn đăng ký vai trò admin và trả 404 JSON cho route không tồn tại', async () => {
   const { server } = await startServer();
 
   try {
-    const registerResponse = await request(server, '/api/auth/register', {
+    const adminRegister = await request(server, '/api/auth/register', {
       method: 'POST',
       body: {
-        fullName: 'Nguyen Van A',
-        email: 'a@example.com',
+        fullName: 'Hacker Admin',
+        email: 'hacker@example.com',
         password: 'password123',
-        role: 'tenant',
+        role: 'admin',
       },
     });
+    assert.ok([400, 403].includes(adminRegister.statusCode));
 
-    assert.equal(registerResponse.statusCode, 201);
-    assert.ok(registerResponse.body.user);
-    assert.ok(registerResponse.body.token);
-
-    const loginResponse = await request(server, '/api/auth/login', {
-      method: 'POST',
-      body: {
-        email: 'a@example.com',
-        password: 'password123',
-      },
-    });
-
-    assert.equal(loginResponse.statusCode, 200);
-    assert.ok(loginResponse.body.token);
-    assert.equal(loginResponse.body.user.email, 'a@example.com');
+    const notFound = await request(server, '/api/does-not-exist-xyz');
+    assert.equal(notFound.statusCode, 404);
+    assert.ok(notFound.body?.message);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

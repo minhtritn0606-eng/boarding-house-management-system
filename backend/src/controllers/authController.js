@@ -92,6 +92,11 @@ async function register(req, res) {
 
     // Nếu tài khoản cần chờ duyệt, KHÔNG cấp token đăng nhập ngay
     if (requiresApproval) {
+      const { emitToAdmins } = require('../services/realtimeService');
+      emitToAdmins('admin_notification', {
+        category: 'user_registration',
+        userId: user.id,
+      });
       return res.status(201).json({
         message: 'Đăng ký tài khoản thành công! Hồ sơ của bạn đang chờ Quản trị viên xét duyệt. Chúng tôi sẽ gửi email thông báo sau khi tài khoản được kích hoạt.',
         requiresApproval: true,

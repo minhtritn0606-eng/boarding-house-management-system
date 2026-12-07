@@ -79,8 +79,13 @@ export default function AdminNotificationsTab({
 
   useEffect(() => {
     const syncRead = () => setReadIds(getStoredReadIds())
+    const handleRealtimeAdminNotif = () => fetchItems()
     window.addEventListener('admin-notifications-read-updated', syncRead)
-    return () => window.removeEventListener('admin-notifications-read-updated', syncRead)
+    window.addEventListener('admin-notification-updated', handleRealtimeAdminNotif)
+    return () => {
+      window.removeEventListener('admin-notifications-read-updated', syncRead)
+      window.removeEventListener('admin-notification-updated', handleRealtimeAdminNotif)
+    }
   }, [])
 
   const saveReadIds = (nextIds: string[]) => {

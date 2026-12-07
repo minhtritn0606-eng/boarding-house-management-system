@@ -20,11 +20,17 @@ async function checkUserLockedStatus(userId) {
 
 async function authenticateToken(req, res, next) {
   const authHeader = req.headers.authorization || req.headers.Authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const queryToken = typeof req.query?.token === 'string' ? req.query.token.trim() : '';
+  const token =
+    authHeader && authHeader.startsWith('Bearer ')
+      ? authHeader.split(' ')[1]
+      : req.path === '/stream' && queryToken
+        ? queryToken
+        : '';
+
+  if (!token) {
     return res.status(401).json({ message: 'Authorization token missing' });
   }
-
-  const token = authHeader.split(' ')[1];
 
   try {
     const payload = jwt.verify(token, JWT_SECRET);

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
-import { authApi, setAuthToken } from '../services/api'
+import { API_BASE_URL, authApi, getAuthToken, setAuthToken } from '../services/api'
 
 export interface LandlordUser {
   id: string
@@ -55,6 +55,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.addEventListener('auth-expired', handleAuthExpired)
     return () => window.removeEventListener('auth-expired', handleAuthExpired)
   }, [])
+
+  // Kết nối luồng Realtime SSE khi đã đăng nhập (nhận thông báo & khóa tài khoản tức thì)
+  useEffect(() => {
+    if (!user) return
+    const token = getAuthToken()
+    if (!token || typeof EventSource === 'undefined') return
+
+    const streamUrl = `${API_BASE_URL}/notifications/stream?token=${encodeURIComponent(token)}`
+    const es = new EventSource(streamUrl)
+
+    es.addEventListener('notification', () => {
+      window.dispatchEvent(new Event('notification-updated'))
+    })
+
+    es.addEventListener('admin_notification', () => {
+      window.dispatchEvent(new Event('admin-notification-updated'))
+    })
+
+    es.addEventListener('account_locked', (ev) => {
+      let msg = 'Tài khoản của bạn đã bị Quản trị viên tạm khóa. Phiên đăng nhập đã kết thúc.'
+      try {
+        const data = JSON.parse((ev as MessageEvent).data || '{}')
+        if (data?.message) msg = data.message
+      } catch {}
+      es.close()
+      setAuthToken(null)
+      setUser(null)
+      window.dispatchEvent(new Event('auth-expired'))
+      try {
+        sessionStorage.setItem('auth_notice_error', msg)
+      } catch {}
+      if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+    })
+
+    return () => {
+      es.close()
+    }
+  }, [user?.id])
 
   useEffect(() => {
     try {

@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
 import { AppState } from 'react-native'
 import { mobileNotificationApi, mobileHouseApi, type AppNotification } from '../services/api'
+import {
+  configureForegroundNotificationHandler,
+  registerForExpoPushNotifications,
+  unregisterExpoPushNotifications,
+  subscribePushNotificationEvents,
+} from '../services/pushNotifications'
 import { useAuth } from './AuthContext'
 import { useBills } from './BillContext'
 import { useAppointments } from './AppointmentContext'
@@ -362,11 +368,25 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   }, [isAuthenticated])
 
   useEffect(() => {
+    configureForegroundNotificationHandler()
+  }, [])
+
+  useEffect(() => {
     if (!isAuthenticated) {
       setServerNotifications([])
+      unregisterExpoPushNotifications().catch(() => {})
       return
     }
     refreshNotifications()
+    registerForExpoPushNotifications().catch(() => {})
+
+    const unsubscribePush = subscribePushNotificationEvents({
+      onReceive: () => refreshNotifications(true),
+      onOpen: () => {
+        refreshNotifications(true)
+        setIsModalOpen(true)
+      },
+    })
 
     // Tự động cập nhật chuông thông báo mỗi 15 giây (để nhận thông báo thanh toán / lịch hẹn mới ngay lập tức)
     const interval = setInterval(() => {
@@ -381,6 +401,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     })
 
     return () => {
+      unsubscribePush()
       clearInterval(interval)
       appStateSub.remove()
     }

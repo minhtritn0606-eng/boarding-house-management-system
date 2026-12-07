@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+from meter_ocr import BatchMeterOcrPipeline, match_batch_to_rooms
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
@@ -52,6 +53,7 @@ def load_models():
 
 
 price_model, spam_model, intent_model, model_metrics = load_models()
+meter_ocr_pipeline = BatchMeterOcrPipeline(MODELS_DIR)
 
 
 class PricePredictRequest(BaseModel):
@@ -235,4 +237,33 @@ def analyze_chat(req: ChatAnalyzeRequest):
         "confidence": round(confidence, 4),
         "rankedRoomIds": ranked_room_ids,
         "modelVersion": "SelfTrained-NLP-v1.0 (Char-TFIDF LinearSVC + Cosine Similarity)",
+    }
+
+
+class BatchMeterRoomItem(BaseModel):
+    id: Any
+    roomNumber: str = ""
+    oldElectric: float = 0.0
+
+
+class BatchMeterReadRequest(BaseModel):
+    images: List[str] = []
+    rooms: List[BatchMeterRoomItem] = []
+
+
+@app.post("/api/ai/batch-read-meters")
+def batch_read_meters(req: BatchMeterReadRequest):
+    raw_results = [meter_ocr_pipeline.read_single_image(img) for img in req.images[:30]]
+    rooms_payload = [
+        {"id": r.id, "roomNumber": r.roomNumber, "oldElectric": r.oldElectric}
+        for r in req.rooms
+    ]
+    matched = match_batch_to_rooms(raw_results, rooms_payload)
+    return {
+        "modelsReady": meter_ocr_pipeline.is_ready,
+        "aiOffline": False,
+        "total": len(matched),
+        "matchedCount": sum(1 for m in matched if m["status"] == "matched"),
+        "results": matched,
+        "modelVersion": "SelfTrained-MeterOCR-YOLOv8-ONNX-v1.0",
     }

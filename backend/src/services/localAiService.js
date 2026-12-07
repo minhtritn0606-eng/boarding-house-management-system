@@ -77,8 +77,25 @@ async function analyzeChatWithLocalAI({ message, rooms, topK = 5 }) {
   }
 }
 
+async function batchReadMetersWithLocalAI({ images, rooms }) {
+  try {
+    return await postJson(
+      '/api/ai/batch-read-meters',
+      {
+        images: Array.isArray(images) ? images : [],
+        rooms: Array.isArray(rooms) ? rooms : [],
+      },
+      30000
+    );
+  } catch (err) {
+    console.warn('[Local AI Service] Batch meter OCR skipped:', err.message);
+    return null;
+  }
+}
+
 module.exports = {
   moderateWithLocalAI,
   predictRoomPriceWithLocalAI,
   analyzeChatWithLocalAI,
+  batchReadMetersWithLocalAI,
 };

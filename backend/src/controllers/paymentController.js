@@ -312,6 +312,8 @@ async function simulateWebhook(req, res) {
 }
 
 module.exports = {
+  normalizeWebhookRecords,
+  extractIncomingWebhookToken,
   handleHouseWebhook,
   handleCassoWebhook,
   getBillPaymentQr,

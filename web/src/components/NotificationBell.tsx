@@ -105,8 +105,8 @@ export default function NotificationBell() {
       window.addEventListener('notification-updated', handleUpdate)
       window.addEventListener('appointment-updated', handleUpdate)
 
-      // Cập nhật ngầm mỗi 45 giây
-      const interval = setInterval(fetchNotifications, 45000)
+      // Dự phòng đồng bộ ngầm mỗi 2 phút (cập nhật tức thì đã có luồng SSE)
+      const interval = setInterval(fetchNotifications, 120000)
 
       return () => {
         window.removeEventListener('notification-updated', handleUpdate)

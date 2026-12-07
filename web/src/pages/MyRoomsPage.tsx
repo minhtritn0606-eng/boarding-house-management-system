@@ -5,6 +5,8 @@ import { useRooms } from '../context/RoomContext'
 import { useToast } from '../context/ToastContext'
 import type { Room } from '../data/sampleRooms'
 import { appointmentApi, postApi, type ViewingAppointment } from '../services/api'
+import AppointmentsWorkspace from '../components/AppointmentsWorkspace'
+import ConfirmDialog from '../components/ConfirmDialog'
 
 function formatDisplayDate(dateStr?: string) {
   if (!dateStr) return '—'
@@ -40,6 +42,14 @@ export default function MyRoomsPage() {
   const [appointments, setAppointments] = useState<ViewingAppointment[]>([])
   const [loadingAppointments, setLoadingAppointments] = useState(false)
   const [updatingId, setUpdatingId] = useState<number | null>(null)
+  const [confirmState, setConfirmState] = useState<{
+    title: string
+    message: string
+    subMessage?: string
+    confirmLabel: string
+    onConfirm: () => Promise<void>
+  } | null>(null)
+  const [confirmLoading, setConfirmLoading] = useState(false)
 
   // Bộ lọc cho danh sách bài đăng
   const [searchQuery, setSearchQuery] = useState('')
@@ -129,6 +139,19 @@ export default function MyRoomsPage() {
     }
   }, [isAuthenticated, user?.email, location.key])
 
+  useEffect(() => {
+    if (!isAuthenticated || !user) return
+    const handleRealtimeRefresh = () => {
+      loadAppointments()
+    }
+    window.addEventListener('notification-updated', handleRealtimeRefresh)
+    window.addEventListener('appointment-updated', handleRealtimeRefresh)
+    return () => {
+      window.removeEventListener('notification-updated', handleRealtimeRefresh)
+      window.removeEventListener('appointment-updated', handleRealtimeRefresh)
+    }
+  }, [isAuthenticated, user?.email])
+
   const loadAppointments = async () => {
     try {
       setLoadingAppointments(true)
@@ -141,25 +164,44 @@ export default function MyRoomsPage() {
     }
   }
 
-  const handleStatusChange = async (id: number, newStatus: ViewingAppointment['status']) => {
+  const handleStatusChange = async (
+    id: number,
+    newStatus: ViewingAppointment['status'],
+    schedule?: { viewingDate?: string; viewingTime?: string; note?: string }
+  ) => {
     try {
       setUpdatingId(id)
-      await appointmentApi.updateAppointmentStatus(id, newStatus)
+      const res = await appointmentApi.updateAppointmentStatus(id, newStatus, schedule)
+      const updated = res?.appointment
       setAppointments((prev) =>
-        prev.map((app) => (app.id === id ? { ...app, status: newStatus } : app))
+        prev.map((app) =>
+          app.id === id
+            ? updated || {
+                ...app,
+                status: newStatus,
+                ...(schedule?.viewingDate ? { viewingDate: schedule.viewingDate } : {}),
+                ...(schedule?.viewingTime ? { viewingTime: schedule.viewingTime } : {}),
+                ...(schedule?.note !== undefined ? { note: schedule.note } : {}),
+              }
+            : app
+        )
       )
       window.dispatchEvent(new Event('appointment-updated'))
       showToast({
         type: 'success',
         title: 'Cập nhật thành công',
-        message: `Đã cập nhật trạng thái lịch hẹn sang: ${newStatus === 'confirmed'
-            ? 'Đã xác nhận'
-            : newStatus === 'completed'
-              ? 'Đã xem phòng'
-              : newStatus === 'cancelled'
-                ? 'Đã hủy'
-                : 'Chờ xác nhận'
-          }`,
+        message:
+          newStatus === 'confirmed' && schedule?.viewingDate
+            ? `Đã xác nhận & chốt lịch hẹn lúc ${schedule.viewingTime || ''} ngày ${schedule.viewingDate.split('-').reverse().join('/')}.`
+            : `Đã cập nhật trạng thái lịch hẹn sang: ${
+                newStatus === 'confirmed'
+                  ? 'Đã xác nhận'
+                  : newStatus === 'completed'
+                    ? 'Đã xem phòng'
+                    : newStatus === 'cancelled'
+                      ? 'Đã hủy'
+                      : 'Chờ xác nhận'
+              }`,
       })
     } catch (err) {
       console.error('Không thể cập nhật trạng thái:', err)
@@ -174,25 +216,34 @@ export default function MyRoomsPage() {
   }
 
   const handleDeleteAppointment = async (id: number) => {
-    if (window.confirm('Bạn có chắc chắn muốn xóa lịch hẹn này không?')) {
-      try {
-        await appointmentApi.deleteAppointment(id)
-        setAppointments((prev) => prev.filter((app) => app.id !== id))
-        window.dispatchEvent(new Event('appointment-updated'))
-        showToast({
-          type: 'info',
-          title: 'Đã xóa lịch hẹn',
-          message: 'Lịch xem phòng đã được xóa khỏi danh sách.',
-        })
-      } catch (err) {
-        console.error('Không thể xóa lịch hẹn:', err)
-        showToast({
-          type: 'error',
-          title: 'Xóa thất bại',
-          message: 'Không thể xóa lịch hẹn lúc này.',
-        })
-      }
-    }
+    const target = appointments.find((a) => a.id === id)
+    setConfirmState({
+      title: 'Xóa lịch hẹn xem phòng',
+      message: target
+        ? `Bạn có chắc chắn muốn xóa lịch hẹn của khách "${target.visitorName}" không?`
+        : 'Bạn có chắc chắn muốn xóa lịch hẹn xem phòng này không?',
+      subMessage: 'Hành động này không thể hoàn tác và dữ liệu lịch hẹn sẽ bị xóa vĩnh viễn.',
+      confirmLabel: 'Xóa lịch hẹn',
+      onConfirm: async () => {
+        try {
+          await appointmentApi.deleteAppointment(id)
+          setAppointments((prev) => prev.filter((app) => app.id !== id))
+          window.dispatchEvent(new Event('appointment-updated'))
+          showToast({
+            type: 'info',
+            title: 'Đã xóa lịch hẹn',
+            message: 'Lịch xem phòng đã được xóa khỏi danh sách.',
+          })
+        } catch (err) {
+          console.error('Không thể xóa lịch hẹn:', err)
+          showToast({
+            type: 'error',
+            title: 'Xóa thất bại',
+            message: 'Không thể xóa lịch hẹn lúc này.',
+          })
+        }
+      },
+    })
   }
 
   if (!isAuthenticated || !user) {
@@ -214,24 +265,30 @@ export default function MyRoomsPage() {
     )
   }
 
-  const handleDelete = async (id: number, title: string) => {
-    if (window.confirm(`Bạn có chắc chắn muốn xóa bài đăng "${title}" không?`)) {
-      try {
-        await deleteRoom(id)
-        setMyRooms((prev) => prev.filter((r) => r.id !== id))
-        showToast({
-          type: 'info',
-          title: 'Đã xóa bài đăng',
-          message: `Đã xóa bài đăng "${title}" thành công.`,
-        })
-      } catch (err) {
-        showToast({
-          type: 'error',
-          title: 'Xóa thất bại',
-          message: 'Không thể xóa bài đăng lúc này.',
-        })
-      }
-    }
+  const handleDelete = (id: number, title: string) => {
+    setConfirmState({
+      title: 'Xóa bài đăng phòng trọ',
+      message: `Bạn có chắc chắn muốn xóa bài đăng "${title}" không?`,
+      subMessage: 'Bài đăng sẽ bị gỡ bỏ hoàn toàn khỏi hệ thống tìm kiếm và không thể khôi phục.',
+      confirmLabel: 'Xóa bài đăng',
+      onConfirm: async () => {
+        try {
+          await deleteRoom(id)
+          setMyRooms((prev) => prev.filter((r) => r.id !== id))
+          showToast({
+            type: 'info',
+            title: 'Đã xóa bài đăng',
+            message: `Đã xóa bài đăng "${title}" thành công.`,
+          })
+        } catch (err) {
+          showToast({
+            type: 'error',
+            title: 'Xóa thất bại',
+            message: 'Không thể xóa bài đăng lúc này.',
+          })
+        }
+      },
+    })
   }
 
   const handleToggleRoomStatus = async (room: Room) => {
@@ -601,121 +658,37 @@ export default function MyRoomsPage() {
               </table>
             </div>
           )
-        ) : loadingAppointments ? (
-          <div className="my-empty-inline">
-            <p>Đang tải danh sách lịch hẹn...</p>
-          </div>
-        ) : appointments.length === 0 ? (
-          <div className="my-empty-inline">
-            <h3>Chưa có lịch hẹn xem phòng nào</h3>
-            <p>Khi khách đặt lịch xem phòng trên trang bài đăng, thông tin sẽ hiển thị tại đây.</p>
-          </div>
         ) : (
-          <div className="table-responsive">
-            <table className="my-rooms-table appointments-table">
-              <thead>
-                <tr>
-                  <th style={{ width: '15%' }}>Khách xem</th>
-                  <th style={{ width: '15%' }}>SĐT / Zalo</th>
-                  <th style={{ width: '21%' }}>Phòng quan tâm</th>
-                  <th style={{ width: '14%' }}>Lịch hẹn</th>
-                  <th style={{ width: '14%' }}>Ghi chú</th>
-                  <th style={{ width: '14%' }}>Trạng thái</th>
-                  <th style={{ width: '7%', textAlign: 'right' }}>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {appointments.map((app) => (
-                  <tr key={app.id}>
-                    <td>
-                      <strong style={{ color: '#0f172a', fontSize: '0.86rem' }}>{app.visitorName}</strong>
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
-                        <a
-                          href={`tel:${app.phone}`}
-                          style={{ color: '#0f172a', fontWeight: 600, textDecoration: 'none', fontSize: '0.84rem' }}
-                        >
-                          {app.phone}
-                        </a>
-                        <a
-                          href={`https://zalo.me/${app.phone.replace(/[^0-9]/g, '')}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn-table-zalo"
-                          title="Mở chat Zalo với khách hàng"
-                        >
-                          Nhắn Zalo
-                        </a>
-                      </div>
-                    </td>
-                    <td>
-                      <Link
-                        to={`/rooms/${app.roomId}`}
-                        className="room-cell-title"
-                        title={app.roomTitle || `Phòng #${app.roomId}`}
-                      >
-                        {app.roomTitle || `Phòng #${app.roomId}`}
-                      </Link>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 600, fontSize: '0.82rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
-                        {formatDisplayDate(app.viewingDate)}
-                      </div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748b', whiteSpace: 'nowrap', marginTop: '2px' }}>
-                        {app.viewingTime}
-                      </div>
-                    </td>
-                    <td>
-                      <div
-                        style={{
-                          fontSize: '0.8rem',
-                          color: '#475569',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          overflow: 'hidden',
-                        }}
-                        title={app.note || '—'}
-                      >
-                        {app.note || '—'}
-                      </div>
-                    </td>
-                    <td>
-                      <select
-                        value={app.status}
-                        disabled={updatingId === app.id}
-                        onChange={(e) =>
-                          handleStatusChange(
-                            app.id,
-                            e.target.value as ViewingAppointment['status']
-                          )
-                        }
-                        className={`my-app-status-select is-${app.status}`}
-                      >
-                        <option value="pending">Chờ xác nhận</option>
-                        <option value="confirmed">Đã xác nhận</option>
-                        <option value="completed">Đã xem phòng</option>
-                        <option value="cancelled">Đã hủy</option>
-                      </select>
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <button
-                        type="button"
-                        className="my-action-btn is-danger"
-                        onClick={() => handleDeleteAppointment(app.id)}
-                        title="Xóa lịch hẹn"
-                      >
-                        Xóa
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <AppointmentsWorkspace
+            appointments={appointments}
+            loading={loadingAppointments}
+            updatingId={updatingId}
+            onUpdateStatus={handleStatusChange}
+            onDelete={handleDeleteAppointment}
+          />
         )}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        subMessage={confirmState?.subMessage}
+        confirmLabel={confirmState?.confirmLabel || 'Xác nhận'}
+        variant="danger"
+        loading={confirmLoading}
+        onCancel={() => !confirmLoading && setConfirmState(null)}
+        onConfirm={async () => {
+          if (!confirmState) return
+          try {
+            setConfirmLoading(true)
+            await confirmState.onConfirm()
+            setConfirmState(null)
+          } finally {
+            setConfirmLoading(false)
+          }
+        }}
+      />
     </div>
   )
 }

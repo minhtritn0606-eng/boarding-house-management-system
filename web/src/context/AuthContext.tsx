@@ -25,6 +25,7 @@ interface AuthContextType {
     propertyAddress?: string
     propertyImage?: string
   }) => Promise<{ success: boolean; requiresApproval?: boolean; message?: string; error?: string }>
+  updateProfile: (data: { name?: string; phone?: string }) => Promise<{ success: boolean; message?: string; error?: string }>
   logout: () => void
 }
 
@@ -83,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           name: res.user.fullName || res.user.name || email.split('@')[0],
           email: res.user.email,
           phone: res.user.phone || '0905 888 999',
-          avatar: res.user.avatar || `https://api.dicebear.com/7.x/bottts/svg?seed=${res.user.email}`,
+          avatar: res.user.avatar || undefined,
           role: res.user.role || 'landlord',
           approval_status: res.user.approval_status || 'approved',
         }
@@ -148,7 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           name: res.user.fullName || data.name,
           email: res.user.email,
           phone: data.phone,
-          avatar: `https://api.dicebear.com/7.x/bottts/svg?seed=${res.user.email}`,
+          avatar: res.user.avatar || undefined,
           role: res.user.role || selectedRole,
           approval_status: 'approved',
         }
@@ -159,6 +160,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { success: true, requiresApproval: true, message: res.message }
     } catch (apiError: any) {
       return { success: false, error: apiError.message || 'Đăng ký thất bại' }
+    }
+  }
+
+  const updateProfile = async (data: {
+    name?: string
+    phone?: string
+  }): Promise<{ success: boolean; message?: string; error?: string }> => {
+    try {
+      const res = await authApi.updateProfile({
+        fullName: data.name?.trim(),
+        phone: data.phone?.trim(),
+      })
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: res?.user?.fullName || data.name?.trim() || prev.name,
+              phone:
+                res?.user?.phone !== undefined
+                  ? res.user.phone || ''
+                  : data.phone?.trim() ?? prev.phone,
+            }
+          : prev
+      )
+      return { success: true, message: res?.message || 'Cập nhật hồ sơ thành công' }
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Không thể cập nhật hồ sơ' }
     }
   }
 
@@ -174,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: !!user,
         login,
         register,
+        updateProfile,
         logout,
       }}
     >

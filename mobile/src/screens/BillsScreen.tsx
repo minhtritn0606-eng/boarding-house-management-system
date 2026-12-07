@@ -109,7 +109,6 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     banking: any
   } | null>(null)
   const [isLoadingQr, setIsLoadingQr] = useState(false)
-  const [isSimulatingPayment, setIsSimulatingPayment] = useState(false)
 
   // Collect Payment Modal State (Đồng bộ giao diện)
   const [isCollectModalOpen, setIsCollectModalOpen] = useState(false)
@@ -785,32 +784,6 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     }, 5000)
     return () => clearInterval(timer)
   }, [isQrModalOpen, qrModalBill?.id])
-
-  // Giả lập webhook thanh toán tự động (Test Mode)
-  const handleSimulateWebhook = async () => {
-    if (!qrModalBill) return
-    setIsSimulatingPayment(true)
-    try {
-      const res = await mobilePaymentApi.simulatePaymentWebhook({
-        billId: qrModalBill.id,
-        amount: qrModalBill.totalAmount,
-        description: `TEST CHUYEN TIEN ${qrInfo?.paymentCode || `HD${qrModalBill.roomNumber.replace(/[^\d]/g, '')}T${qrModalBill.month}`}`,
-      })
-
-      if (res && res.error === 0) {
-        setIsQrModalOpen(false)
-        if (refreshBills) await refreshBills()
-        await refreshNotifications()
-        showToast(`Webhook xác nhận: Đã gạch nợ ${formatVND(qrModalBill.totalAmount)} phòng ${qrModalBill.roomNumber}!`)
-      } else {
-        showToast(res?.message || 'Không thể giả lập thanh toán')
-      }
-    } catch (e: any) {
-      showToast(e?.message || 'Không thể kết nối máy chủ webhook')
-    } finally {
-      setIsSimulatingPayment(false)
-    }
-  }
 
   // Mở modal xem trước & xuất ảnh phiếu thu kèm VietQR
   const handleShareBill = (bill: BillItem) => {
@@ -1901,17 +1874,6 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                 activeOpacity={0.8}
               >
                 <Text style={styles.qrShareBtnText}>Gửi bill & QR</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.qrSimulateBtn}
-                onPress={handleSimulateWebhook}
-                disabled={isSimulatingPayment}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.qrSimulateBtnText}>
-                  {isSimulatingPayment ? 'Đang xử lý...' : 'Thử nghiệm gạch nợ Webhook'}
-                </Text>
               </TouchableOpacity>
             </View>
           </View>

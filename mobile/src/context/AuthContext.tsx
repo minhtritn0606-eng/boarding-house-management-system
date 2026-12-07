@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState } from 'react'
+import React, { createContext, useContext, useEffect, useState } from 'react'
+import { Alert } from 'react-native'
 import type { LandlordUser } from '../types'
-import { mobileAuthApi, setMobileAuthToken } from '../services/api'
+import { mobileAuthApi, setMobileAuthToken, setMobileAuthRevokedListener } from '../services/api'
 
 interface AuthContextType {
   user: LandlordUser | null
@@ -17,6 +18,7 @@ interface AuthContextType {
     propertyAddress?: string
     propertyImage?: string
   }) => Promise<{ success: boolean; requiresApproval?: boolean; message?: string; error?: string }>
+  updateProfile: (data: { name?: string; phone?: string }) => Promise<{ success: boolean; message?: string; error?: string }>
   logout: () => void
 }
 
@@ -25,6 +27,19 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<LandlordUser | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+
+  useEffect(() => {
+    setMobileAuthRevokedListener((reason, code) => {
+      setUser(null)
+      if (code === 'ACCOUNT_LOCKED') {
+        Alert.alert(
+          'Tài khoản đã bị khóa',
+          reason || 'Tài khoản của bạn đã bị Quản trị viên tạm khóa. Phiên đăng nhập đã kết thúc.'
+        )
+      }
+    })
+    return () => setMobileAuthRevokedListener(null)
+  }, [])
 
   const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
     setIsLoading(true)
@@ -132,6 +147,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  const updateProfile = async (data: {
+    name?: string
+    phone?: string
+  }): Promise<{ success: boolean; message?: string; error?: string }> => {
+    try {
+      const res = await mobileAuthApi.updateProfile({
+        fullName: data.name?.trim(),
+        phone: data.phone?.trim(),
+      })
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: res?.user?.fullName || data.name?.trim() || prev.name,
+              phone: res?.user?.phone !== undefined ? (res.user.phone || '') : (data.phone?.trim() ?? prev.phone),
+            }
+          : prev
+      )
+      return { success: true, message: res?.message || 'Đã cập nhật thông tin hồ sơ!' }
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Không thể cập nhật thông tin hồ sơ' }
+    }
+  }
+
   const logout = () => {
     setMobileAuthToken(null)
     setUser(null)
@@ -145,6 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isLoading,
         login,
         register,
+        updateProfile,
         logout,
       }}
     >

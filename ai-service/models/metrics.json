@@ -1,0 +1,25 @@
+{
+  "trained_at": "2026-12-05T17:35:20.392393",
+  "price_model": {
+    "algorithm": "RandomForestRegressor",
+    "dataset_size": 450,
+    "mae_vnd": 204399,
+    "rmse_vnd": 254897,
+    "r2_score": 0.9788
+  },
+  "spam_model": {
+    "algorithm": "TF-IDF + LogisticRegression",
+    "dataset_size": 270,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0
+  },
+  "intent_model": {
+    "algorithm": "Char-ngram TF-IDF + Calibrated LinearSVC",
+    "dataset_size": 111,
+    "num_intents": 8,
+    "accuracy": 0.8261,
+    "macro_f1": 0.7771
+  }
+}

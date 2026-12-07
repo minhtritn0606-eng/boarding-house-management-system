@@ -13,6 +13,7 @@ import LoginPage from './pages/LoginPage'
 import CreateRoomPage from './pages/CreateRoomPage'
 import EditRoomPage from './pages/EditRoomPage'
 import MyRoomsPage from './pages/MyRoomsPage'
+import SettingsPage from './pages/SettingsPage'
 import NotificationsPage from './pages/NotificationsPage'
 import AdminDashboardPage from './pages/AdminDashboardPage'
 import ChatBot from './components/ChatBot'
@@ -43,6 +44,7 @@ function UserLayout() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/create-room" element={<CreateRoomPage />} />
           <Route path="/my-rooms" element={<MyRoomsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route
             path="*"

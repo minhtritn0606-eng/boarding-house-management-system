@@ -1,5 +1,5 @@
-const { GoogleGenAI } = require('@google/genai');
 const { getPool } = require('../config/database');
+const { moderateWithLocalAI } = require('./localAiService');
 
 /**
  * Service AI Kiểm duyệt bài đăng phòng trọ thông minh
@@ -43,11 +43,20 @@ async function moderatePost(postData) {
 
   const numPrice = Number(price);
 
+  // Xác định user_id thực tế của người đăng (tránh trường hợp 1 user từng có >1 bản ghi landlords bị nhận nhầm là "người khác")
+  let currentUserId = null;
+  if (landlordId) {
+    try {
+      const [lRows] = await pool.query('SELECT user_id FROM landlords WHERE id = ? LIMIT 1', [landlordId]);
+      if (lRows.length > 0) currentUserId = lRows[0].user_id;
+    } catch (e) {}
+  }
+
   // ================= 1. KIỂM TRA TRÙNG LẶP ẢNH (Image Duplication) =================
   if (Array.isArray(images) && images.length > 0) {
     try {
       const placeholders = images.map(() => '?').join(',');
-      const queryParams = [...images, landlordId];
+      const queryParams = [...images];
       let queryStr = `
         SELECT p.id, p.title, p.price, p.address, u.full_name AS poster_name, pi.image_url
         FROM post_images pi
@@ -55,8 +64,14 @@ async function moderatePost(postData) {
         JOIN landlords l ON p.landlord_id = l.id
         JOIN users u ON l.user_id = u.id
         WHERE pi.image_url IN (${placeholders})
-          AND p.landlord_id != ?
       `;
+      if (currentUserId) {
+        queryStr += ' AND l.user_id != ?';
+        queryParams.push(currentUserId);
+      } else {
+        queryStr += ' AND p.landlord_id != ?';
+        queryParams.push(landlordId);
+      }
       if (id) {
         queryStr += ' AND p.id != ?';
         queryParams.push(id);
@@ -86,9 +101,15 @@ async function moderatePost(postData) {
         JOIN landlords l ON p.landlord_id = l.id
         JOIN users u ON l.user_id = u.id
         WHERE LOWER(TRIM(p.address)) = ?
-          AND p.landlord_id != ?
       `;
-      const queryParams = [cleanAddr, landlordId];
+      const queryParams = [cleanAddr];
+      if (currentUserId) {
+        queryStr += ' AND l.user_id != ?';
+        queryParams.push(currentUserId);
+      } else {
+        queryStr += ' AND p.landlord_id != ?';
+        queryParams.push(landlordId);
+      }
       if (id) {
         queryStr += ' AND p.id != ?';
         queryParams.push(id);
@@ -176,62 +197,33 @@ async function moderatePost(postData) {
     }
   }
 
-  // ================= 5. GỌI GOOGLE GEMINI AI PHÂN TÍCH CHUYÊN SÂU =================
-  let geminiRiskScore = 0;
+  // ================= 5. GỌI MÔ HÌNH AI TỰ HUẤN LUYỆN (PYTHON SCIKIT-LEARN) =================
+  let localAiRiskScore = 0;
   let aiSummary = '';
+  let localModelVersion = 'Hybrid-AI-v3.0 (DB Heuristic)';
 
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (apiKey && apiKey !== 'your_gemini_api_key_here') {
-    try {
-      const ai = new GoogleGenAI({ apiKey });
+  const localAiResult = await moderateWithLocalAI({
+    title,
+    description,
+    price: numPrice,
+    area,
+    district,
+    roomType,
+    amenities: postData.amenities || '',
+  });
 
-      const prompt = `Bạn là hệ thống AI chuyên gia kiểm duyệt nội dung tin đăng phòng trọ của hệ thống Boarding House Việt Nam.
-Nhiệm vụ: Phân tích bài đăng dưới đây để phát hiện các dấu hiệu: tin ảo, tin rác, mâu thuẫn thông số, lách luật đăng số điện thoại bằng chữ, hoặc lừa đảo cọc.
-
-THÔNG TIN BÀI ĐĂNG CẦN KIỂM DUYỆT:
-- Tiêu đề: "${title}"
-- Địa chỉ: "${address}, ${district}, ${city}"
-- Giá thuê: ${numPrice.toLocaleString('vi-VN')} VNĐ/tháng
-- Diện tích: ${area} m²
-- Loại phòng: ${roomType}
-- Mô tả chi tiết:
-"""${description}"""
-- Cảnh báo nghi vấn từ CSDL sơ bộ:
-${flags.length > 0 ? flags.map((f) => `- ${f}`).join('\n') : 'Không có cảnh báo CSDL.'}
-
-YÊU CẦU:
-Trả về KẾT QUẢ DUY NHẤT dưới dạng JSON (không dùng markdown backticks, không giải thích thêm):
-{
-  "additional_risk_score": (số nguyên từ 0 đến 30, đánh giá mức độ bất thường về nội dung hoặc văn phong),
-  "ai_flags": ["danh sách cảnh báo cụ thể nếu phát hiện thấy bất thường, nếu không có để mảng rỗng []"],
-  "summary": "1 câu nhận xét tổng quan ngắn gọn về độ tin cậy của bài đăng"
-}`;
-
-      const res = await Promise.race([
-        ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: prompt,
-        }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Gemini timeout')), 5000)),
-      ]);
-
-      const text = (res.text || '').trim();
-      const cleanJson = text.replace(/```json|```/g, '').trim();
-      const parsed = JSON.parse(cleanJson);
-
-      if (parsed.additional_risk_score && typeof parsed.additional_risk_score === 'number') {
-        geminiRiskScore = Math.max(0, Math.min(30, parsed.additional_risk_score));
-      }
-
-      if (Array.isArray(parsed.ai_flags) && parsed.ai_flags.length > 0) {
-        flags.push(...parsed.ai_flags);
-      }
-
-      if (parsed.summary) {
-        aiSummary = parsed.summary;
-      }
-    } catch (aiErr) {
-      console.warn('[AI Moderator] Gemini check skipped or failed:', aiErr.message);
+  if (localAiResult) {
+    if (typeof localAiResult.additionalRiskScore === 'number') {
+      localAiRiskScore = Math.max(0, Math.min(60, localAiResult.additionalRiskScore));
+    }
+    if (Array.isArray(localAiResult.flags) && localAiResult.flags.length > 0) {
+      flags.push(...localAiResult.flags);
+    }
+    if (localAiResult.summary) {
+      aiSummary = localAiResult.summary;
+    }
+    if (localAiResult.modelVersion) {
+      localModelVersion = `Hybrid-AI-v3.0 (DB Heuristic + ${localAiResult.modelVersion})`;
     }
   }
 
@@ -239,7 +231,7 @@ Trả về KẾT QUẢ DUY NHẤT dưới dạng JSON (không dùng markdown bac
   // Nguyên tắc kiểm duyệt: KHÔNG để AI tự động từ chối bài đăng chỉ dựa trên một chỉ số đơn lẻ.
   // Mọi bài đăng có dấu hiệu bất thường đều được phân loại cảnh báo và chuyển sang trạng thái chờ Admin kiểm duyệt.
   const uniqueFlags = Array.from(new Set(flags));
-  const totalRiskScore = Math.min(100, dbRiskScore + geminiRiskScore);
+  const totalRiskScore = Math.min(100, dbRiskScore + localAiRiskScore);
 
   let reviewStatus = 'approved';
   let postStatus = 'active';
@@ -270,7 +262,7 @@ Trả về KẾT QUẢ DUY NHẤT dưới dạng JSON (không dùng markdown bac
     postStatus,
     flags: uniqueFlags,
     summary: aiSummary,
-    modelVersion: 'Hybrid-AI-v2.1 (DB Heuristic + Gemini 2.5 Flash)',
+    modelVersion: localModelVersion,
   };
 }
 

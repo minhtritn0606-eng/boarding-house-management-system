@@ -54,6 +54,11 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         localStorage.removeItem('boarding_house_auth_user')
       } catch {}
       window.dispatchEvent(new Event('auth-expired'))
+      if (data.code === 'ACCOUNT_LOCKED') {
+        window.alert(
+          data.message || 'Tài khoản của bạn đã bị Quản trị viên tạm khóa. Phiên đăng nhập đã kết thúc.'
+        )
+      }
     }
     throw new Error(data.message || `Lỗi yêu cầu máy chủ (Mã: ${response.status})`)
   }
@@ -113,7 +118,14 @@ export const authApi = {
     })
   },
 
-  changePassword: async (data: { email: string; oldPassword: string; newPassword: string }) => {
+  updateProfile: async (data: { fullName?: string; phone?: string }) => {
+    return await request<{ success: boolean; message: string; user: any }>('/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+  },
+
+  changePassword: async (data: { email?: string; oldPassword: string; newPassword: string }) => {
     return await request<{ success: boolean; message: string }>('/auth/change-password', {
       method: 'POST',
       body: JSON.stringify(data),

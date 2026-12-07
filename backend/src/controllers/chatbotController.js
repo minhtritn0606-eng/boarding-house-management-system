@@ -1,5 +1,5 @@
 const { getPool } = require('../config/database');
-const { generateGeminiChatReply } = require('../services/geminiService');
+const { analyzeChatWithLocalAI } = require('../services/localAiService');
 const { listPosts } = require('../models/postModel');
 
 /**
@@ -151,38 +151,140 @@ async function handleChatbotMessage(req, res) {
       currentRoom = allRooms.find((r) => String(r.id) === String(currentRoomId)) || null;
     }
 
-    // ================= BƯỚC 3: THỬ GỌI GOOGLE GEMINI AI (RAG) =================
-    const geminiResult = await generateGeminiChatReply({
+    // ================= BƯỚC 3: GỌI MÔ HÌNH NLP TỰ HUẤN LUYỆN (PYTHON SCIKIT-LEARN) =================
+    const localAi = await analyzeChatWithLocalAI({
       message: trimmedMsg,
-      currentRoom,
-      allRooms,
+      rooms: allRooms,
+      topK: 5,
     });
 
-    if (geminiResult && geminiResult.reply) {
-      // Ghép các ID phòng mà Gemini gợi ý với thông tin chi tiết để tạo cards
-      const suggestedRooms = (geminiResult.suggestedRoomIds || [])
-        .map((id) => allRooms.find((r) => r.id === Number(id)))
-        .filter(Boolean)
-        .slice(0, 5)
-        .map((rm) => ({
-          id: rm.id,
-          title: rm.title,
-          price: Number(rm.price),
-          area: rm.area || 20,
-          houseName: rm.house_name,
-          district: rm.house_district || rm.house_city,
-          address: rm.house_address,
-          status: rm.status,
-          amenities: rm.amenities,
-          image: rm.primary_image || 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=500',
-        }));
+    if (localAi && localAi.intent && localAi.confidence >= 0.45) {
+      const intent = localAi.intent;
 
-      return res.status(200).json({
-        reply: geminiResult.reply,
-        suggestedRooms,
-        isGemini: true,
-        quickReplies: ['Phòng dưới 2 triệu', 'Phòng gần ĐH Bách Khoa', 'Phòng có điều hòa & gác lửng', 'Cách liên hệ chủ trọ'],
-      });
+      if (intent === 'greeting') {
+        return res.status(200).json({
+          reply: `Chào bạn! Tôi là **Trợ lý Tìm Phòng Trọ AI** (mô hình NLP tự huấn luyện).\n\nTôi có thể giúp bạn:\n• Tìm phòng trọ theo khoảng giá (VD: *"Phòng dưới 2 triệu"*)\n• Lọc theo quận/huyện Đà Nẵng (VD: *"Phòng ở Liên Chiểu, Hải Châu"*)\n• Tìm theo tiện ích (VD: *"Có gác lửng, điều hòa, máy giặt"*)\n• Giải đáp về đặt cọc, điện nước, cách đặt lịch xem phòng.\n\nBạn đang cần tìm phòng ở khu vực nào?`,
+          suggestedRooms: [],
+          isLocalAi: true,
+          intent,
+          confidence: localAi.confidence,
+          quickReplies: ['Phòng dưới 2 triệu', 'Phòng gần ĐH Bách Khoa', 'Phòng có gác lửng & điều hòa', 'Cách liên hệ chủ trọ'],
+        });
+      }
+
+      if (intent === 'ask_contact_booking') {
+        return res.status(200).json({
+          reply: `Để liên hệ chủ trọ hoặc hẹn xem phòng:\n\n1. **Gọi điện / Nhắn Zalo**: Mở trang chi tiết phòng và bấm nút **"Gọi điện"** hoặc **"Nhắn Zalo"** ở khung thông tin chủ trọ.\n2. **Đặt lịch xem phòng**: Điền họ tên, SĐT và ngày giờ dự kiến vào form **"Đặt lịch xem phòng"** ở trang chi tiết phòng — chủ trọ sẽ nhận thông báo ngay lập tức.`,
+          suggestedRooms: [],
+          isLocalAi: true,
+          intent,
+          confidence: localAi.confidence,
+          quickReplies: ['Tìm phòng dưới 2 triệu', 'Đặt cọc bao nhiêu?', 'Giá điện nước tính sao?'],
+        });
+      }
+
+      if (intent === 'ask_deposit_contract') {
+        return res.status(200).json({
+          reply: `**Lưu ý về đặt cọc & hợp đồng phòng trọ:**\n\n• Thông thường tiền cọc tại Đà Nẵng là **1 tháng tiền phòng**, hợp đồng từ **6 – 12 tháng**.\n• **Tuyệt đối không chuyển khoản đặt cọc trước** khi chưa đến xem phòng trực tiếp và xác minh chủ trọ.\n• Kiểm tra kỹ điều khoản hoàn cọc, giá điện nước và biên bản bàn giao nội thất trước khi ký.`,
+          suggestedRooms: [],
+          isLocalAi: true,
+          intent,
+          confidence: localAi.confidence,
+          quickReplies: ['Giá điện nước tính sao?', 'Cách liên hệ chủ trọ', 'Tìm phòng giá rẻ'],
+        });
+      }
+
+      if (intent === 'ask_utilities') {
+        return res.status(200).json({
+          reply: `**Mặt bằng chi phí điện, nước & dịch vụ tại Đà Nẵng:**\n\n• **Điện**: khoảng 3.500đ – 4.000đ/kWh (hoặc theo giá nhà nước tùy chủ trọ).\n• **Nước**: khoảng 10.000đ – 15.000đ/m³ (hoặc khoán 50.000đ – 100.000đ/người).\n• **WiFi & Rác**: thường từ 100.000đ – 150.000đ/phòng/tháng.\n\nBạn nên hỏi rõ chủ trọ khi đi xem phòng để ghi rõ vào hợp đồng nhé!`,
+          suggestedRooms: [],
+          isLocalAi: true,
+          intent,
+          confidence: localAi.confidence,
+          quickReplies: ['Đặt cọc bao nhiêu?', 'Tìm phòng dưới 2 triệu', 'Phòng có điều hòa'],
+        });
+      }
+
+      if (intent === 'ask_create_post') {
+        return res.status(200).json({
+          reply: `**Cách đăng tin cho thuê phòng trọ:**\n\n1. Đăng nhập tài khoản **Chủ trọ** hoặc **Người đăng bài**.\n2. Bấm nút **"Đăng tin"** trên thanh điều hướng.\n3. Điền đầy đủ thông tin phòng, chọn vị trí và tải ảnh thật lên.\n4. Hệ thống **AI Kiểm duyệt tự huấn luyện** sẽ tự động chấm điểm tin cậy — tin hợp lệ sẽ xuất bản ngay, tin có dấu hiệu bất thường sẽ chuyển Quản trị viên xác minh.`,
+          suggestedRooms: [],
+          isLocalAi: true,
+          intent,
+          confidence: localAi.confidence,
+          quickReplies: ['Tìm phòng trọ Đà Nẵng', 'Cách liên hệ chủ trọ'],
+        });
+      }
+
+      if (intent === 'ask_thanks_bye') {
+        return res.status(200).json({
+          reply: `Cảm ơn bạn đã sử dụng **Trợ lý Tìm Phòng Trọ AI**! Chúc bạn sớm tìm được căn phòng ưng ý tại Đà Nẵng. Khi nào cần hỗ trợ cứ nhắn cho tôi nhé!`,
+          suggestedRooms: [],
+          isLocalAi: true,
+          intent,
+          confidence: localAi.confidence,
+          quickReplies: ['Tìm phòng dưới 2 triệu', 'Phòng ở Liên Chiểu'],
+        });
+      }
+
+      if (intent === 'ask_current_room' && currentRoom) {
+        const formattedPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(currentRoom.price);
+        const locationLabel = currentRoom.house_name || currentRoom.house_district || currentRoom.house_city || 'Đà Nẵng';
+        let reply = `Thông tin phòng **"${currentRoom.title}"** tại **${locationLabel}** (${currentRoom.house_address}):\n\n`;
+        reply += `• **Giá thuê**: ${formattedPrice}/tháng (Diện tích ~${currentRoom.area || 20}m²)\n`;
+        reply += `• **Chủ trọ**: ${currentRoom.landlord_name} - SĐT: **${currentRoom.landlord_phone || 'Chưa cập nhật'}**\n`;
+        reply += `• **Tiện ích**: ${currentRoom.amenities || 'Đầy đủ tiện nghi cơ bản'}\n`;
+        reply += `• **Trạng thái**: ${currentRoom.status === 'rented' ? 'Đã có khách thuê' : 'Còn phòng'}\n\n`;
+        reply += `Bạn có thể bấm **"Đặt lịch xem phòng"** hoặc gọi/nhắn Zalo trực tiếp cho chủ trọ nhé!`;
+
+        return res.status(200).json({
+          reply,
+          suggestedRooms: [],
+          isLocalAi: true,
+          intent,
+          confidence: localAi.confidence,
+          quickReplies: ['Giá điện nước tính sao?', 'Đặt cọc bao nhiêu?', 'Tìm phòng tương tự'],
+        });
+      }
+
+      if (intent === 'search_room' && Array.isArray(localAi.rankedRoomIds) && localAi.rankedRoomIds.length > 0) {
+        // Kết hợp lọc tiêu chí cứng (giá/quận) nếu có + xếp hạng tương đồng TF-IDF Cosine từ AI Service
+        const criteriaCheck = analyzeQuery(trimmedMsg);
+        let semanticRooms = localAi.rankedRoomIds
+          .map((id) => allRooms.find((r) => Number(r.id) === Number(id)))
+          .filter(Boolean);
+
+        if (criteriaCheck.minPrice !== null) {
+          semanticRooms = semanticRooms.filter((r) => Number(r.price) >= criteriaCheck.minPrice);
+        }
+        if (criteriaCheck.maxPrice !== null) {
+          semanticRooms = semanticRooms.filter((r) => Number(r.price) <= criteriaCheck.maxPrice);
+        }
+
+        if (semanticRooms.length > 0) {
+          const suggestedRooms = semanticRooms.slice(0, 5).map((rm) => ({
+            id: rm.id,
+            title: rm.title,
+            price: Number(rm.price),
+            area: rm.area || 20,
+            houseName: rm.house_name,
+            district: rm.house_district || rm.house_city,
+            address: rm.house_address,
+            status: rm.status,
+            amenities: rm.amenities,
+            image: rm.primary_image || 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=500',
+          }));
+
+          return res.status(200).json({
+            reply: `Mô hình AI đã phân tích nhu cầu và tìm thấy **${suggestedRooms.length} phòng trọ phù hợp nhất** với yêu cầu của bạn:`,
+            suggestedRooms,
+            isLocalAi: true,
+            intent,
+            confidence: localAi.confidence,
+            quickReplies: ['Phòng dưới 2 triệu', 'Phòng có điều hòa & gác lửng', 'Đặt cọc bao nhiêu?'],
+          });
+        }
+      }
     }
 
     // ================= BƯỚC 4: FALLBACK SANG RULE-BASED DATABASE MATCHING =================

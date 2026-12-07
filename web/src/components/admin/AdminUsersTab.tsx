@@ -127,13 +127,14 @@ export default function AdminUsersTab({
                               width: '34px',
                               height: '34px',
                               borderRadius: '50%',
-                              background: '#0f172a',
-                              color: '#fff',
+                              background: '#2563eb',
+                              color: '#ffffff',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
                               fontWeight: '700',
                               fontSize: '0.76rem',
+                              letterSpacing: '0.02em',
                               flexShrink: 0,
                             }}
                           >

@@ -1,0 +1,81 @@
+{
+  "intents": [
+    {
+      "tag": "greeting",
+      "patterns": [
+        "xin chào", "chào bạn", "hello", "hi", "chào shop", "chào trợ lý",
+        "alo", "có ai ở đó không", "chao ban", "xin chao", "hey", "chào buổi sáng",
+        "chào buổi tối", "bạn có thể giúp gì cho tôi", "ban giup gi duoc cho toi",
+        "hướng dẫn sử dụng", "bắt đầu tìm phòng"
+      ]
+    },
+    {
+      "tag": "search_room",
+      "patterns": [
+        "tìm phòng trọ", "tìm phòng giá rẻ", "phòng dưới 2 triệu", "phòng từ 2 đến 3 triệu",
+        "phòng ở liên chiểu", "phòng ở hải châu", "phòng ở ngũ hành sơn", "phòng ở sơn trà",
+        "phòng ở thanh khê", "phòng ở cẩm lệ", "phòng gần đại học bách khoa",
+        "phòng gần đh kinh tế", "phòng gần đại học sư phạm", "phòng gần biển mỹ khê",
+        "phòng có điều hòa gác lửng", "phòng full nội thất", "phòng cho sinh viên",
+        "tìm studio đà nẵng", "tim phong tro da nang", "tim phong duoi 2tr",
+        "phong co may lanh", "phong co ban cong", "phong o ghep", "can tim phong",
+        "gợi ý phòng trọ đẹp", "có phòng nào trống không", "co phong nao con trong khong",
+        "phòng không chung chủ giờ giấc tự do", "phòng nuôi thú cưng được không"
+      ]
+    },
+    {
+      "tag": "ask_current_room",
+      "patterns": [
+        "phòng này giá bao nhiêu", "phòng này còn trống không", "phòng này có điều hòa không",
+        "chủ trọ phòng này tên gì", "số điện thoại chủ phòng này", "địa chỉ phòng này ở đâu",
+        "phong nay gia sao", "phong nay con khong", "o day co may giat khong",
+        "tóm tắt thông tin phòng này", "phòng này bao nhiêu mét vuông", "giá này đã bao gồm điện nước chưa"
+      ]
+    },
+    {
+      "tag": "ask_contact_booking",
+      "patterns": [
+        "cách liên hệ chủ trọ", "làm sao đặt lịch xem phòng", "muốn đi xem phòng",
+        "hẹn xem phòng như thế nào", "gọi chủ trọ ở đâu", "nhắn zalo chủ trọ",
+        "dat lich xem phong", "cach hen xem phong", "lien he chu tro",
+        "tôi muốn xem phòng trực tiếp", "có cần đăng nhập để đặt lịch không",
+        "đặt lịch hẹn xem phòng"
+      ]
+    },
+    {
+      "tag": "ask_deposit_contract",
+      "patterns": [
+        "đặt cọc bao nhiêu", "tiền cọc phòng trọ", "hợp đồng thuê tối thiểu mấy tháng",
+        "cần lưu ý gì khi ký hợp đồng", "thủ tục thuê phòng", "dat coc bao nhieu",
+        "hop dong thue phong", "thu tuc thue tro", "có cần đặt cọc trước khi xem phòng không",
+        "cọc 1 tháng hay 2 tháng", "chuyển khoản cọc có an toàn không"
+      ]
+    },
+    {
+      "tag": "ask_utilities",
+      "patterns": [
+        "giá điện nước tính sao", "điện nước bao nhiêu một chữ", "phí wifi rác bao nhiêu",
+        "tiền điện nước đà nẵng", "gia dien nuoc", "dien bao nhieu 1 kwh",
+        "nuoc bao nhieu 1 khoi", "có tính phí gửi xe không", "phí dịch vụ hàng tháng",
+        "giá điện nhà nước hay giá kinh doanh"
+      ]
+    },
+    {
+      "tag": "ask_create_post",
+      "patterns": [
+        "cách đăng tin cho thuê phòng", "tôi muốn đăng bài cho thuê trọ",
+        "đăng tin có mất phí không", "làm sao để trở thành chủ trọ",
+        "cach dang tin phong tro", "dang bai cho thue", "bài đăng bao lâu được duyệt",
+        "tại sao bài đăng của tôi bị chờ duyệt", "quản lý bài đăng ở đâu"
+      ]
+    },
+    {
+      "tag": "ask_thanks_bye",
+      "patterns": [
+        "cảm ơn bạn", "cảm ơn nhiều", "thanks", "thank you", "tạm biệt",
+        "ok cảm ơn", "cam on ban", "cam on nhieu", "bye", "hẹn gặp lại",
+        "rất hữu ích cảm ơn"
+      ]
+    }
+  ]
+}

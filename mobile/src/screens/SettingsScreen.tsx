@@ -29,7 +29,7 @@ interface SettingsScreenProps {
 type ModalType = 'none' | 'account' | 'house' | 'banking' | 'notification' | 'appInfo' | 'password' | 'utilities'
 
 export default function SettingsScreen({ onNavigateTab, onNavigateBack }: SettingsScreenProps) {
-  const { user, logout } = useAuth()
+  const { user, logout, updateProfile } = useAuth()
   const { rooms, branches, refreshRooms } = useRooms()
   const { utilitySettings, updateUtilitySettings } = useBills()
   const { notificationPrefs, updateNotificationPrefs } = useNotifications()
@@ -59,6 +59,28 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
   // 1. Tài khoản & Hồ sơ chủ trọ
   const [ownerName, setOwnerName] = useState(user?.name || '')
   const [ownerPhone, setOwnerPhone] = useState(user?.phone || '')
+  const [isSavingProfile, setIsSavingProfile] = useState(false)
+
+  useEffect(() => {
+    setOwnerName(user?.name || '')
+    setOwnerPhone(user?.phone || '')
+  }, [user?.name, user?.phone])
+
+  const handleSaveProfile = async () => {
+    if (!ownerName.trim()) {
+      showToast('Vui lòng nhập họ và tên!')
+      return
+    }
+    setIsSavingProfile(true)
+    const res = await updateProfile({ name: ownerName.trim(), phone: ownerPhone.trim() })
+    setIsSavingProfile(false)
+    if (res.success) {
+      showToast(res.message || 'Đã cập nhật thông tin hồ sơ!')
+      setActiveModal('none')
+    } else {
+      showToast(res.error || 'Không thể cập nhật hồ sơ.')
+    }
+  }
 
   // 2. Thông tin cơ sở trọ (Đồng bộ trực tiếp từ bảng boarding_houses trong MySQL)
   const primaryHouse = branches.length > 0 ? branches[0] : null
@@ -534,9 +556,12 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.modalSubmitBtn}
-                onPress={() => handleSaveModal('Đã cập nhật thông tin hồ sơ!')}
+                onPress={handleSaveProfile}
+                disabled={isSavingProfile}
               >
-                <Text style={styles.modalSubmitText}>Lưu thay đổi</Text>
+                <Text style={styles.modalSubmitText}>
+                  {isSavingProfile ? 'Đang lưu...' : 'Lưu thay đổi'}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>

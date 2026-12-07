@@ -152,15 +152,14 @@ export default function MyRoomsPage() {
       showToast({
         type: 'success',
         title: 'Cập nhật thành công',
-        message: `Đã cập nhật trạng thái lịch hẹn sang: ${
-          newStatus === 'confirmed'
+        message: `Đã cập nhật trạng thái lịch hẹn sang: ${newStatus === 'confirmed'
             ? 'Đã xác nhận'
             : newStatus === 'completed'
               ? 'Đã xem phòng'
               : newStatus === 'cancelled'
                 ? 'Đã hủy'
                 : 'Chờ xác nhận'
-        }`,
+          }`,
       })
     } catch (err) {
       console.error('Không thể cập nhật trạng thái:', err)

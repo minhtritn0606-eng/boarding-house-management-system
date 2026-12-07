@@ -345,10 +345,60 @@ async function resetPassword(req, res) {
   }
 }
 
+async function updateProfile(req, res) {
+  try {
+    const userId = req.user?.id;
+    const targetEmail = req.user?.email;
+    if (!userId && !targetEmail) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập để cập nhật hồ sơ' });
+    }
+
+    const fullName = req.body.fullName !== undefined ? String(req.body.fullName).trim() : undefined;
+    const phone = req.body.phone !== undefined ? String(req.body.phone).trim() : undefined;
+
+    if (fullName !== undefined && !fullName) {
+      return res.status(400).json({ message: 'Họ tên không được để trống' });
+    }
+
+    const pool = await getPool();
+    const fields = [];
+    const values = [];
+    if (fullName !== undefined) {
+      fields.push('full_name = ?');
+      values.push(fullName);
+    }
+    if (phone !== undefined) {
+      fields.push('phone = ?');
+      values.push(phone || null);
+    }
+
+    if (fields.length > 0) {
+      if (userId) {
+        values.push(userId);
+        await pool.query(`UPDATE users SET ${fields.join(', ')} WHERE id = ?`, values);
+      } else {
+        values.push(targetEmail.toLowerCase());
+        await pool.query(`UPDATE users SET ${fields.join(', ')} WHERE LOWER(email) = ?`, values);
+      }
+    }
+
+    const updatedUser = targetEmail ? await findUserByEmail(targetEmail) : null;
+    return res.status(200).json({
+      success: true,
+      message: 'Cập nhật hồ sơ thành công',
+      user: updatedUser ? toPublicUser(updatedUser) : { id: userId, email: targetEmail, fullName, phone },
+    });
+  } catch (error) {
+    console.error('Update profile error:', error);
+    return res.status(500).json({ message: 'Không thể cập nhật hồ sơ', error: error.message });
+  }
+}
+
 module.exports = {
   register,
   login,
   changePassword,
   forgotPassword,
   resetPassword,
+  updateProfile,
 };

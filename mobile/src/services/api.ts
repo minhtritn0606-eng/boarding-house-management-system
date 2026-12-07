@@ -72,6 +72,13 @@ export const getApiBaseUrl = () => {
   return customApiUrl || getDefaultHost()
 }
 
+type AuthRevokedListener = (reason?: string, code?: string) => void
+let authRevokedListener: AuthRevokedListener | null = null
+
+export const setMobileAuthRevokedListener = (listener: AuthRevokedListener | null) => {
+  authRevokedListener = listener
+}
+
 export const setMobileAuthToken = (token: string | null) => {
   currentAuthToken = token
 }
@@ -102,6 +109,12 @@ async function mobileRequest<T>(endpoint: string, options: RequestInit = {}): Pr
     const data = await response.json().catch(() => ({}))
 
     if (!response.ok) {
+      if (response.status === 401 && token && !endpoint.startsWith('/auth/login')) {
+        setMobileAuthToken(null)
+        if (authRevokedListener) {
+          authRevokedListener(data.message, data.code)
+        }
+      }
       throw new Error(data.message || `Lỗi yêu cầu máy chủ (${response.status})`)
     }
 
@@ -143,6 +156,13 @@ export const mobileAuthApi = {
       setMobileAuthToken(res.token)
     }
     return res
+  },
+
+  updateProfile: async (data: { fullName?: string; phone?: string }) => {
+    return await mobileRequest<{ success: boolean; message: string; user: any }>('/auth/profile', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
   },
 
   changePassword: async (data: { email: string; oldPassword: string; newPassword: string }) => {

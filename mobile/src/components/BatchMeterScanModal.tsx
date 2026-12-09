@@ -134,7 +134,7 @@ export default function BatchMeterScanModal({
       if (!response.modelsReady) {
         setNoticeBanner(
           response.message ||
-            'Chưa có trọng số YOLO tự train (meter_region.onnx & meter_digits.onnx). Bạn vẫn có thể chọn phòng và nhập số điện nhanh ngay bên dưới.'
+            'Chưa sẵn sàng mô hình AI (meter_region.onnx + PaddleOCR). Bạn vẫn có thể chọn phòng và nhập số điện nhanh ngay bên dưới.'
         )
       }
 

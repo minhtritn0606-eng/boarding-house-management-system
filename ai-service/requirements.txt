@@ -6,4 +6,7 @@ joblib>=1.4.0
 pydantic>=2.9.0
 numpy>=1.26.0
 pillow>=10.0.0
+opencv-python>=4.10.0
 onnxruntime>=1.19.0
+paddlepaddle>=2.6.0
+paddleocr>=2.8.0

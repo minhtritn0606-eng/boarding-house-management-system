@@ -85,10 +85,10 @@ async function batchReadMetersWithLocalAI({ images, rooms }) {
         images: Array.isArray(images) ? images : [],
         rooms: Array.isArray(rooms) ? rooms : [],
       },
-      30000
+      120000
     );
   } catch (err) {
-    console.warn('[Local AI Service] Batch meter OCR skipped:', err.message);
+    console.warn('[Local AI Service] Batch meter OCR failed:', err.name, err.message);
     return null;
   }
 }

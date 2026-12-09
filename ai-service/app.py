@@ -265,5 +265,5 @@ def batch_read_meters(req: BatchMeterReadRequest):
         "total": len(matched),
         "matchedCount": sum(1 for m in matched if m["status"] == "matched"),
         "results": matched,
-        "modelVersion": "SelfTrained-MeterOCR-YOLOv8-ONNX-v1.0",
+        "modelVersion": "SelfTrained-YOLOv8n + OpenCV-CLAHE + PaddleOCR v2.0",
     }

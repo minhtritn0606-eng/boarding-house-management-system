@@ -22,6 +22,7 @@ interface BillReceiptImageModalProps {
   bill: BillItem | null
   houseName: string
   houseAddress?: string
+  waterUnit?: 'm3' | 'person'
   onClose: () => void
   onShareTextFallback?: (bill: BillItem) => void
   onShowToast?: (msg: string) => void
@@ -44,6 +45,7 @@ export default function BillReceiptImageModal({
   bill,
   houseName,
   houseAddress,
+  waterUnit = 'm3',
   onClose,
   onShareTextFallback,
   onShowToast,
@@ -252,10 +254,12 @@ export default function BillReceiptImageModal({
                   <View style={styles.tableRow}>
                     <View style={styles.tableColLeft}>
                       <Text style={styles.rowTitle}>Nước sinh hoạt</Text>
-                      <Text style={styles.rowSub}>
-                        {bill.oldWaterMeter} → {bill.newWaterMeter} ({bill.waterUsage} m³ ×{' '}
-                        {formatVND(bill.waterRate)})
-                      </Text>
+                      {!(waterUnit === 'person' && bill.oldWaterMeter === 0) && (
+                        <Text style={styles.rowSub}>
+                          {bill.oldWaterMeter} → {bill.newWaterMeter} ({bill.waterUsage} m³ ×{' '}
+                          {formatVND(bill.waterRate)})
+                        </Text>
+                      )}
                     </View>
                     <Text style={styles.rowAmount}>{formatVND(bill.waterAmount)}</Text>
                   </View>

@@ -278,13 +278,14 @@ async function askLandlordAssistantHandler(req, res) {
         : Number(b.month) === ctx.month && Number(b.year) === ctx.year
     );
 
-    // Follow-up context resolution: if user asks "số điện thoại?", "đóng tiền chưa?", "cọc bao nhiêu?" right after asking about a room
+    // Follow-up context resolution: if user asks "số điện thoại?", "đóng tiền chưa?", "cọc bao nhiêu?", "đã đóng rồi" right after asking about a room
     const isRoomFollowUp =
       !roomQueryDigits &&
       Boolean(prevContext?.lastRoom) &&
       hasAny(norm, [
         'sdt', 'so dien thoai', 'lien he', 'dong tien chua', 'thanh toan chua',
         'coc bao nhieu', 'tien coc', 'het han khi nao', 'gia bao nhieu', 'soan tin', 'nhac no',
+        'dong tien roi', 'da dong tien', 'da thu tien', 'chuyen khoan roi', 'gach no', 'xac nhan thu', 'thanh toan roi',
       ]);
     if (isRoomFollowUp) {
       roomQueryDigits = prevContext.lastRoom;
@@ -317,18 +318,143 @@ async function askLandlordAssistantHandler(req, res) {
         }
 
         const name = tenant?.name || bill.tenantName || 'bạn';
+        const phone = String(tenant?.phone || bill.tenantPhone || '').replace(/[^\d]/g, '');
         const draft =
           `Chào ${name}, mình gửi nhắc nhẹ tiền phòng ${bill.roomNumber} tháng ${bill.month}/${bill.year} là ${formatVND(bill.totalAmount)} (hạn nộp ${formatDisplayDate(bill.dueDate)}). ` +
           `Khi nào tiện bạn sắp xếp chuyển khoản hoặc gửi mình nhé. Cảm ơn bạn nhiều!`;
 
+        const quickActions = [
+          {
+            id: `copy-reminder-${bill.id}`,
+            type: 'copy_text',
+            label: 'Sao chép tin nhắn',
+            tone: 'neutral',
+            text: draft,
+          },
+        ];
+        if (phone.length >= 8) {
+          quickActions.push({
+            id: `zalo-reminder-${bill.id}`,
+            type: 'open_zalo',
+            label: 'Mở Zalo gửi khách',
+            tone: 'primary',
+            phone,
+            text: draft,
+          });
+          quickActions.push({
+            id: `call-reminder-${bill.id}`,
+            type: 'call_phone',
+            label: 'Gọi khách',
+            tone: 'neutral',
+            phone,
+          });
+        }
+
         return res.status(200).json({
           intent: 'DRAFT_REMINDER',
           answer: `Gợi ý tin nhắn gửi khách phòng ${bill.roomNumber}:\n\n"${draft}"`,
+          quickActions,
           actionTab: 'bills',
           actionLabel: 'Mở trang Hóa đơn',
           context: { lastRoom: targetDigits, lastMonth: ctx.month, lastYear: ctx.year, lastIntent: 'DRAFT_REMINDER' },
         });
       }
+    }
+
+    // 1B. ONE-TAP MARK BILL AS PAID (VD: "Phòng 101 vừa đóng tiền", "P.202 chuyển khoản rồi", "Gạch nợ phòng 103")
+    if (
+      hasAny(norm, [
+        'dong tien roi', 'da dong tien', 'da thu tien', 'da chuyen khoan',
+        'chuyen khoan roi', 'gach no', 'xac nhan thu', 'thu tien phong',
+        'danh dau da thu', 'thanh toan roi', 'vua dong tien',
+      ])
+    ) {
+      const targetDigits = roomQueryDigits || prevContext?.lastRoom;
+      if (!targetDigits) {
+        return res.status(200).json({
+          intent: 'MARK_BILL_PAID',
+          answer: 'Bạn muốn gạch nợ cho phòng nào? Hãy nhắn kèm số phòng (VD: "Phòng 101 vừa đóng tiền").',
+          context: prevContext,
+        });
+      }
+
+      const unpaidBill =
+        periodBills.find((b) => normalizeRoomNum(b.roomNumber) === targetDigits && b.status !== 'paid') ||
+        bills.find((b) => normalizeRoomNum(b.roomNumber) === targetDigits && b.status !== 'paid');
+
+      if (!unpaidBill) {
+        return res.status(200).json({
+          intent: 'MARK_BILL_PAID',
+          answer: `Phòng ${targetDigits} hiện không có hóa đơn nào chưa thanh toán.`,
+          actionTab: 'bills',
+          actionLabel: 'Xem danh sách Hóa đơn',
+          context: { lastRoom: targetDigits, lastMonth: ctx.month, lastYear: ctx.year, lastIntent: 'MARK_BILL_PAID' },
+        });
+      }
+
+      const mentionsBanking = hasAny(norm, ['chuyen khoan', 'ck', 'bank', 'qr']);
+      const mentionsCash = hasAny(norm, ['tien mat']);
+      const quickActions = [];
+
+      if (mentionsBanking) {
+        quickActions.push({
+          id: `pay-bank-${unpaidBill.id}`,
+          type: 'mark_bill_paid',
+          label: 'Xác nhận đã thu (Chuyển khoản)',
+          tone: 'success',
+          billId: unpaidBill.id,
+          roomNumber: unpaidBill.roomNumber,
+          amount: Number(unpaidBill.totalAmount) || 0,
+          paymentMethod: 'banking',
+        });
+      } else if (mentionsCash) {
+        quickActions.push({
+          id: `pay-cash-${unpaidBill.id}`,
+          type: 'mark_bill_paid',
+          label: 'Xác nhận đã thu (Tiền mặt)',
+          tone: 'success',
+          billId: unpaidBill.id,
+          roomNumber: unpaidBill.roomNumber,
+          amount: Number(unpaidBill.totalAmount) || 0,
+          paymentMethod: 'cash',
+        });
+      } else {
+        quickActions.push(
+          {
+            id: `pay-cash-${unpaidBill.id}`,
+            type: 'mark_bill_paid',
+            label: 'Thu tiền mặt',
+            tone: 'success',
+            billId: unpaidBill.id,
+            roomNumber: unpaidBill.roomNumber,
+            amount: Number(unpaidBill.totalAmount) || 0,
+            paymentMethod: 'cash',
+          },
+          {
+            id: `pay-bank-${unpaidBill.id}`,
+            type: 'mark_bill_paid',
+            label: 'Thu chuyển khoản',
+            tone: 'primary',
+            billId: unpaidBill.id,
+            roomNumber: unpaidBill.roomNumber,
+            amount: Number(unpaidBill.totalAmount) || 0,
+            paymentMethod: 'banking',
+          }
+        );
+      }
+
+      return res.status(200).json({
+        intent: 'MARK_BILL_PAID',
+        answer: `Xác nhận thu tiền hóa đơn **${unpaidBill.roomNumber}** (Tháng ${unpaidBill.month}/${unpaidBill.year}) của khách **${unpaidBill.tenantName || 'Khách thuê'}**?\nBấm nút bên dưới để gạch nợ ngay.`,
+        highlights: [
+          { label: 'Phòng / Kỳ', value: `${unpaidBill.roomNumber} • T${unpaidBill.month}/${unpaidBill.year}`, tone: 'neutral' },
+          { label: 'Số tiền thu', value: formatVND(unpaidBill.totalAmount), tone: 'success' },
+        ],
+        quickActions,
+        actionTab: 'bills',
+        actionLabel: 'Mở trang Hóa đơn',
+        context: { lastRoom: targetDigits, lastMonth: unpaidBill.month, lastYear: unpaidBill.year, lastIntent: 'MARK_BILL_PAID' },
+      });
     }
 
     // 2. SPECIFIC ROOM LOOKUP (with natural follow-up support)
@@ -352,9 +478,17 @@ async function askLandlordAssistantHandler(req, res) {
 
       // Focused follow-up answers if user asked something very specific about this room
       if (hasAny(norm, ['sdt', 'so dien thoai', 'lien he']) && matchedTenant) {
+        const cleanPhone = String(matchedTenant.phone || '').replace(/[^\d]/g, '');
+        const phoneActions = cleanPhone.length >= 8
+          ? [
+              { id: `call-room-${roomQueryDigits}`, type: 'call_phone', label: 'Gọi khách', tone: 'primary', phone: cleanPhone },
+              { id: `zalo-room-${roomQueryDigits}`, type: 'open_zalo', label: 'Nhắn Zalo', tone: 'neutral', phone: cleanPhone },
+            ]
+          : [];
         return res.status(200).json({
           intent: 'ROOM_LOOKUP',
           answer: `Khách phòng ${roomLabel} là ${matchedTenant.name}, số điện thoại: ${matchedTenant.phone || 'chưa cập nhật'}.`,
+          quickActions: phoneActions,
           context: nextCtx,
         });
       }
@@ -389,6 +523,30 @@ async function askLandlordAssistantHandler(req, res) {
         lines.push(`• Hóa đơn ${periodLabel}: Chưa lập`);
       }
 
+      const roomQuickActions = [];
+      if (matchedBill && matchedBill.status !== 'paid') {
+        roomQuickActions.push({
+          id: `pay-room-cash-${matchedBill.id}`,
+          type: 'mark_bill_paid',
+          label: 'Xác nhận đã thu (Tiền mặt)',
+          tone: 'success',
+          billId: matchedBill.id,
+          roomNumber: matchedBill.roomNumber,
+          amount: Number(matchedBill.totalAmount) || 0,
+          paymentMethod: 'cash',
+        });
+      }
+      const roomPhone = String(matchedTenant?.phone || matchedBill?.tenantPhone || '').replace(/[^\d]/g, '');
+      if (roomPhone.length >= 8) {
+        roomQuickActions.push({
+          id: `call-room-info-${roomQueryDigits}`,
+          type: 'call_phone',
+          label: 'Gọi khách',
+          tone: 'neutral',
+          phone: roomPhone,
+        });
+      }
+
       return res.status(200).json({
         intent: 'ROOM_LOOKUP',
         answer: lines.join('\n'),
@@ -400,6 +558,7 @@ async function askLandlordAssistantHandler(req, res) {
             tone: matchedBill?.status === 'paid' ? 'success' : 'danger',
           },
         ],
+        quickActions: roomQuickActions.length > 0 ? roomQuickActions : undefined,
         actionTab: matchedBill && matchedBill.status !== 'paid' ? 'bills' : 'rooms',
         actionLabel: matchedBill && matchedBill.status !== 'paid' ? 'Mở trang Hóa đơn' : 'Mở trang Phòng trọ',
         context: nextCtx,
@@ -424,9 +583,18 @@ async function askLandlordAssistantHandler(req, res) {
           t.rentEndDate ? `• Hạn hợp đồng: ${formatDisplayDate(t.rentEndDate)}` : null,
         ].filter(Boolean);
 
+        const tPhone = String(t.phone || '').replace(/[^\d]/g, '');
+        const tenantQuickActions = tPhone.length >= 8
+          ? [
+              { id: `call-tenant-${t.id || rDigits}`, type: 'call_phone', label: 'Gọi khách', tone: 'primary', phone: tPhone },
+              { id: `zalo-tenant-${t.id || rDigits}`, type: 'open_zalo', label: 'Nhắn Zalo', tone: 'neutral', phone: tPhone },
+            ]
+          : undefined;
+
         return res.status(200).json({
           intent: 'TENANT_LOOKUP',
           answer: details.join('\n'),
+          quickActions: tenantQuickActions,
           actionTab: 'tenants',
           actionLabel: 'Mở trang Khách thuê',
           context: { lastRoom: rDigits, lastMonth: ctx.month, lastYear: ctx.year, lastIntent: 'TENANT_LOOKUP' },
@@ -765,6 +933,29 @@ async function askLandlordAssistantHandler(req, res) {
       );
       if (matched.length > 6) lines.push(`... và ${matched.length - 6} lịch hẹn khác.`);
 
+      const aptQuickActions = [];
+      matched.slice(0, 4).forEach((a) => {
+        if (a.status === 'pending' && a.id) {
+          aptQuickActions.push({
+            id: `confirm-apt-${a.id}`,
+            type: 'confirm_appointment',
+            label: `Xác nhận: ${a.visitorName}`,
+            tone: 'success',
+            appointmentId: a.id,
+          });
+        }
+        const aptPhone = String(a.visitorPhone || a.phone || '').replace(/[^\d]/g, '');
+        if (aptPhone.length >= 8) {
+          aptQuickActions.push({
+            id: `call-apt-${a.id || aptPhone}`,
+            type: 'call_phone',
+            label: `Gọi ${a.visitorName}`,
+            tone: 'neutral',
+            phone: aptPhone,
+          });
+        }
+      });
+
       return res.status(200).json({
         intent: 'APPOINTMENTS',
         answer: `Có ${matched.length} lịch hẹn ${scopeLabel}:\n${lines.join('\n')}`,
@@ -772,6 +963,7 @@ async function askLandlordAssistantHandler(req, res) {
           { label: 'Tổng lịch hẹn', value: `${matched.length} lịch`, tone: 'neutral' },
           { label: 'Xác nhận / Chờ', value: `${confirmedCount} / ${pendingCount}`, tone: pendingCount > 0 ? 'warning' : 'success' },
         ],
+        quickActions: aptQuickActions.length > 0 ? aptQuickActions : undefined,
         actionTab: 'appointments',
         actionLabel: 'Mở trang Lịch hẹn',
         context: { lastMonth: ctx.month, lastYear: ctx.year, lastIntent: 'APPOINTMENTS' },

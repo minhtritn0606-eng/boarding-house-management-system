@@ -1,15 +1,29 @@
 # Dependencies
 node_modules/
+.expo/
 
 # Build outputs
-/dist/
-/build/
-/.next/
+dist/
+build/
+.next/
 
 # Environment files
 .env
 .env.local
 .env.*.local
+
+# Python & AI Service
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+runs/
+ai-service/runs_meter/
+ai-service/yolov8n.pt
+ai-service/dataset/meter_region/
+ai-service/dataset/meter_digits/
+*.cache
 
 # System files
 .DS_Store

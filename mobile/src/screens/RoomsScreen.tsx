@@ -247,7 +247,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
     setFormArea('')
     setFormFloor('1')
     setFormRoomType('private')
-    setFormAmenities(['Wifi tốc độ cao', 'Bình nóng lạnh'])
+    setFormAmenities([])
     setFormNote('')
     setFormElectricRate(String(utilitySettings.electricRate))
     setFormWaterRate(String(utilitySettings.waterRate))
@@ -582,7 +582,8 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                         </Text>
                         <Text style={styles.roomUtilityDot}>•</Text>
                         <Text style={styles.roomUtilityText}>
-                          Nước: {(room.waterRate ?? utilitySettings.waterRate).toLocaleString('vi-VN')} đ/m³
+                          Nước: {(room.waterRate ?? utilitySettings.waterRate).toLocaleString('vi-VN')} đ/
+                          {utilitySettings.waterUnit === 'person' ? 'người' : 'm³'}
                         </Text>
                       </View>
 
@@ -937,10 +938,12 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                     />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.formSubLabel}>Nước (VNĐ/m³)</Text>
+                    <Text style={styles.formSubLabel}>
+                      Nước (VNĐ/{utilitySettings.waterUnit === 'person' ? 'người' : 'm³'})
+                    </Text>
                     <TextInput
                       style={styles.formInput}
-                      placeholder="15000"
+                      placeholder={utilitySettings.waterUnit === 'person' ? '100000' : '15000'}
                       keyboardType="numeric"
                       value={formWaterRate}
                       onChangeText={setFormWaterRate}

@@ -780,8 +780,11 @@ async function createCatalogItemAdmin(req, res) {
     const pool = await getPool();
     const { categoryType, name, code, parentName, extraInfo } = req.body || {};
 
-    if (!['room_type', 'amenity', 'location'].includes(categoryType)) {
-      return res.status(400).json({ message: 'Loại danh mục không hợp lệ' });
+    if (!['room_type', 'amenity'].includes(categoryType)) {
+      return res.status(400).json({ message: 'Loại danh mục không hợp lệ (chỉ hỗ trợ room_type hoặc amenity)' });
+    }
+    if (categoryType && !['room_type', 'amenity'].includes(categoryType)) {
+      return res.status(400).json({ message: 'Loại danh mục không hợp lệ (chỉ hỗ trợ room_type hoặc amenity)' });
     }
     if (!name || !String(name).trim()) {
       return res.status(400).json({ message: 'Tên mục không được để trống' });
@@ -842,6 +845,9 @@ async function updateCatalogItemAdmin(req, res) {
     const id = Number(req.params.id);
     const { categoryType, name, code, parentName, extraInfo, isActive } = req.body || {};
 
+    if (categoryType && !['room_type', 'amenity'].includes(categoryType)) {
+      return res.status(400).json({ message: 'Loại danh mục không hợp lệ (chỉ hỗ trợ room_type hoặc amenity)' });
+    }
     if (!name || !String(name).trim()) {
       return res.status(400).json({ message: 'Tên mục không được để trống' });
     }
@@ -907,6 +913,10 @@ async function deleteCatalogItemAdmin(req, res) {
     const pool = await getPool();
     const id = Number(req.params.id);
     const categoryType = req.query.type || req.body?.categoryType;
+
+    if (categoryType && !['room_type', 'amenity'].includes(categoryType)) {
+      return res.status(400).json({ message: 'Loại danh mục không hợp lệ (chỉ hỗ trợ room_type hoặc amenity)' });
+    }
 
     if (categoryType === 'amenity') {
       await pool.query('DELETE FROM amenities WHERE id = ?', [id]);

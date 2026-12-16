@@ -1,7 +1,5 @@
 const {
   createHouse,
-  findHouseById,
-  findHousesByLandlord,
   listAllHouses,
   updateHouse,
   deleteHouse,
@@ -89,37 +87,16 @@ async function deleteHouseHandler(req, res) {
   }
 }
 
-async function getMyHousesHandler(req, res) {
-  try {
-    const userId = req.user?.id || 2;
-    const pool = await getPool();
-    const [landlords] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
-    const landlordId = landlords.length > 0 ? landlords[0].id : 1;
-    const houses = await findHousesByLandlord(landlordId);
-    return res.status(200).json({ houses });
-  } catch (error) {
-    return res.status(500).json({ message: 'Could not fetch houses', error: error.message });
-  }
-}
-
-async function getHouseDetailsHandler(req, res) {
-  try {
-    const houseId = Number(req.params.id);
-    const house = await findHouseById(houseId);
-
-    if (!house) {
-      return res.status(404).json({ message: 'House not found' });
-    }
-
-    return res.status(200).json({ house });
-  } catch (error) {
-    return res.status(500).json({ message: 'Could not fetch house details', error: error.message });
-  }
-}
-
 async function getHouseUtilitiesHandler(req, res) {
   try {
     const houseId = Number(req.params.id) || 1;
+    const ownership = await checkHouseOwnership(req, houseId);
+    if (!ownership.exists) {
+      return res.status(404).json({ message: 'House not found' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ message: 'Bạn không có quyền xem đơn giá nhà trọ này' });
+    }
     const settings = await getHouseUtilitySettings(houseId);
     return res.status(200).json({ settings });
   } catch (error) {
@@ -148,8 +125,6 @@ module.exports = {
   createHouseHandler,
   updateHouseHandler,
   deleteHouseHandler,
-  getMyHousesHandler,
-  getHouseDetailsHandler,
   listHousesHandler,
   getHouseUtilitiesHandler,
   saveHouseUtilitiesHandler,

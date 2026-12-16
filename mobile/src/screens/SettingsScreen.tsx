@@ -102,6 +102,9 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
   // 3. Cấu hình đơn giá dịch vụ & hạn thanh toán dãy trọ
   const [settingElectricRate, setSettingElectricRate] = useState(String(utilitySettings.electricRate))
   const [settingWaterRate, setSettingWaterRate] = useState(String(utilitySettings.waterRate))
+  const [settingWaterUnit, setSettingWaterUnit] = useState<'m3' | 'person'>(
+    utilitySettings.waterUnit || 'm3'
+  )
   const [settingInternetFee, setSettingInternetFee] = useState(String(utilitySettings.internetFee))
   const [settingTrashFee, setSettingTrashFee] = useState(String(utilitySettings.trashFee))
   const [settingInternetUnit, setSettingInternetUnit] = useState<'room' | 'person'>(
@@ -209,6 +212,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
   const handleOpenUtilitiesModal = () => {
     setSettingElectricRate(String(utilitySettings.electricRate))
     setSettingWaterRate(String(utilitySettings.waterRate))
+    setSettingWaterUnit(utilitySettings.waterUnit || 'm3')
     setSettingInternetFee(String(utilitySettings.internetFee))
     setSettingTrashFee(String(utilitySettings.trashFee))
     setSettingInternetUnit(utilitySettings.internetUnit || 'room')
@@ -239,6 +243,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       await updateUtilitySettings({
         electricRate: eRate,
         waterRate: wRate,
+        waterUnit: settingWaterUnit,
         internetFee: netFee,
         trashFee: trFee,
         internetUnit: settingInternetUnit,
@@ -1027,14 +1032,54 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 placeholder="VD: 3500"
               />
 
-              <Text style={styles.fieldLabel}>Đơn giá nước sinh hoạt (VNĐ / m³)</Text>
-              <TextInput
-                style={styles.formInput}
-                keyboardType="numeric"
-                value={settingWaterRate}
-                onChangeText={setSettingWaterRate}
-                placeholder="VD: 15000"
-              />
+              <Text style={styles.fieldLabel}>
+                Đơn giá nước sinh hoạt (VNĐ / {settingWaterUnit === 'person' ? 'tháng / người' : 'm³'})
+              </Text>
+              <View style={styles.feeUnitRow}>
+                <TextInput
+                  style={[styles.formInput, { flex: 1 }]}
+                  keyboardType="numeric"
+                  value={settingWaterRate}
+                  onChangeText={setSettingWaterRate}
+                  placeholder={settingWaterUnit === 'person' ? 'VD: 100000' : 'VD: 15000'}
+                />
+                <View style={styles.unitToggleGroup}>
+                  <TouchableOpacity
+                    style={[
+                      styles.unitToggleBtn,
+                      settingWaterUnit === 'm3' && styles.unitToggleBtnActive,
+                    ]}
+                    onPress={() => setSettingWaterUnit('m3')}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.unitToggleText,
+                        settingWaterUnit === 'm3' && styles.unitToggleTextActive,
+                      ]}
+                    >
+                      Khối (m³)
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.unitToggleBtn,
+                      settingWaterUnit === 'person' && styles.unitToggleBtnActive,
+                    ]}
+                    onPress={() => setSettingWaterUnit('person')}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.unitToggleText,
+                        settingWaterUnit === 'person' && styles.unitToggleTextActive,
+                      ]}
+                    >
+                      Người
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
 
               <Text style={styles.fieldLabel}>
                 Phí Internet / Wifi (VNĐ / tháng / {settingInternetUnit === 'person' ? 'người' : 'phòng'})

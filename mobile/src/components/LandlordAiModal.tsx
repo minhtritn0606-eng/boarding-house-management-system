@@ -10,13 +10,19 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Linking,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import * as Clipboard from 'expo-clipboard'
 import {
   mobileLandlordAiApi,
+  mobileAppointmentApi,
   type LandlordAiHighlight,
   type LandlordAiContext,
+  type LandlordAiQuickAction,
 } from '../services/api'
+import { useBills } from '../context/BillContext'
+import InAppToast from './InAppToast'
 import type { TabType } from './BottomTabBar'
 
 interface LandlordAiModalProps {
@@ -30,6 +36,7 @@ interface ChatMessage {
   role: 'user' | 'assistant'
   text: string
   highlights?: LandlordAiHighlight[]
+  quickActions?: LandlordAiQuickAction[]
   actionTab?: TabType
   actionPayload?: any
   actionLabel?: string
@@ -39,8 +46,9 @@ interface ChatMessage {
 
 const QUICK_PROMPTS = [
   'Tháng này còn phòng nào chưa đóng tiền?',
-  'So sánh doanh thu tháng này với tháng trước',
+  'Lịch hẹn chờ duyệt',
   'Ngày mai có mấy lịch hẹn?',
+  'So sánh doanh thu tháng này với tháng trước',
   'Phòng nào dùng điện nhiều nhất?',
   'Tổng tiền cọc đang giữ?',
   'Còn mấy phòng trống?',
@@ -57,18 +65,124 @@ export default function LandlordAiModal({
   onClose,
   onNavigateTab,
 }: LandlordAiModalProps) {
+  const { markAsPaid } = useBills()
   const scrollRef = useRef<any>(null)
   const [input, setInput] = useState('')
   const [isSending, setIsSending] = useState(false)
   const [chatContext, setChatContext] = useState<LandlordAiContext>({})
+  const [runningActionId, setRunningActionId] = useState<string | null>(null)
+  const [completedActions, setCompletedActions] = useState<Record<string, string>>({})
+  const [paidBillIds, setPaidBillIds] = useState<Record<string, boolean>>({})
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
       role: 'assistant',
-      text: 'Bạn cần kiểm tra thông tin gì? Chọn nhanh bên trên hoặc gõ câu hỏi về phòng, hóa đơn, doanh thu, lịch hẹn.',
+      text: 'Bạn cần kiểm tra hoặc thao tác gì? Chọn nhanh bên trên hoặc gõ câu hỏi (VD: "Phòng 101 vừa đóng tiền", "Soạn tin nhắc nợ phòng 102", "Lịch hẹn chờ duyệt").',
       time: getTimeLabel(),
     },
   ])
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg)
+    setTimeout(() => setToastMessage(null), 2400)
+  }
+
+  const handleQuickAction = async (action: LandlordAiQuickAction) => {
+    if (runningActionId) return
+
+    if (action.type === 'copy_text') {
+      if (!action.text) return
+      try {
+        await Clipboard.setStringAsync(action.text)
+        showToast('Đã sao chép nội dung tin nhắn!')
+      } catch {
+        showToast('Không thể sao chép nội dung.')
+      }
+      return
+    }
+
+    if (action.type === 'open_zalo') {
+      const cleanPhone = String(action.phone || '').replace(/[^\d]/g, '')
+      if (action.text) {
+        try {
+          await Clipboard.setStringAsync(action.text)
+          showToast('Đã sao chép tin nhắn — Dán & gửi trên Zalo!')
+        } catch {
+          // ignore clipboard error
+        }
+      }
+      if (cleanPhone.length >= 8) {
+        Linking.openURL(`https://zalo.me/${cleanPhone}`).catch(() => {
+          showToast(`Không thể mở Zalo cho SĐT ${cleanPhone}`)
+        })
+      }
+      return
+    }
+
+    if (action.type === 'call_phone') {
+      const cleanPhone = String(action.phone || '').replace(/[^\d]/g, '')
+      if (cleanPhone.length >= 8) {
+        Linking.openURL(`tel:${cleanPhone}`).catch(() => {
+          showToast(`Không thể mở trình gọi cho SĐT ${cleanPhone}`)
+        })
+      }
+      return
+    }
+
+    if (action.type === 'mark_bill_paid' && action.billId != null) {
+      const billKey = String(action.billId)
+      if (paidBillIds[billKey]) return
+      setRunningActionId(action.id)
+      try {
+        const method = action.paymentMethod === 'banking' ? 'banking' : 'cash'
+        await markAsPaid(billKey, method)
+        setPaidBillIds((prev) => ({ ...prev, [billKey]: true }))
+        setCompletedActions((prev) => ({ ...prev, [action.id]: 'Đã thu ✓' }))
+        const methodText = method === 'banking' ? 'Chuyển khoản' : 'Tiền mặt'
+        showToast(`Đã gạch nợ ${action.roomNumber || 'hóa đơn'} (${methodText})!`)
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `paid-${Date.now()}`,
+            role: 'assistant',
+            text: `Đã xác nhận thu tiền hóa đơn ${action.roomNumber || ''} (${methodText}) thành công.`,
+            time: getTimeLabel(),
+          },
+        ])
+        scrollToBottom()
+      } catch (err: any) {
+        showToast(err?.message || 'Không thể cập nhật trạng thái hóa đơn.')
+      } finally {
+        setRunningActionId(null)
+      }
+      return
+    }
+
+    if (action.type === 'confirm_appointment' && action.appointmentId != null) {
+      if (completedActions[action.id]) return
+      setRunningActionId(action.id)
+      try {
+        await mobileAppointmentApi.updateAppointmentStatus(action.appointmentId, 'confirmed')
+        setCompletedActions((prev) => ({ ...prev, [action.id]: 'Đã xác nhận ✓' }))
+        showToast('Đã xác nhận lịch hẹn xem phòng!')
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `apt-${Date.now()}`,
+            role: 'assistant',
+            text: `Đã xác nhận lịch hẹn (${action.label.replace(/^Xác nhận:\s*/i, '')}) thành công.`,
+            time: getTimeLabel(),
+          },
+        ])
+        scrollToBottom()
+      } catch (err: any) {
+        showToast(err?.message || 'Không thể xác nhận lịch hẹn lúc này.')
+      } finally {
+        setRunningActionId(null)
+      }
+    }
+  }
 
   const scrollToBottom = () => {
     setTimeout(() => {
@@ -102,6 +216,7 @@ export default function LandlordAiModal({
         role: 'assistant',
         text: res.answer || 'Không có dữ liệu phù hợp.',
         highlights: res.highlights,
+        quickActions: res.quickActions,
         actionTab: res.actionTab,
         actionPayload: res.actionPayload,
         actionLabel: res.actionLabel,
@@ -245,6 +360,49 @@ export default function LandlordAiModal({
                         </View>
                       )}
 
+                      {/* One-Tap Quick Actions */}
+                      {!isUser && msg.quickActions && msg.quickActions.length > 0 && (
+                        <View style={styles.quickActionsWrap}>
+                          {msg.quickActions.map((act) => {
+                            const isBillDone =
+                              act.type === 'mark_bill_paid' &&
+                              act.billId != null &&
+                              Boolean(paidBillIds[String(act.billId)])
+                            const doneLabel = completedActions[act.id] || (isBillDone ? 'Đã thu ✓' : null)
+                            const isBusy = runningActionId === act.id
+                            const isDisabled = Boolean(doneLabel) || Boolean(runningActionId)
+
+                            return (
+                              <TouchableOpacity
+                                key={act.id}
+                                style={[
+                                  styles.quickActionBtn,
+                                  act.tone === 'primary' && styles.quickActionBtnPrimary,
+                                  act.tone === 'success' && styles.quickActionBtnSuccess,
+                                  Boolean(doneLabel) && styles.quickActionBtnDone,
+                                ]}
+                                onPress={() => handleQuickAction(act)}
+                                disabled={isDisabled}
+                                activeOpacity={0.75}
+                              >
+                                <Text
+                                  style={[
+                                    styles.quickActionText,
+                                    (act.tone === 'primary' || act.tone === 'success') &&
+                                      !doneLabel &&
+                                      styles.quickActionTextLight,
+                                    Boolean(doneLabel) && styles.quickActionTextDone,
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {isBusy ? 'Đang xử lý...' : doneLabel || act.label}
+                                </Text>
+                              </TouchableOpacity>
+                            )
+                          })}
+                        </View>
+                      )}
+
                       {/* Direct Navigation Action */}
                       {!isUser && msg.actionTab && msg.actionLabel && onNavigateTab && (
                         <TouchableOpacity
@@ -300,6 +458,7 @@ export default function LandlordAiModal({
             </View>
           </View>
         </KeyboardAvoidingView>
+        <InAppToast message={toastMessage} />
       </SafeAreaView>
     </Modal>
   )
@@ -466,6 +625,43 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#0f172a',
     marginTop: 1,
+  },
+  quickActionsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 8,
+  },
+  quickActionBtn: {
+    paddingVertical: 7,
+    paddingHorizontal: 11,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+  },
+  quickActionBtnPrimary: {
+    backgroundColor: '#2563eb',
+    borderColor: '#2563eb',
+  },
+  quickActionBtnSuccess: {
+    backgroundColor: '#059669',
+    borderColor: '#059669',
+  },
+  quickActionBtnDone: {
+    backgroundColor: '#ecfdf5',
+    borderColor: '#a7f3d0',
+  },
+  quickActionText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  quickActionTextLight: {
+    color: '#ffffff',
+  },
+  quickActionTextDone: {
+    color: '#059669',
   },
   actionLinkBtn: {
     marginTop: 8,

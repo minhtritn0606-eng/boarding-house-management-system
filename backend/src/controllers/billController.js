@@ -1,6 +1,5 @@
 const {
   createBill,
-  findBillById,
   listBills,
   updateBill,
   deleteBill,
@@ -12,10 +11,22 @@ const { batchReadMetersWithLocalAI } = require('../services/localAiService');
 
 async function createBillHandler(req, res) {
   try {
-    const userId = req.user?.id || 1;
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập để lập hóa đơn' });
+    }
     const pool = await getPool();
-    const [landlords] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
-    const landlordId = landlords.length > 0 ? landlords[0].id : 1;
+    let [landlords] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
+    let landlordId;
+    if (landlords.length > 0) {
+      landlordId = landlords[0].id;
+    } else {
+      const [lRes] = await pool.query(
+        'INSERT INTO landlords (user_id, company_name, address) VALUES (?, ?, ?)',
+        [userId, 'Chủ trọ', 'Đà Nẵng']
+      );
+      landlordId = lRes.insertId;
+    }
 
     const bill = await createBill({
       ...req.body,

@@ -2,8 +2,6 @@ const { getPool } = require('../config/database');
 const paymentModel = require('../models/paymentModel');
 const { isAdmin, checkBillOwnership, checkHouseOwnership } = require('../utils/ownershipHelper');
 
-const DEFAULT_SECURE_TOKEN = process.env.CASSO_SECURE_TOKEN || 'nhatro_secret_token_2026';
-
 // Chuẩn hóa payload Webhook từ SePay, Casso V1 (mảng) hoặc Casso V2 (object) về cùng 1 format
 function normalizeWebhookRecords(body = {}) {
   // 1. SePay format: { id, transferType: 'in', transferAmount, content, transactionDate, accountNumber }
@@ -168,9 +166,9 @@ async function getBillPaymentQr(req, res) {
     const houseId = bill.boarding_house_id || 1;
     const banking = await paymentModel.getHouseBankingSettings(houseId);
 
-    // Tạo mã payment_code nếu chưa có
-    let paymentCode = bill.payment_code;
-    if (!paymentCode) {
+    // Tạo mới hoặc chuẩn hóa mã payment_code (chỉ gồm chữ + số, loại bỏ dấu '_' để tránh ngân hàng xóa ký tự đặc biệt làm lệch webhook)
+    let paymentCode = String(bill.payment_code || '').trim();
+    if (!paymentCode || /[^A-Za-z0-9]/.test(paymentCode)) {
       paymentCode = paymentModel.generateBillPaymentCode({
         id: bill.id,
         roomNumber: bill.room_title || `P.${bill.room_id}`,
@@ -178,7 +176,7 @@ async function getBillPaymentQr(req, res) {
         year: new Date(bill.month).getFullYear(),
       });
 
-      // Lưu mã vào CSDL
+      // Lưu mã chuẩn hóa vào CSDL
       await pool.query('UPDATE utility_bills SET payment_code = ? WHERE id = ?', [paymentCode, bill.id]);
     }
 
@@ -209,8 +207,15 @@ async function getBillPaymentQr(req, res) {
 // 3. Lấy thông tin tài khoản ngân hàng của nhà trọ
 async function getHouseBanking(req, res) {
   try {
-    const houseId = req.params.houseId || 1;
-    const settings = await paymentModel.getHouseBankingSettings(Number(houseId));
+    const houseId = Number(req.params.houseId) || 1;
+    const ownership = await checkHouseOwnership(req, houseId);
+    if (!ownership.exists) {
+      return res.status(404).json({ error: 1, message: 'Không tìm thấy nhà trọ' });
+    }
+    if (!ownership.allowed) {
+      return res.status(403).json({ error: 1, message: 'Bạn không có quyền xem thông tin ngân hàng của nhà trọ này' });
+    }
+    const settings = await paymentModel.getHouseBankingSettings(houseId);
     return res.json({ error: 0, settings });
   } catch (error) {
     return res.status(500).json({ error: 1, message: error.message });
@@ -281,10 +286,11 @@ async function simulateWebhook(req, res) {
       const pool = await getPool();
       const [bills] = await pool.query('SELECT * FROM utility_bills WHERE id = ?', [billId]);
       if (bills.length > 0) {
-        paymentCode = bills[0].payment_code || paymentModel.generateBillPaymentCode({
+        const rawCode = bills[0].payment_code || paymentModel.generateBillPaymentCode({
           id: bills[0].id,
           month: new Date(bills[0].month).getMonth() + 1,
         });
+        paymentCode = String(rawCode).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
         targetAmount = amount ? Number(amount) : Number(bills[0].total_amount);
       }
     }

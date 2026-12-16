@@ -1,6 +1,6 @@
-"""
-Huấn luyện nhanh duy nhất 1 model YOLOv8n (2 class: 0: room_label, 1: meter_reading)
-và xuất ra ai-service/models/meter_region.onnx (dùng kết hợp OpenCV CLAHE + PaddleOCR ở Giai đoạn 2).
+r"""
+Huấn luyện Stage 1: YOLOv8n-Region (2 lớp: meter_reading & room_label)
+và xuất ra ai-service/models/meter_region.onnx.
 
 Chạy trên GTX 1650 (~2-4 phút):
   .\.venv\Scripts\python.exe meter_ocr/train_region.py --epochs 30 --batch 8

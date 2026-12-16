@@ -120,6 +120,7 @@ async function ensureHouseUtilitySettingsTable() {
       house_id INT NOT NULL UNIQUE,
       electric_rate DECIMAL(10,2) DEFAULT 3500.00,
       water_rate DECIMAL(10,2) DEFAULT 15000.00,
+      water_unit VARCHAR(16) DEFAULT 'm3',
       internet_fee DECIMAL(10,2) DEFAULT 100000.00,
       trash_fee DECIMAL(10,2) DEFAULT 30000.00,
       internet_unit VARCHAR(16) DEFAULT 'room',
@@ -138,6 +139,11 @@ async function ensureHouseUtilitySettingsTable() {
   }
   try {
     await pool.query('ALTER TABLE house_utility_settings ADD COLUMN notification_prefs TEXT DEFAULT NULL');
+  } catch (e) {
+    // Column already exists
+  }
+  try {
+    await pool.query("ALTER TABLE house_utility_settings ADD COLUMN water_unit VARCHAR(16) DEFAULT 'm3'");
   } catch (e) {
     // Column already exists
   }
@@ -165,6 +171,7 @@ async function getHouseUtilitySettings(houseId) {
       houseId: Number(houseId),
       electricRate: 3500,
       waterRate: 15000,
+      waterUnit: 'm3',
       internetFee: 100000,
       trashFee: 30000,
       internetUnit: 'room',
@@ -189,6 +196,7 @@ async function getHouseUtilitySettings(houseId) {
     houseId: r.house_id,
     electricRate: Number(r.electric_rate) || 3500,
     waterRate: Number(r.water_rate) || 15000,
+    waterUnit: r.water_unit === 'person' ? 'person' : 'm3',
     internetFee: Number(r.internet_fee) || 100000,
     trashFee: Number(r.trash_fee) || 30000,
     internetUnit: r.internet_unit === 'person' ? 'person' : 'room',
@@ -206,6 +214,9 @@ async function saveHouseUtilitySettings(houseId, settings) {
 
   const electricRate = settings.electricRate !== undefined ? Number(settings.electricRate) : current.electricRate;
   const waterRate = settings.waterRate !== undefined ? Number(settings.waterRate) : current.waterRate;
+  const waterUnit = settings.waterUnit !== undefined
+    ? (settings.waterUnit === 'person' ? 'person' : 'm3')
+    : current.waterUnit;
   const internetFee = settings.internetFee !== undefined ? Number(settings.internetFee) : current.internetFee;
   const trashFee = settings.trashFee !== undefined ? Number(settings.trashFee) : current.trashFee;
   const internetUnit = settings.internetUnit !== undefined
@@ -223,11 +234,12 @@ async function saveHouseUtilitySettings(houseId, settings) {
   const prefsJson = nextPrefs ? JSON.stringify(nextPrefs) : null;
 
   await pool.query(
-    `INSERT INTO house_utility_settings (house_id, electric_rate, water_rate, internet_fee, trash_fee, internet_unit, trash_unit, payment_due_day, notification_prefs)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO house_utility_settings (house_id, electric_rate, water_rate, water_unit, internet_fee, trash_fee, internet_unit, trash_unit, payment_due_day, notification_prefs)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        electric_rate = VALUES(electric_rate),
        water_rate = VALUES(water_rate),
+       water_unit = VALUES(water_unit),
        internet_fee = VALUES(internet_fee),
        trash_fee = VALUES(trash_fee),
        internet_unit = VALUES(internet_unit),
@@ -235,7 +247,7 @@ async function saveHouseUtilitySettings(houseId, settings) {
        payment_due_day = VALUES(payment_due_day),
        notification_prefs = VALUES(notification_prefs),
        updated_at = CURRENT_TIMESTAMP`,
-    [houseId, electricRate, waterRate, internetFee, trashFee, internetUnit, trashUnit, paymentDueDay, prefsJson]
+    [houseId, electricRate, waterRate, waterUnit, internetFee, trashFee, internetUnit, trashUnit, paymentDueDay, prefsJson]
   );
 
   return await getHouseUtilitySettings(houseId);

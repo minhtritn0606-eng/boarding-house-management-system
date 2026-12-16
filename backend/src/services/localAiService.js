@@ -23,37 +23,6 @@ async function postJson(path, body, timeoutMs = 3000) {
   }
 }
 
-async function moderateWithLocalAI({ title, description, price, area, district, roomType, amenities }) {
-  try {
-    return await postJson('/api/ai/moderate', {
-      title: title || '',
-      description: description || '',
-      price: Number(price) || 0,
-      area: Number(area) || 20,
-      district: district || 'Liên Chiểu',
-      roomType: roomType || 'private',
-      amenities: amenities || '',
-    });
-  } catch (err) {
-    console.warn('[Local AI Service] Moderation skipped (service offline or timeout):', err.message);
-    return null;
-  }
-}
-
-async function predictRoomPriceWithLocalAI({ district, roomType, area, amenities }) {
-  try {
-    return await postJson('/api/ai/predict-price', {
-      district: district || 'Liên Chiểu',
-      roomType: roomType || 'private',
-      area: Number(area) || 20,
-      amenities: amenities || '',
-    });
-  } catch (err) {
-    console.warn('[Local AI Service] Price prediction skipped:', err.message);
-    return null;
-  }
-}
-
 async function analyzeChatWithLocalAI({ message, rooms, topK = 5 }) {
   try {
     const compactRooms = (rooms || []).map((r) => ({
@@ -94,8 +63,6 @@ async function batchReadMetersWithLocalAI({ images, rooms }) {
 }
 
 module.exports = {
-  moderateWithLocalAI,
-  predictRoomPriceWithLocalAI,
   analyzeChatWithLocalAI,
   batchReadMetersWithLocalAI,
 };

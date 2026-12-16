@@ -1,17 +1,16 @@
 """
 FastAPI AI Microservice tự huấn luyện cho hệ thống Boarding House Management
 Chạy độc lập 100% cục bộ (không phụ thuộc Gemini/OpenAI API):
-- POST /api/ai/predict-price : Dự đoán giá thuê thị trường Đà Nẵng
-- POST /api/ai/moderate      : Kiểm duyệt tin đăng (Spam/Lừa đảo + Phát hiện phá giá ML)
-- POST /api/ai/chat-analyze  : Phân loại ý định tiếng Việt + Tìm phòng tương đồng ngữ nghĩa (TF-IDF Cosine)
+- GET  /health                   : Kiểm tra trạng thái nạp mô hình NLP & Meter OCR
+- POST /api/ai/chat-analyze      : Phân loại ý định tiếng Việt (CalibratedLinearSVC) + Xếp hạng phòng (TF-IDF Cosine)
+- POST /api/ai/batch-read-meters : Đọc chỉ số điện & mã phòng hàng loạt (YOLOv8n-Region + Adaptive Hybrid YOLOv8n-Digit / PaddleOCR)
 """
 import json
 import os
 import unicodedata
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import joblib
-import pandas as pd
 from fastapi import FastAPI
 from pydantic import BaseModel
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -32,45 +31,24 @@ def normalize_vi_text(text: str) -> str:
 
 
 def load_models():
-    price_path = os.path.join(MODELS_DIR, "price_model.joblib")
-    spam_path = os.path.join(MODELS_DIR, "spam_model.joblib")
     intent_path = os.path.join(MODELS_DIR, "intent_model.joblib")
     metrics_path = os.path.join(MODELS_DIR, "metrics.json")
 
-    if not (os.path.exists(price_path) and os.path.exists(spam_path) and os.path.exists(intent_path)):
+    if not os.path.exists(intent_path):
         import train
 
         train.main()
 
-    price_model = joblib.load(price_path)
-    spam_model = joblib.load(spam_path)
     intent_model = joblib.load(intent_path)
     metrics = {}
     if os.path.exists(metrics_path):
         with open(metrics_path, "r", encoding="utf-8") as f:
             metrics = json.load(f)
-    return price_model, spam_model, intent_model, metrics
+    return intent_model, metrics
 
 
-price_model, spam_model, intent_model, model_metrics = load_models()
+intent_model, model_metrics = load_models()
 meter_ocr_pipeline = BatchMeterOcrPipeline(MODELS_DIR)
-
-
-class PricePredictRequest(BaseModel):
-    district: str = "Liên Chiểu"
-    roomType: str = "private"
-    area: float = 20.0
-    amenities: Any = ""
-
-
-class ModerateRequest(BaseModel):
-    title: str = ""
-    description: str = ""
-    price: float = 0.0
-    area: float = 20.0
-    district: str = "Liên Chiểu"
-    roomType: str = "private"
-    amenities: Any = ""
 
 
 class ChatRoomItem(BaseModel):
@@ -90,112 +68,18 @@ class ChatAnalyzeRequest(BaseModel):
     topK: int = 5
 
 
-def extract_price_features(district: str, room_type: str, area: float, amenities: Any) -> pd.DataFrame:
-    if isinstance(amenities, list):
-        am_list = [str(a).strip() for a in amenities if str(a).strip()]
-        am_text = " ".join(am_list).lower()
-    else:
-        am_text = str(amenities or "").lower()
-        am_list = [x.strip() for x in am_text.split(",") if x.strip()]
-
-    norm_am = normalize_vi_text(am_text)
-    has_ac = 1 if ("dieu hoa" in norm_am or "may lanh" in norm_am) else 0
-    has_mezzanine = 1 if "gac lung" in norm_am else 0
-    has_fridge = 1 if "tu lanh" in norm_am else 0
-    has_washer = 1 if "may giat" in norm_am else 0
-
-    clean_district = (district or "Liên Chiểu").strip()
-    clean_room_type = (room_type or "private").strip().lower()
-
-    return pd.DataFrame(
-        [
-            {
-                "district": clean_district,
-                "room_type": clean_room_type,
-                "area": max(8.0, float(area or 20.0)),
-                "amenities_count": max(1, len(am_list)),
-                "has_ac": has_ac,
-                "has_mezzanine": has_mezzanine,
-                "has_fridge": has_fridge,
-                "has_washer": has_washer,
-            }
-        ]
-    )
-
-
 @app.get("/health")
 def health():
     return {
         "status": "ok",
         "service": "Boarding House Self-Trained AI Service",
         "models_loaded": True,
+        "meter_ocr": {
+            "region_ready": meter_ocr_pipeline.region_session is not None,
+            "digit_ready": meter_ocr_pipeline.digit_session is not None,
+            "paddle_ready": meter_ocr_pipeline.ocr_engine is not None,
+        },
         "metrics": model_metrics,
-    }
-
-
-@app.post("/api/ai/predict-price")
-def predict_price(req: PricePredictRequest):
-    df = extract_price_features(req.district, req.roomType, req.area, req.amenities)
-    pred = float(price_model.predict(df)[0])
-    rounded = int(round(pred / 50000) * 50000)
-    return {
-        "predictedPrice": rounded,
-        "suggestedMin": int(round((rounded * 0.85) / 50000) * 50000),
-        "suggestedMax": int(round((rounded * 1.15) / 50000) * 50000),
-        "model": "RandomForestRegressor (Self-Trained)",
-    }
-
-
-@app.post("/api/ai/moderate")
-def moderate_post(req: ModerateRequest):
-    flags: List[str] = []
-    additional_risk = 0
-
-    # 1. Dự đoán giá thị trường bằng RandomForestRegressor
-    df = extract_price_features(req.district, req.roomType, req.area, req.amenities)
-    predicted_price = float(price_model.predict(df)[0])
-    actual_price = float(req.price or 0)
-    price_deviation_pct = 0.0
-
-    if predicted_price > 0 and actual_price > 0:
-        price_deviation_pct = ((actual_price - predicted_price) / predicted_price) * 100.0
-        if actual_price < predicted_price * 0.45:
-            additional_risk += 35
-            flags.append(
-                f"Mô hình AI dự đoán giá thị trường ~{predicted_price:,.0f}đ, giá đăng thấp bất thường ({price_deviation_pct:.0f}%)"
-            )
-        elif actual_price < predicted_price * 0.65:
-            additional_risk += 18
-            flags.append(
-                f"Giá đăng thấp hơn khá nhiều so với mức dự đoán AI (~{predicted_price:,.0f}đ)"
-            )
-
-    # 2. Phân loại nội dung spam / lừa đảo bằng TF-IDF + LogisticRegression
-    combined_text = f"{req.title} {req.description}".strip()
-    norm_text = normalize_vi_text(combined_text)
-    spam_proba = float(spam_model.predict_proba([norm_text])[0][1])
-
-    if spam_proba >= 0.75:
-        additional_risk += 40
-        flags.append(f"Mô hình NLP phát hiện dấu hiệu tin rác / lừa đảo cao ({spam_proba * 100:.0f}%)")
-    elif spam_proba >= 0.55:
-        additional_risk += 20
-        flags.append(f"Mô hình NLP cảnh báo nội dung cần kiểm duyệt ({spam_proba * 100:.0f}%)")
-
-    summary = (
-        "; ".join(flags)
-        if flags
-        else f"Mô hình AI tự huấn luyện đánh giá hợp lệ (giá dự đoán ~{predicted_price:,.0f}đ, xác suất spam {spam_proba * 100:.1f}%)."
-    )
-
-    return {
-        "predictedPrice": int(round(predicted_price / 50000) * 50000),
-        "priceDeviationPct": round(price_deviation_pct, 1),
-        "spamProbability": round(spam_proba, 4),
-        "additionalRiskScore": min(60, additional_risk),
-        "flags": flags,
-        "summary": summary,
-        "modelVersion": "SelfTrained-ML-v1.0 (RandomForest + TF-IDF LogReg)",
     }
 
 
@@ -259,11 +143,16 @@ def batch_read_meters(req: BatchMeterReadRequest):
         for r in req.rooms
     ]
     matched = match_batch_to_rooms(raw_results, rooms_payload)
+    model_version = (
+        "SelfTrained-YOLOv8n-Region + Adaptive Hybrid (YOLOv8n-Digit / PaddleOCR) v3.1"
+        if meter_ocr_pipeline.digit_session is not None
+        else "SelfTrained-YOLOv8n + OpenCV-CLAHE + PaddleOCR v2.0"
+    )
     return {
         "modelsReady": meter_ocr_pipeline.is_ready,
         "aiOffline": False,
         "total": len(matched),
         "matchedCount": sum(1 for m in matched if m["status"] == "matched"),
         "results": matched,
-        "modelVersion": "SelfTrained-YOLOv8n + OpenCV-CLAHE + PaddleOCR v2.0",
+        "modelVersion": model_version,
     }

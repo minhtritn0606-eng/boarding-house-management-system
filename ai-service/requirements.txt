@@ -1,12 +1,16 @@
+# Core Runtime (AI Microservice: Chatbot NLP + Adaptive Meter OCR)
 fastapi>=0.115.0
 uvicorn>=0.32.0
-scikit-learn>=1.5.0
-pandas>=2.2.0
-joblib>=1.4.0
 pydantic>=2.9.0
+scikit-learn>=1.5.0
+joblib>=1.4.0
 numpy>=1.26.0
 pillow>=10.0.0
 opencv-python>=4.10.0
 onnxruntime>=1.19.0
 paddlepaddle>=2.6.0
 paddleocr>=2.8.0
+pyyaml>=6.0
+
+# Optional Training Only (chỉ cần khi huấn luyện lại YOLOv8n)
+# ultralytics>=8.3.0

@@ -154,6 +154,8 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   const [batchRooms, setBatchRooms] = useState<BatchRoomItem[]>([])
   const [isSavingBatch, setIsSavingBatch] = useState(false)
 
+  const isWaterPerPerson = utilitySettings.waterUnit === 'person'
+
   const initBatchRooms = (targetMonth: number, targetYear: number) => {
     const list: BatchRoomItem[] = []
 
@@ -215,9 +217,15 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
         newElectric = String(existingBill.newElectricMeter)
         oldWater = existingBill.oldWaterMeter
         newWater = String(existingBill.newWaterMeter)
-      } else if (lastBill) {
-        oldElectric = lastBill.newElectricMeter
-        oldWater = lastBill.newWaterMeter
+      } else {
+        if (lastBill) {
+          oldElectric = lastBill.newElectricMeter
+          oldWater = isWaterPerPerson ? 0 : lastBill.newWaterMeter
+        }
+        if (isWaterPerPerson) {
+          oldWater = 0
+          newWater = String(occupantCount)
+        }
       }
 
       // Khóa không cho chỉnh sửa đè lên phòng đã lập hóa đơn hoặc đã thanh toán trong kỳ
@@ -370,6 +378,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   const [formOldWater, setFormOldWater] = useState('0')
   const [formNewWater, setFormNewWater] = useState('')
   const [formWaterRate, setFormWaterRate] = useState(String(utilitySettings.waterRate))
+  const [formWaterFee, setFormWaterFee] = useState(String(utilitySettings.waterRate))
   const [formInternetFee, setFormInternetFee] = useState(String(utilitySettings.internetFee))
   const [formTrashFee, setFormTrashFee] = useState(String(utilitySettings.trashFee))
   const [formOtherFee, setFormOtherFee] = useState('0')
@@ -392,17 +401,6 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
         setFormMonth(targetM)
         setFormYear(selectedYear)
 
-        const lastBill = getLastBillForRoom(rNum)
-        if (lastBill) {
-          setFormOldElectric(String(lastBill.newElectricMeter))
-          setFormOldWater(String(lastBill.newWaterMeter))
-        } else {
-          setFormOldElectric('0')
-          setFormOldWater('0')
-        }
-        setFormNewElectric('')
-        setFormNewWater('')
-
         const cleanR = rNum.replace(/[^\d]/g, '')
         const activeTenantForAction = tenants.find(
           (t) =>
@@ -413,11 +411,25 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
         const occupantCount = activeTenantForAction
           ? 1 + (Array.isArray(activeTenantForAction.roommates) ? activeTenantForAction.roommates.length : 0)
           : 1
+
+        const lastBill = getLastBillForRoom(rNum)
+        if (lastBill) {
+          setFormOldElectric(String(lastBill.newElectricMeter))
+          setFormOldWater(isWaterPerPerson ? '0' : String(lastBill.newWaterMeter))
+        } else {
+          setFormOldElectric('0')
+          setFormOldWater('0')
+        }
+        setFormNewElectric('')
+        setFormNewWater(isWaterPerPerson ? String(occupantCount) : '')
+
         const roomObj = myRooms.find((r) => r.roomNumber.toLowerCase() === rNum.toLowerCase())
+        const baseWater = roomObj?.waterRate != null ? roomObj.waterRate : utilitySettings.waterRate
         const baseNet = roomObj?.internetFee != null ? roomObj.internetFee : utilitySettings.internetFee
         const baseTrash = roomObj?.trashFee != null ? roomObj.trashFee : utilitySettings.trashFee
         setFormElectricRate(String(roomObj?.electricRate != null ? roomObj.electricRate : utilitySettings.electricRate))
-        setFormWaterRate(String(roomObj?.waterRate != null ? roomObj.waterRate : utilitySettings.waterRate))
+        setFormWaterRate(String(baseWater))
+        setFormWaterFee(String(isWaterPerPerson ? baseWater * occupantCount : baseWater))
         setFormInternetFee(String(utilitySettings.internetUnit === 'person' ? baseNet * occupantCount : baseNet))
         setFormTrashFee(String(utilitySettings.trashUnit === 'person' ? baseTrash * occupantCount : baseTrash))
         setFormOtherFee('0')
@@ -542,6 +554,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
 
     setFormElectricRate(String(eRate))
     setFormWaterRate(String(wRate))
+    setFormWaterFee(String(isWaterPerPerson ? wRate * occupantCount : wRate))
     setFormInternetFee(String(netFee))
     setFormTrashFee(String(trFee))
 
@@ -549,13 +562,13 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     if (lastBill) {
       // Chỉ số cũ của kỳ mới kế thừa chính xác từ chỉ số mới của kỳ liền trước, chỉ số mới để trống
       setFormOldElectric(String(lastBill.newElectricMeter))
-      setFormOldWater(String(lastBill.newWaterMeter))
+      setFormOldWater(isWaterPerPerson ? '0' : String(lastBill.newWaterMeter))
     } else {
       setFormOldElectric('0')
       setFormOldWater('0')
     }
     setFormNewElectric('')
-    setFormNewWater('')
+    setFormNewWater(isWaterPerPerson ? String(occupantCount) : '')
   }
 
   // Danh sách phòng đang cho thuê (chỉ cho phép lập hóa đơn mới cho phòng có khách)
@@ -626,6 +639,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     setFormOldWater(String(bill.oldWaterMeter))
     setFormNewWater(String(bill.newWaterMeter))
     setFormWaterRate(String(bill.waterRate || utilitySettings.waterRate))
+    setFormWaterFee(String(bill.waterAmount || 0))
     setFormInternetFee(String(bill.internetFee))
     setFormTrashFee(String(bill.trashFee))
     setFormOtherFee(String(bill.otherFee || 0))
@@ -662,7 +676,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       showToast('Chỉ số điện mới phải lớn hơn hoặc bằng chỉ số cũ!')
       return
     }
-    if (isNaN(newW) || newW < oldW) {
+    if (!isWaterPerPerson && (isNaN(newW) || newW < oldW)) {
       showToast('Chỉ số nước mới phải lớn hơn hoặc bằng chỉ số cũ!')
       return
     }
@@ -688,6 +702,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
 
     const appliedElectricRate = Number(formElectricRate) || utilitySettings.electricRate
     const appliedWaterRate = Number(formWaterRate) || utilitySettings.waterRate
+    const waterFeeAmount = Number(formWaterFee) || 0
     const matchedRoomForSave = myRooms.find(
       (r) => r.roomNumber.toLowerCase() === formRoomNumber.toLowerCase()
     )
@@ -703,9 +718,9 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       oldElectricMeter: oldE,
       newElectricMeter: newE,
       electricRate: appliedElectricRate,
-      oldWaterMeter: oldW,
-      newWaterMeter: newW,
-      waterRate: appliedWaterRate,
+      oldWaterMeter: isWaterPerPerson ? 0 : oldW,
+      newWaterMeter: isWaterPerPerson ? (waterFeeAmount > 0 ? 1 : 0) : newW,
+      waterRate: isWaterPerPerson ? waterFeeAmount : appliedWaterRate,
       internetFee: Number(formInternetFee) || 0,
       trashFee: Number(formTrashFee) || 0,
       otherFee: Number(formOtherFee) || 0,
@@ -808,12 +823,17 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       // Bỏ qua nếu chưa cấu hình ngân hàng hoặc mất mạng
     }
 
+    const waterShareLine =
+      isWaterPerPerson && bill.oldWaterMeter === 0
+        ? `- Nước: ${formatVND(bill.waterAmount)}`
+        : `- Nước (${bill.newWaterMeter} - ${bill.oldWaterMeter} = ${bill.waterUsage} m3): ${formatVND(bill.waterAmount)}`
+
     const text = `[HÓA ĐƠN TIỀN TRỌ T${bill.month}/${bill.year}]
 Phòng: ${bill.roomNumber}
 Khách thuê: ${bill.tenantName}
 - Tiền phòng: ${formatVND(bill.roomFee)}
 - Điện (${bill.newElectricMeter} - ${bill.oldElectricMeter} = ${bill.electricUsage} kWh): ${formatVND(bill.electricAmount)}
-- Nước (${bill.newWaterMeter} - ${bill.oldWaterMeter} = ${bill.waterUsage} m3): ${formatVND(bill.waterAmount)}
+${waterShareLine}
 - Internet: ${formatVND(bill.internetFee)}
 - Rác: ${formatVND(bill.trashFee)}
 ${bill.otherFee ? `- Phụ phí: ${formatVND(bill.otherFee)} (${bill.otherFeeNote})\n` : ''}TỔNG CỘNG: ${formatVND(bill.totalAmount)}
@@ -939,7 +959,9 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
   const calcElectricUsage = Math.max(0, (Number(formNewElectric) || 0) - (Number(formOldElectric) || 0))
   const calcElectricAmount = calcElectricUsage * appliedElectricRate
   const calcWaterUsage = Math.max(0, (Number(formNewWater) || 0) - (Number(formOldWater) || 0))
-  const calcWaterAmount = calcWaterUsage * appliedWaterRate
+  const calcWaterAmount = isWaterPerPerson
+    ? Number(formWaterFee) || 0
+    : calcWaterUsage * appliedWaterRate
   const calcTotal =
     (Number(formRoomFee) || 0) +
     calcElectricAmount +
@@ -1162,7 +1184,9 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
 
                         <View style={styles.breakdownRow}>
                           <Text style={styles.itemLabel}>
-                            Nước ({bill.oldWaterMeter} ➔ {bill.newWaterMeter} = {bill.waterUsage} m³):
+                            {isWaterPerPerson && bill.oldWaterMeter === 0
+                              ? 'Tiền nước:'
+                              : `Nước (${bill.oldWaterMeter} ➔ ${bill.newWaterMeter} = ${bill.waterUsage} m³):`}
                           </Text>
                           <Text style={styles.itemVal}>{formatVND(bill.waterAmount)}</Text>
                         </View>
@@ -1441,40 +1465,59 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
               </View>
 
               {/* Water Inputs */}
-              <View style={styles.subCard}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <Text style={styles.subCardTitle}>Nước sinh hoạt</Text>
-                  <Text style={styles.rateBadgeText}>Đơn giá: {formatVND(appliedWaterRate)}/m³</Text>
+              {isWaterPerPerson ? (
+                <View style={{ marginBottom: 12 }}>
+                  <Text style={styles.fieldLabel}>
+                    Tiền nước (VNĐ)
+                    {!editingBill
+                      ? ` • ${1 + (formActiveContract?.roommates?.length || 0)} người`
+                      : ''}
+                  </Text>
+                  <TextInput
+                    style={styles.formInput}
+                    keyboardType="number-pad"
+                    value={formWaterFee}
+                    onChangeText={setFormWaterFee}
+                  />
                 </View>
-                <View style={styles.formRow}>
-                  <View style={{ flex: 1, marginRight: 8 }}>
-                    <Text style={styles.fieldSubLabel}>
-                      Chỉ số cũ {formHasPrevBill ? '(Kỳ trước)' : ''}
+              ) : (
+                <View style={styles.subCard}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                    <Text style={styles.subCardTitle}>Nước sinh hoạt</Text>
+                    <Text style={styles.rateBadgeText}>
+                      Đơn giá: {formatVND(appliedWaterRate)}/m³
                     </Text>
-                    <TextInput
-                      style={[styles.formInput, formHasPrevBill && styles.formInputLocked]}
-                      keyboardType="number-pad"
-                      value={formOldWater}
-                      onChangeText={setFormOldWater}
-                      editable={!formHasPrevBill}
-                    />
                   </View>
-                  <View style={{ flex: 1, marginLeft: 8 }}>
-                    <Text style={styles.fieldSubLabel}>Chỉ số mới</Text>
-                    <TextInput
-                      style={styles.formInput}
-                      keyboardType="number-pad"
-                      placeholder="Để trống = số cũ"
-                      placeholderTextColor="#94a3b8"
-                      value={formNewWater}
-                      onChangeText={setFormNewWater}
-                    />
+                  <View style={styles.formRow}>
+                    <View style={{ flex: 1, marginRight: 8 }}>
+                      <Text style={styles.fieldSubLabel}>
+                        Chỉ số cũ {formHasPrevBill ? '(Kỳ trước)' : ''}
+                      </Text>
+                      <TextInput
+                        style={[styles.formInput, formHasPrevBill && styles.formInputLocked]}
+                        keyboardType="number-pad"
+                        value={formOldWater}
+                        onChangeText={setFormOldWater}
+                        editable={!formHasPrevBill}
+                      />
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 8 }}>
+                      <Text style={styles.fieldSubLabel}>Chỉ số mới</Text>
+                      <TextInput
+                        style={styles.formInput}
+                        keyboardType="number-pad"
+                        placeholder="Để trống = số cũ"
+                        placeholderTextColor="#94a3b8"
+                        value={formNewWater}
+                        onChangeText={setFormNewWater}
+                      />
+                    </View>
                   </View>
+                  <Text style={styles.calcPreviewText}>
+                    = {calcWaterUsage} m³ ➔ {formatVND(calcWaterAmount)}
+                  </Text>
                 </View>
-                <Text style={styles.calcPreviewText}>
-                  = {calcWaterUsage} m³ ➔ {formatVND(calcWaterAmount)}
-                </Text>
-              </View>
+              )}
 
               {/* Other Services */}
               <View style={styles.formRow}>
@@ -2021,7 +2064,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                   activeOpacity={0.8}
                 >
                   <Text style={{ color: '#1d4ed8', fontSize: 12, fontWeight: '700' }}>
-                    Quét ảnh AI
+                    Quét ảnh
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -2205,48 +2248,54 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                           </Text>
                         )}
 
-                        {/* Water Compact Row */}
-                        <View style={[styles.batchMeterCompactRow, styles.batchMeterRowDivider]}>
-                          <View style={styles.batchTypeCol}>
-                            <Text style={styles.batchTypeTitle}>Nước</Text>
-                            <Text style={styles.batchTypeRate}>{(item.waterRate / 1000).toFixed(1).replace(/\.0$/, '')}k/m³</Text>
-                          </View>
+                        {/* Water Compact Row (chỉ hiển thị khi tính theo đồng hồ m³; tính theo người sẽ tự cộng giống Internet & Rác) */}
+                        {!isWaterPerPerson && (
+                          <>
+                            <View style={[styles.batchMeterCompactRow, styles.batchMeterRowDivider]}>
+                              <View style={styles.batchTypeCol}>
+                                <Text style={styles.batchTypeTitle}>Nước</Text>
+                                <Text style={styles.batchTypeRate}>
+                                  {(item.waterRate / 1000).toFixed(1).replace(/\.0$/, '')}k/m³
+                                </Text>
+                              </View>
 
-                          <View style={[styles.batchOldMeterBox, styles.batchOldCol]}>
-                            <Text style={styles.batchOldMeterText}>{item.oldWater}</Text>
-                          </View>
+                              <View style={[styles.batchOldMeterBox, styles.batchOldCol]}>
+                                <Text style={styles.batchOldMeterText}>{item.oldWater}</Text>
+                              </View>
 
-                          <View style={styles.batchArrowCol}>
-                            <Text style={styles.batchArrowText}>→</Text>
-                          </View>
+                              <View style={styles.batchArrowCol}>
+                                <Text style={styles.batchArrowText}>→</Text>
+                              </View>
 
-                          <TextInput
-                            style={[
-                              styles.batchNewMeterInput,
-                              styles.batchNewCol,
-                              item.isLocked && styles.batchInputLocked,
-                              hasInvalidW && styles.batchInputError,
-                            ]}
-                            value={item.newWater}
-                            onChangeText={(val) => handleBatchRoomChange(idx, 'newWater', val)}
-                            keyboardType="numeric"
-                            placeholderTextColor="#94a3b8"
-                            editable={!item.isLocked}
-                          />
+                              <TextInput
+                                style={[
+                                  styles.batchNewMeterInput,
+                                  styles.batchNewCol,
+                                  item.isLocked && styles.batchInputLocked,
+                                  hasInvalidW && styles.batchInputError,
+                                ]}
+                                value={item.newWater}
+                                onChangeText={(val) => handleBatchRoomChange(idx, 'newWater', val)}
+                                keyboardType="numeric"
+                                placeholderTextColor="#94a3b8"
+                                editable={!item.isLocked}
+                              />
 
-                          <View style={styles.batchResultCol}>
-                            <Text style={[styles.batchResultValue, hasValidW && { color: '#0f172a' }]} numberOfLines={1}>
-                              {hasValidW ? `${wUsage} m³` : '0 m³'}
-                            </Text>
-                            {hasValidW && (
-                              <Text style={styles.batchResultAmount} numberOfLines={1}>{formatVND(wAmount)}</Text>
+                              <View style={styles.batchResultCol}>
+                                <Text style={[styles.batchResultValue, hasValidW && { color: '#0f172a' }]} numberOfLines={1}>
+                                  {hasValidW ? `${wUsage} m³` : '0 m³'}
+                                </Text>
+                                {hasValidW && (
+                                  <Text style={styles.batchResultAmount} numberOfLines={1}>{formatVND(wAmount)}</Text>
+                                )}
+                              </View>
+                            </View>
+                            {hasInvalidW && (
+                              <Text style={styles.batchErrorHint}>
+                                Số nước mới phải ≥ {item.oldWater}
+                              </Text>
                             )}
-                          </View>
-                        </View>
-                        {hasInvalidW && (
-                          <Text style={styles.batchErrorHint}>
-                            Số nước mới phải ≥ {item.oldWater}
-                          </Text>
+                          </>
                         )}
                       </View>
                     )
@@ -2362,6 +2411,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
         bill={receiptBill}
         houseName={houseName}
         houseAddress={houseAddress}
+        waterUnit={utilitySettings.waterUnit}
         onClose={() => setReceiptBill(null)}
         onShareTextFallback={handleShareBillText}
         onShowToast={showToast}
@@ -2379,6 +2429,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
             ? `Cả năm ${selectedYear}`
             : `Tháng ${selectedMonth}/${selectedYear}`
         }
+        waterUnit={utilitySettings.waterUnit}
         onClose={() => setIsBatchSendModalOpen(false)}
         onOpenReceiptImage={(bill) => {
           setIsBatchSendModalOpen(false)

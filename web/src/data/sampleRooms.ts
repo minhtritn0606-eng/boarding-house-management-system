@@ -29,5 +29,3 @@ export interface Room {
   zaloClicks?: number;
   appointmentCount?: number;
 }
-
-export const sampleRooms: Room[] = [];

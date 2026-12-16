@@ -139,19 +139,6 @@ export const authApi = {
   },
 }
 
-// ================= HOUSES API =================
-export const houseApi = {
-  getHouses: async () => {
-    return await request<{ houses: any[] }>('/houses')
-  },
-  createHouse: async (data: { name: string; address: string; city: string; description?: string }) => {
-    return await request<{ house: any }>('/houses', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    })
-  },
-}
-
 // ================= ROOMS API =================
 export interface RoomFilterParams {
   search?: string
@@ -262,71 +249,6 @@ export const roomApi = {
   trackContact: postApi.trackContact,
   getAmenities: postApi.getAmenities,
   getRoomTypes: postApi.getRoomTypes,
-  publishRoom: async (id: number | string) => {
-    return await request<{ room: any }>(`/rooms/${id}/publish`, {
-      method: 'POST',
-    })
-  },
-}
-
-// ================= TENANTS & CONTRACTS API =================
-export const tenantApi = {
-  getTenants: async () => {
-    return await request<{ tenants: any[] }>('/tenants')
-  },
-  createTenant: async (data: any) => {
-    return await request<{ tenant: any }>('/tenants', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    })
-  },
-  updateTenant: async (id: number | string, data: any) => {
-    return await request<{ tenant: any }>(`/tenants/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    })
-  },
-  deleteTenant: async (id: number | string) => {
-    return await request<{ message: string }>(`/tenants/${id}`, {
-      method: 'DELETE',
-    })
-  },
-}
-
-export const contractApi = {
-  getContracts: async () => {
-    return await request<{ contracts: any[] }>('/contracts')
-  },
-  createContract: async (data: any) => {
-    return await request<{ contract: any }>('/contracts', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    })
-  },
-}
-
-// ================= BILLS API =================
-export const billApi = {
-  getBills: async () => {
-    return await request<{ bills: any[] }>('/bills')
-  },
-  createBill: async (data: any) => {
-    return await request<{ bill: any }>('/bills', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    })
-  },
-  updateBill: async (id: number | string, data: any) => {
-    return await request<{ bill: any }>(`/bills/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    })
-  },
-  deleteBill: async (id: number | string) => {
-    return await request<{ message: string }>(`/bills/${id}`, {
-      method: 'DELETE',
-    })
-  },
 }
 
 // ================= ADMIN API =================
@@ -647,17 +569,33 @@ export interface SuggestedRoom {
   image: string
 }
 
+export interface ChatbotContext {
+  district?: string
+  minPrice?: number
+  maxPrice?: number
+  minArea?: number
+  roomType?: string
+  amenities?: string[]
+}
+
 export interface ChatbotResponse {
   reply: string
   suggestedRooms?: SuggestedRoom[]
+  totalMatched?: number
+  viewAllUrl?: string
+  context?: ChatbotContext
   quickReplies?: string[]
 }
 
 export const chatbotApi = {
-  sendMessage: async (message: string, currentRoomId?: number | string) => {
+  sendMessage: async (
+    message: string,
+    currentRoomId?: number | string,
+    context?: ChatbotContext
+  ) => {
     return await request<ChatbotResponse>('/chatbot/message', {
       method: 'POST',
-      body: JSON.stringify({ message, currentRoomId }),
+      body: JSON.stringify({ message, currentRoomId, context }),
     })
   },
 }

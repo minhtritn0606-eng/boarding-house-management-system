@@ -127,6 +127,30 @@ export default function ListingPage() {
   const [sort, setSort] = useState(initialSort)
   const [savedOnly, setSavedOnly] = useState(initialSavedOnly)
   const [page, setPage] = useState(initialPage)
+  const lastSyncedQueryRef = useRef(searchParams.toString())
+
+  // Đồng bộ ngược khi URL Query thay đổi từ bên ngoài (VD: bấm link lọc từ Chatbot khi đang đứng ở /rooms)
+  useEffect(() => {
+    const incoming = searchParams.toString()
+    if (incoming === lastSyncedQueryRef.current) return
+    lastSyncedQueryRef.current = incoming
+
+    setKeyword(searchParams.get('q') || '')
+    setPriceRange(((searchParams.get('price') as PriceRange) || 'all'))
+    setDistrict(searchParams.get('district') || '')
+    setViewMode(searchParams.get('view') === 'map' ? 'map' : 'cards')
+    setRoomType(searchParams.get('roomType') || '')
+    setMinArea(searchParams.get('minArea') || '')
+    setSort(searchParams.get('sort') || 'new')
+    setSavedOnly(searchParams.get('saved') === '1')
+    setSelectedAmenities(
+      (searchParams.get('amenities') || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+    setPage(Math.max(1, Number(searchParams.get('page')) || 1))
+  }, [searchParams])
 
   // Đồng bộ toàn bộ bộ lọc tìm kiếm lên URL Query để giữ nguyên khi bấm Quay lại hoặc chia sẻ link
   useEffect(() => {
@@ -142,7 +166,9 @@ export default function ListingPage() {
     if (savedOnly) next.set('saved', '1')
     if (page > 1) next.set('page', String(page))
 
-    if (next.toString() !== searchParams.toString()) {
+    const nextStr = next.toString()
+    if (nextStr !== lastSyncedQueryRef.current) {
+      lastSyncedQueryRef.current = nextStr
       setSearchParams(next, { replace: true })
     }
   }, [
@@ -156,7 +182,6 @@ export default function ListingPage() {
     viewMode,
     savedOnly,
     page,
-    searchParams,
     setSearchParams,
   ])
 
@@ -647,6 +672,13 @@ export default function ListingPage() {
                     const img =
                       (room.images && room.images.length > 0 && room.images[0]) ||
                       'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=500&auto=format&fit=crop&q=80'
+                    const fullRoomTypeLabel =
+                      availableRoomTypes.find((rt) => rt.code === room.roomType)?.name ||
+                      (room.roomType === 'private'
+                        ? 'Phòng đơn'
+                        : room.roomType === 'shared'
+                        ? 'Phòng đôi / Ở ghép'
+                        : 'Căn hộ / Studio')
 
                     return (
                       <div
@@ -657,12 +689,8 @@ export default function ListingPage() {
                       >
                         <div className="map-sidebar-item-thumb">
                           <img src={img} alt={room.title} loading="lazy" />
-                          <span className="map-sidebar-type-tag">
-                            {room.roomType === 'private'
-                              ? 'Đơn'
-                              : room.roomType === 'shared'
-                              ? 'Đôi'
-                              : 'Studio'}
+                          <span className="map-sidebar-type-tag" title={fullRoomTypeLabel}>
+                            {fullRoomTypeLabel}
                           </span>
                         </div>
 
@@ -677,17 +705,28 @@ export default function ListingPage() {
                             {room.district || room.city}
                             {room.area ? ` • ${room.area}m²` : ''}
                           </div>
-
-                          <div className="map-sidebar-item-footer">
-                            <Link
-                              to={`/rooms/${room.id}`}
-                              className="map-sidebar-link-btn"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              Xem chi tiết
-                            </Link>
-                          </div>
                         </div>
+
+                        <Link
+                          to={`/rooms/${room.id}`}
+                          className="map-sidebar-arrow-btn"
+                          title="Xem chi tiết phòng"
+                          aria-label={`Xem chi tiết ${room.title}`}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <polyline points="9 18 15 12 9 6" />
+                          </svg>
+                        </Link>
                       </div>
                     )
                   })}

@@ -294,19 +294,6 @@ export const mobileTenantApi = {
   },
 }
 
-// ================= CONTRACTS =================
-export const mobileContractApi = {
-  getContracts: async () => {
-    return await mobileRequest<{ contracts: any[] }>('/contracts')
-  },
-  createContract: async (data: any) => {
-    return await mobileRequest<{ contract: any }>('/contracts', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    })
-  },
-}
-
 // ================= BILLS =================
 export const mobileBillApi = {
   getBills: async () => {
@@ -494,10 +481,25 @@ export interface LandlordAiContext {
   lastIntent?: string
 }
 
+export interface LandlordAiQuickAction {
+  id: string
+  type: 'copy_text' | 'open_zalo' | 'call_phone' | 'mark_bill_paid' | 'confirm_appointment'
+  label: string
+  tone?: 'primary' | 'success' | 'neutral'
+  text?: string
+  phone?: string
+  billId?: number | string
+  roomNumber?: string
+  amount?: number
+  paymentMethod?: 'cash' | 'banking'
+  appointmentId?: number | string
+}
+
 export interface LandlordAiResponse {
   intent: string
   answer: string
   highlights?: LandlordAiHighlight[]
+  quickActions?: LandlordAiQuickAction[]
   actionTab?: 'dashboard' | 'rooms' | 'appointments' | 'tenants' | 'bills' | 'settings'
   actionPayload?: any
   actionLabel?: string

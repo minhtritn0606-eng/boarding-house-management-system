@@ -42,10 +42,12 @@ export interface BillItem {
 }
 
 export type UtilityFeeUnit = 'room' | 'person'
+export type WaterFeeUnit = 'm3' | 'person'
 
 export interface UtilitySettings {
   electricRate: number         // VNĐ / kWh
-  waterRate: number            // VNĐ / m3
+  waterRate: number            // VNĐ / m3 hoặc VNĐ / người / tháng
+  waterUnit: WaterFeeUnit      // Tính theo 'm3' (khối) hoặc 'person' (người)
   internetFee: number          // VNĐ / tháng
   trashFee: number             // VNĐ / tháng
   internetUnit: UtilityFeeUnit // Tính theo 'room' (phòng) hoặc 'person' (người)

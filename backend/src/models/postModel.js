@@ -1,5 +1,6 @@
 const { getPool } = require('../config/database');
 const { syncPostAmenities } = require('./amenityModel');
+const { computeImageHash } = require('../utils/imageHash');
 
 async function ensurePostsTable() {
   const pool = await getPool();
@@ -35,11 +36,36 @@ async function ensurePostsTable() {
       id BIGINT AUTO_INCREMENT PRIMARY KEY,
       post_id BIGINT NOT NULL,
       image_url LONGTEXT NOT NULL,
+      image_hash VARCHAR(64) DEFAULT NULL,
       is_primary BOOLEAN DEFAULT FALSE,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_post_images_hash (image_hash),
       CONSTRAINT fk_post_images_post FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
     )
   `);
+
+  // Tự động bổ sung cột image_hash (SHA-256) và backfill cho ảnh cũ để chống trùng ảnh nội dung
+  try {
+    const [hashCol] = await pool.query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'post_images' AND COLUMN_NAME = 'image_hash'`
+    );
+    if (hashCol.length === 0) {
+      await pool.query('ALTER TABLE post_images ADD COLUMN image_hash VARCHAR(64) DEFAULT NULL');
+      try {
+        await pool.query('ALTER TABLE post_images ADD INDEX idx_post_images_hash (image_hash)');
+      } catch {}
+    }
+    const [unhashedRows] = await pool.query(
+      'SELECT id, image_url FROM post_images WHERE image_hash IS NULL LIMIT 500'
+    );
+    for (const row of unhashedRows) {
+      const h = computeImageHash(row.image_url);
+      if (h) {
+        await pool.query('UPDATE post_images SET image_hash = ? WHERE id = ?', [h, row.id]);
+      }
+    }
+  } catch (e) { }
 
   // Đảm bảo các cột AI kiểm duyệt và thống kê lượt quan tâm tồn tại trong bảng posts
   const aiCols = [
@@ -110,8 +136,8 @@ async function ensurePostsTable() {
         const [images] = await pool.query('SELECT image_url, is_primary FROM room_images WHERE room_id = ?', [row.id]);
         for (const img of images) {
           await pool.query(
-            'INSERT INTO post_images (post_id, image_url, is_primary) VALUES (?, ?, ?)',
-            [newPostId, img.image_url, img.is_primary]
+            'INSERT INTO post_images (post_id, image_url, image_hash, is_primary) VALUES (?, ?, ?, ?)',
+            [newPostId, img.image_url, computeImageHash(img.image_url), img.is_primary]
           );
         }
       }
@@ -224,8 +250,8 @@ async function createPost({
     for (let i = 0; i < images.length; i++) {
       try {
         await pool.query(
-          'INSERT INTO post_images (post_id, image_url, is_primary) VALUES (?, ?, ?)',
-          [postId, images[i], i === 0]
+          'INSERT INTO post_images (post_id, image_url, image_hash, is_primary) VALUES (?, ?, ?, ?)',
+          [postId, images[i], computeImageHash(images[i]), i === 0]
         );
       } catch (imgErr) {
         console.error('Lỗi lưu ảnh bài đăng:', imgErr.message);
@@ -500,8 +526,8 @@ async function updatePost(id, updates) {
       await pool.query('DELETE FROM post_images WHERE post_id = ?', [id]);
       for (let i = 0; i < updates.images.length; i++) {
         await pool.query(
-          'INSERT INTO post_images (post_id, image_url, is_primary) VALUES (?, ?, ?)',
-          [id, updates.images[i], i === 0]
+          'INSERT INTO post_images (post_id, image_url, image_hash, is_primary) VALUES (?, ?, ?, ?)',
+          [id, updates.images[i], computeImageHash(updates.images[i]), i === 0]
         );
       }
     } catch (e) {

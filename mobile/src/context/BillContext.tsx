@@ -22,6 +22,7 @@ interface BillContextType {
 const DEFAULT_UTILITY_SETTINGS: UtilitySettings = {
   electricRate: 3500,
   waterRate: 15000,
+  waterUnit: 'm3',
   internetFee: 100000,
   trashFee: 30000,
   internetUnit: 'room',
@@ -90,6 +91,7 @@ export function BillProvider({ children }: { children: React.ReactNode }) {
         setUtilitySettings({
           electricRate: Number(utilRes.settings.electricRate) || 3500,
           waterRate: Number(utilRes.settings.waterRate) || 15000,
+          waterUnit: utilRes.settings.waterUnit === 'person' ? 'person' : 'm3',
           internetFee: Number(utilRes.settings.internetFee) || 100000,
           trashFee: Number(utilRes.settings.trashFee) || 30000,
           internetUnit: utilRes.settings.internetUnit === 'person' ? 'person' : 'room',

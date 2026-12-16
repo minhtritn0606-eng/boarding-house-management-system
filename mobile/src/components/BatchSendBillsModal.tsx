@@ -21,6 +21,7 @@ interface BatchSendBillsModalProps {
   bills: BillItem[]
   tenants: Tenant[]
   periodLabel: string
+  waterUnit?: 'm3' | 'person'
   onClose: () => void
   onOpenReceiptImage: (bill: BillItem) => void
   onShowToast?: (msg: string) => void
@@ -33,6 +34,7 @@ export default function BatchSendBillsModal({
   bills,
   tenants,
   periodLabel,
+  waterUnit = 'm3',
   onClose,
   onOpenReceiptImage,
   onShowToast,
@@ -128,12 +130,17 @@ export default function BatchSendBillsModal({
     const roomClean = bill.roomNumber.replace(/[^\d]/g, '') || '101'
     const paymentCode = `HD${roomClean}T${bill.month}`
 
+    const waterText =
+      waterUnit === 'person' && bill.oldWaterMeter === 0
+        ? `- Nước: ${formatVND(bill.waterAmount)}`
+        : `- Nước (${bill.oldWaterMeter} -> ${bill.newWaterMeter} = ${bill.waterUsage} m3): ${formatVND(bill.waterAmount)}`
+
     return `PHIẾU THU TIỀN TRỌ THÁNG ${bill.month}/${bill.year}
 Phòng: ${bill.roomNumber}
 Khách thuê: ${contractName}
 - Tiền phòng: ${formatVND(bill.roomFee)}
 - Điện (${bill.oldElectricMeter} -> ${bill.newElectricMeter} = ${bill.electricUsage} kWh): ${formatVND(bill.electricAmount)}
-- Nước (${bill.oldWaterMeter} -> ${bill.newWaterMeter} = ${bill.waterUsage} m3): ${formatVND(bill.waterAmount)}${
+${waterText}${
       bill.internetFee > 0 ? `\n- Internet: ${formatVND(bill.internetFee)}` : ''
     }${bill.trashFee > 0 ? `\n- Vệ sinh & Rác: ${formatVND(bill.trashFee)}` : ''}${
       bill.otherFee && bill.otherFee > 0
@@ -183,12 +190,16 @@ Hạn nộp: ${bill.dueDate}${buildQrLine(bill, paymentCode)}`
         const qrSection = bankingInfo?.bankAccount
           ? `\nQR thanh toán: https://img.vietqr.io/image/${bankingInfo.bankBin || '970422'}-${bankingInfo.bankAccount}-compact2.png?amount=${item.bill.totalAmount}&addInfo=${paymentCode}${bankingInfo.bankHolderName ? `&accountName=${encodeURIComponent(bankingInfo.bankHolderName)}` : ''} (CK: ${paymentCode})`
           : ''
+        const waterLine =
+          waterUnit === 'person' && item.bill.oldWaterMeter === 0
+            ? `- Nước: ${formatVND(item.bill.waterAmount)}`
+            : `- Nước (${item.bill.oldWaterMeter} -> ${item.bill.newWaterMeter} = ${item.bill.waterUsage} m3): ${formatVND(item.bill.waterAmount)}`
         return `${idx + 1}. ${item.bill.roomNumber} — ${item.contractName}${
           item.contractPhone ? ` (${item.contractPhone})` : ''
         }
 - Tiền phòng: ${formatVND(item.bill.roomFee)}
 - Điện (${item.bill.oldElectricMeter} -> ${item.bill.newElectricMeter} = ${item.bill.electricUsage} kWh): ${formatVND(item.bill.electricAmount)}
-- Nước (${item.bill.oldWaterMeter} -> ${item.bill.newWaterMeter} = ${item.bill.waterUsage} m3): ${formatVND(item.bill.waterAmount)}${
+${waterLine}${
           item.bill.internetFee + item.bill.trashFee > 0
             ? `\n- Dịch vụ (Internet/Rác): ${formatVND(item.bill.internetFee + item.bill.trashFee)}`
             : ''

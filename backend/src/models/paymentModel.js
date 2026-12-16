@@ -40,6 +40,15 @@ async function ensureHouseBankingSettingsTable() {
   await ensureColumnExists(pool, 'utility_bills', 'paid_amount', 'DECIMAL(12,2) DEFAULT 0.00');
   await ensureColumnExists(pool, 'utility_bills', 'transaction_id', 'VARCHAR(100) NULL');
   await ensureColumnExists(pool, 'utility_bills', 'qr_code_url', 'TEXT NULL');
+
+  // Tự động chuẩn hóa các mã payment_code cũ còn chứa dấu '_' sang dạng chỉ gồm chữ + số
+  try {
+    await pool.query(
+      "UPDATE utility_bills SET payment_code = REPLACE(payment_code, '_', '') WHERE payment_code LIKE '%\\_%'"
+    );
+  } catch {
+    // Bỏ qua nếu không thể cập nhật
+  }
 }
 
 // Bảng lưu lịch sử giao dịch Webhook (Casso / VietQR)
@@ -169,7 +178,8 @@ function buildVietQrUrl({ bankBin, bankAccount, bankHolderName, amount, paymentC
   const bin = resolveBankBin(bankBin);
   const acc = encodeURIComponent(String(bankAccount || '').replace(/\s+/g, ''));
   const amt = Math.round(Number(amount) || 0);
-  const code = encodeURIComponent(String(paymentCode || '').trim());
+  const cleanCode = String(paymentCode || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const code = encodeURIComponent(cleanCode);
   const name = encodeURIComponent(String(bankHolderName || '').trim().toUpperCase());
 
   return `https://img.vietqr.io/image/${bin}-${acc}-compact2.png?amount=${amt}&addInfo=${code}&accountName=${name}`;
@@ -196,9 +206,10 @@ async function processCassoRecord(record, scopedHouseId = null) {
   }
 
   // 2. Tìm mã thanh toán trong nội dung chuyển khoản
-  // Hỗ trợ cả mã mới không dấu gạch dưới (HD101T12B15) lẫn mã cũ bị ngân hàng đổi '_' thành khoảng trắng hoặc xóa mất (HD101T12 15 / HD101T1215)
+  // Hỗ trợ cả mã chuẩn chữ+số (HD101T12B15) lẫn trường hợp ngân hàng/người dùng chèn khoảng trắng hoặc xóa '_' (HD 101 T12 B15 / HD101T12 15)
   const upperDesc = description.toUpperCase();
   const match =
+    upperDesc.match(/HD[\s_-]*\d+[\s_-]*T\d+(?:[\s_-]*B?\d+)?/) ||
     upperDesc.match(/HD[A-Z0-9_]+(?:\s+\d+)?/) ||
     upperDesc.match(/TRO[A-Z0-9_]+(?:\s+\d+)?/);
   let matchedBill = null;

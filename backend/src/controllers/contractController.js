@@ -1,12 +1,9 @@
 const {
   createContract,
-  findContractById,
-  listContractsByLandlord,
   cancelContract,
 } = require('../models/contractModel');
 const { findRoomById } = require('../models/roomModel');
 const { findTenantById } = require('../models/tenantModel');
-const { findHouseById } = require('../models/houseModel');
 const { getPool } = require('../config/database');
 const { resolveValidUser } = require('../utils/userResolver');
 const { isAdmin, checkContractOwnership } = require('../utils/ownershipHelper');
@@ -17,7 +14,16 @@ async function createContractHandler(req, res) {
     const currentUser = await resolveValidUser(pool, req.user);
     const userId = currentUser.id;
     const [landlords] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
-    const landlordId = landlords.length > 0 ? landlords[0].id : 1;
+    let landlordId;
+    if (landlords.length > 0) {
+      landlordId = landlords[0].id;
+    } else {
+      const [lRes] = await pool.query(
+        'INSERT INTO landlords (user_id, company_name, address) VALUES (?, ?, ?)',
+        [userId, 'Chủ trọ', 'Đà Nẵng']
+      );
+      landlordId = lRes.insertId;
+    }
 
     const { tenantId, roomId, startDate, endDate, rentAmount } = req.body;
 

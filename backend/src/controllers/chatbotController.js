@@ -1,4 +1,3 @@
-const { getPool } = require('../config/database');
 const { analyzeChatWithLocalAI } = require('../services/localAiService');
 const { listPosts } = require('../models/postModel');
 
@@ -11,16 +10,26 @@ function analyzeQuery(rawText) {
   const criteria = {
     minPrice: null,
     maxPrice: null,
+    minArea: null,
     district: null,
     city: null,
     amenities: [],
     roomType: null,
     isGeneralFaq: false,
     faqType: null,
+    isResetFilter: false,
+    isSimilarRequest: false,
   };
 
+  if (text.includes('tìm mới') || text.includes('tìm lại') || text.includes('bỏ lọc') || text.includes('xóa lọc')) {
+    criteria.isResetFilter = true;
+  }
+  if (text.includes('tương tự') || text.includes('giống phòng này')) {
+    criteria.isSimilarRequest = true;
+  }
+
   // 1. Phân tích Giá (Price matching)
-  const underPriceMatch = text.match(/(?:dưới|<|thấp hơn|tầm)\s*(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|k|nghìn)?/i);
+  const underPriceMatch = text.match(/(?:dưới|<|thấp hơn|tầm|tối đa)\s*(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|k|nghìn)?/i);
   if (underPriceMatch) {
     let val = parseFloat(underPriceMatch[1].replace(',', '.'));
     if (val < 20) {
@@ -44,24 +53,57 @@ function analyzeQuery(rawText) {
     if (!criteria.maxPrice) criteria.maxPrice = 2500000;
   }
 
-  // 2. Phân tích Quận / Khu vực (Location matching)
-  if (text.includes('liên chiểu') || text.includes('hoà khánh') || text.includes('hòa khánh') || text.includes('bách khoa') || text.includes('sư phạm')) {
+  // 1B. Phân tích Diện tích (Area matching: "trên 20m2", "từ 25 mét vuông", "rộng 30m²")
+  const areaMatch = text.match(/(?:trên|từ|>=|rộng|diện tích|tối thiểu)?\s*(\d{2,3})\s*(?:m2|m²|mét vuông|met vuong)/i);
+  if (areaMatch) {
+    const areaVal = Number(areaMatch[1]);
+    if (areaVal >= 10 && areaVal <= 200) {
+      criteria.minArea = areaVal;
+    }
+  }
+
+  // 2. Phân tích Quận / Khu vực & Địa danh / Trường ĐH tại Đà Nẵng
+  if (
+    text.includes('liên chiểu') || text.includes('hoà khánh') || text.includes('hòa khánh') ||
+    text.includes('bách khoa') || text.includes('sư phạm') || text.includes('nguyễn lương bằng') ||
+    text.includes('tôn đức thắng') || text.includes('âu cơ') || text.includes('kinh tế kế hoạch')
+  ) {
     criteria.district = 'Liên Chiểu';
-  } else if (text.includes('hải châu')) {
+  } else if (
+    text.includes('hải châu') || text.includes('duy tân') || text.includes('kiến trúc') ||
+    text.includes('đông á') || text.includes('chợ cồn') || text.includes('sân bay') ||
+    text.includes('bệnh viện c') || text.includes('cầu sông hàn') || text.includes('bạch đằng') ||
+    text.includes('nguyễn văn linh') || text.includes('lê duẩn') || text.includes('hải phòng')
+  ) {
     criteria.district = 'Hải Châu';
-  } else if (text.includes('thanh khê')) {
+  } else if (
+    text.includes('thanh khê') || text.includes('nguyễn tất thành') || text.includes('điện biên phủ') ||
+    text.includes('hà huy tập') || text.includes('trường chinh')
+  ) {
     criteria.district = 'Thanh Khê';
-  } else if (text.includes('sơn trà') || text.includes('cầu rồng') || text.includes('mỹ khê')) {
+  } else if (
+    text.includes('sơn trà') || text.includes('cầu rồng') || text.includes('mỹ khê') ||
+    text.includes('phước mỹ') || text.includes('an hải') || text.includes('phạm văn đồng') ||
+    text.includes('võ nguyên giáp') || text.includes('ngô quyền')
+  ) {
     criteria.district = 'Sơn Trà';
-  } else if (text.includes('ngũ hành sơn') || text.includes('kinh tế')) {
+  } else if (
+    text.includes('ngũ hành sơn') || text.includes('kinh tế') || text.includes('ngoại ngữ') ||
+    text.includes('fpt') || text.includes('việt hàn') || text.includes('vku') ||
+    text.includes('mỹ an') || text.includes('an thượng') || text.includes('lê văn hiến') ||
+    text.includes('trần đại nghĩa')
+  ) {
     criteria.district = 'Ngũ Hành Sơn';
-  } else if (text.includes('cẩm lệ')) {
+  } else if (
+    text.includes('cẩm lệ') || text.includes('hòa xuân') || text.includes('hoà xuân') ||
+    text.includes('khuê trung') || text.includes('hòa thọ') || text.includes('cách mạng tháng 8')
+  ) {
     criteria.district = 'Cẩm Lệ';
   }
 
   // 3. Phân tích Tiện ích (Amenities matching)
   if (text.includes('máy lạnh') || text.includes('điều hòa') || text.includes('dieu hoa') || text.includes('may lanh')) {
-    criteria.amenities.push('Máy lạnh');
+    criteria.amenities.push('Điều hòa');
   }
   if (text.includes('máy giặt') || text.includes('may giat')) {
     criteria.amenities.push('Máy giặt');
@@ -84,11 +126,11 @@ function analyzeQuery(rawText) {
 
   // 4. Phân tích Loại phòng (Room Type matching)
   if (text.includes('căn hộ') || text.includes('studio')) {
-    criteria.roomType = 'apartment';
-  } else if (text.includes('chung cư mini') || text.includes('mini')) {
-    criteria.roomType = 'mini';
-  } else if (text.includes('homestay')) {
-    criteria.roomType = 'homestay';
+    criteria.roomType = 'studio';
+  } else if (text.includes('ở ghép') || text.includes('phòng đôi')) {
+    criteria.roomType = 'shared';
+  } else if (text.includes('phòng đơn')) {
+    criteria.roomType = 'private';
   }
 
   // 5. Phân tích FAQs
@@ -112,19 +154,146 @@ function analyzeQuery(rawText) {
   return criteria;
 }
 
+function mergeCriteriaWithContext(current, prevContext, currentRoom) {
+  const safePrev = !current.isResetFilter && prevContext && typeof prevContext === 'object' ? prevContext : {};
+
+  // Nếu người dùng đang xem 1 phòng và hỏi "tìm phòng tương tự"
+  if (current.isSimilarRequest && currentRoom) {
+    const basePrice = Number(currentRoom.price) || 0;
+    return {
+      ...current,
+      district: current.district || currentRoom.house_district || null,
+      minPrice: basePrice > 0 ? Math.max(0, Math.round(basePrice * 0.7)) : null,
+      maxPrice: basePrice > 0 ? Math.round(basePrice * 1.3) : null,
+      minArea: current.minArea,
+      roomType: current.roomType || null,
+      amenities: current.amenities,
+    };
+  }
+
+  const hasNewConstraint =
+    current.district !== null ||
+    current.minPrice !== null ||
+    current.maxPrice !== null ||
+    current.minArea !== null ||
+    current.roomType !== null ||
+    current.amenities.length > 0;
+
+  if (!hasNewConstraint) {
+    return current;
+  }
+
+  const mergedAmenities = Array.from(
+    new Set([
+      ...(Array.isArray(safePrev.amenities) ? safePrev.amenities : []),
+      ...current.amenities,
+    ])
+  );
+
+  return {
+    ...current,
+    district: current.district || safePrev.district || null,
+    minPrice: current.minPrice !== null ? current.minPrice : (current.maxPrice !== null ? null : (safePrev.minPrice ?? null)),
+    maxPrice: current.maxPrice !== null ? current.maxPrice : (safePrev.maxPrice ?? null),
+    minArea: current.minArea !== null ? current.minArea : (safePrev.minArea ?? null),
+    roomType: current.roomType || safePrev.roomType || null,
+    amenities: mergedAmenities,
+  };
+}
+
+function buildContextPayload(criteria) {
+  const ctx = {};
+  if (criteria.district) ctx.district = criteria.district;
+  if (criteria.minPrice !== null) ctx.minPrice = criteria.minPrice;
+  if (criteria.maxPrice !== null) ctx.maxPrice = criteria.maxPrice;
+  if (criteria.minArea !== null) ctx.minArea = criteria.minArea;
+  if (criteria.roomType) ctx.roomType = criteria.roomType;
+  if (Array.isArray(criteria.amenities) && criteria.amenities.length > 0) ctx.amenities = criteria.amenities;
+  return ctx;
+}
+
+function buildListingFilterUrl(criteria) {
+  const params = new URLSearchParams();
+  if (criteria.district) params.set('district', criteria.district);
+  if (criteria.minArea) params.set('minArea', String(criteria.minArea));
+  if (criteria.roomType) params.set('roomType', criteria.roomType);
+  if (criteria.amenities && criteria.amenities.length > 0) {
+    params.set('amenities', criteria.amenities.join(','));
+  }
+  if (criteria.maxPrice !== null && criteria.minPrice === null) {
+    if (criteria.maxPrice <= 1500000) params.set('price', 'under1.5');
+    else if (criteria.maxPrice <= 2500000) params.set('price', '1.5-2.5');
+    else if (criteria.maxPrice <= 4000000) params.set('price', '2.5-4');
+  } else if (criteria.minPrice !== null && criteria.minPrice >= 4000000) {
+    params.set('price', 'above4');
+  }
+  const qs = params.toString();
+  return qs ? `/rooms?${qs}` : '/rooms';
+}
+
+function applyCriteriaFilter(rooms, criteria, excludeRoomId = null) {
+  let filtered = rooms;
+  if (excludeRoomId) {
+    filtered = filtered.filter((r) => String(r.id) !== String(excludeRoomId));
+  }
+  if (criteria.minPrice !== null) {
+    filtered = filtered.filter((r) => Number(r.price) >= criteria.minPrice);
+  }
+  if (criteria.maxPrice !== null) {
+    filtered = filtered.filter((r) => Number(r.price) <= criteria.maxPrice);
+  }
+  if (criteria.minArea !== null) {
+    filtered = filtered.filter((r) => Number(r.area || 0) >= criteria.minArea);
+  }
+  if (criteria.roomType) {
+    filtered = filtered.filter((r) => String(r.room_type || '').toLowerCase() === criteria.roomType.toLowerCase());
+  }
+  if (criteria.district) {
+    const dLower = criteria.district.toLowerCase();
+    filtered = filtered.filter(
+      (r) =>
+        (r.house_district && r.house_district.toLowerCase().includes(dLower)) ||
+        (r.house_address && r.house_address.toLowerCase().includes(dLower)) ||
+        (r.house_name && r.house_name.toLowerCase().includes(dLower))
+    );
+  }
+  if (criteria.amenities && criteria.amenities.length > 0) {
+    filtered = filtered.filter((r) => {
+      const fullTxt = `${r.amenities || ''} ${r.description || ''} ${r.title || ''}`.toLowerCase();
+      return criteria.amenities.every((a) => {
+        const key = a.toLowerCase();
+        if (key === 'điều hòa') return fullTxt.includes('điều hòa') || fullTxt.includes('máy lạnh');
+        return fullTxt.includes(key);
+      });
+    });
+  }
+  return filtered;
+}
+
+function describeActiveCriteria(criteria) {
+  const parts = [];
+  if (criteria.district) parts.push(`khu vực **${criteria.district}**`);
+  if (criteria.minPrice !== null && criteria.maxPrice !== null) {
+    parts.push(`giá **${(criteria.minPrice / 1000000).toFixed(1).replace(/\.0$/, '')}–${(criteria.maxPrice / 1000000).toFixed(1).replace(/\.0$/, '')} triệu**`);
+  } else if (criteria.maxPrice !== null) {
+    parts.push(`giá **≤ ${(criteria.maxPrice / 1000000).toFixed(1).replace(/\.0$/, '')} triệu**`);
+  }
+  if (criteria.minArea !== null) parts.push(`diện tích **≥ ${criteria.minArea}m²**`);
+  if (criteria.amenities && criteria.amenities.length > 0) parts.push(`tiện ích **${criteria.amenities.join(', ')}**`);
+  return parts.join(', ');
+}
+
 /**
  * Xử lý tin nhắn người dùng gửi đến Chatbot
  */
 async function handleChatbotMessage(req, res) {
   try {
-    const { message, currentRoomId } = req.body;
+    const { message, currentRoomId, context: prevContext } = req.body;
     const trimmedMsg = (message || '').trim();
 
     if (!trimmedMsg) {
       return res.status(400).json({ message: 'Nội dung tin nhắn không được để trống' });
     }
-
-    const pool = await getPool();
 
     // 1. Lấy toàn bộ danh sách phòng trọ đang mở đăng từ MySQL
     const allPosts = await listPosts({ status: 'active' }).catch(() => []);
@@ -137,6 +306,7 @@ async function handleChatbotMessage(req, res) {
       room_type: p.roomType,
       status: p.status,
       amenities: Array.isArray(p.amenities) ? p.amenities.join(', ') : (p.amenities || ''),
+      house_name: p.houseName || p.district || p.city || 'Nhà trọ',
       house_address: p.address,
       house_district: p.district,
       house_city: p.city,
@@ -151,6 +321,20 @@ async function handleChatbotMessage(req, res) {
       currentRoom = allRooms.find((r) => String(r.id) === String(currentRoomId)) || null;
     }
 
+    // Phân tích câu hỏi + ghép ngữ cảnh tìm kiếm nhiều lượt
+    const rawCriteria = analyzeQuery(trimmedMsg);
+    const mergedCriteria = mergeCriteriaWithContext(rawCriteria, prevContext, currentRoom);
+    const nextContext = buildContextPayload(mergedCriteria);
+    const viewAllUrl = buildListingFilterUrl(mergedCriteria);
+    const criteriaSummary = describeActiveCriteria(mergedCriteria);
+    const hasSearchCriteria =
+      mergedCriteria.district !== null ||
+      mergedCriteria.minPrice !== null ||
+      mergedCriteria.maxPrice !== null ||
+      mergedCriteria.minArea !== null ||
+      mergedCriteria.roomType !== null ||
+      mergedCriteria.amenities.length > 0;
+
     // ================= BƯỚC 3: GỌI MÔ HÌNH NLP TỰ HUẤN LUYỆN (PYTHON SCIKIT-LEARN) =================
     const localAi = await analyzeChatWithLocalAI({
       message: trimmedMsg,
@@ -163,7 +347,7 @@ async function handleChatbotMessage(req, res) {
 
       if (intent === 'greeting') {
         return res.status(200).json({
-          reply: `Chào bạn! Tôi là **Trợ lý Tìm Phòng Trọ AI** (mô hình NLP tự huấn luyện).\n\nTôi có thể giúp bạn:\n• Tìm phòng trọ theo khoảng giá (VD: *"Phòng dưới 2 triệu"*)\n• Lọc theo quận/huyện Đà Nẵng (VD: *"Phòng ở Liên Chiểu, Hải Châu"*)\n• Tìm theo tiện ích (VD: *"Có gác lửng, điều hòa, máy giặt"*)\n• Giải đáp về đặt cọc, điện nước, cách đặt lịch xem phòng.\n\nBạn đang cần tìm phòng ở khu vực nào?`,
+          reply: `Chào bạn! Tôi là **Trợ lý Tìm Phòng Trọ**.\n\nTôi có thể giúp bạn:\n• Tìm phòng trọ theo khoảng giá (VD: "Phòng dưới 2 triệu")\n• Lọc theo quận/huyện Đà Nẵng (VD: "Phòng ở Liên Chiểu, Hải Châu")\n• Tìm theo tiện ích (VD: "Có gác lửng, điều hòa, máy giặt")\n• Giải đáp về đặt cọc, điện nước, cách đặt lịch xem phòng.\n\nBạn đang cần tìm phòng ở khu vực nào?`,
           suggestedRooms: [],
           isLocalAi: true,
           intent,
@@ -207,7 +391,7 @@ async function handleChatbotMessage(req, res) {
 
       if (intent === 'ask_create_post') {
         return res.status(200).json({
-          reply: `**Cách đăng tin cho thuê phòng trọ:**\n\n1. Đăng nhập tài khoản **Chủ trọ** hoặc **Người đăng bài**.\n2. Bấm nút **"Đăng tin"** trên thanh điều hướng.\n3. Điền đầy đủ thông tin phòng, chọn vị trí và tải ảnh thật lên.\n4. Hệ thống **AI Kiểm duyệt tự huấn luyện** sẽ tự động chấm điểm tin cậy — tin hợp lệ sẽ xuất bản ngay, tin có dấu hiệu bất thường sẽ chuyển Quản trị viên xác minh.`,
+          reply: `**Cách đăng tin cho thuê phòng trọ:**\n\n1. Đăng nhập tài khoản **Chủ trọ** hoặc **Người đăng bài**.\n2. Bấm nút **"Đăng tin"** trên thanh điều hướng.\n3. Điền đầy đủ thông tin phòng, chọn vị trí và tải ảnh thật lên.\n4. Hệ thống kiểm duyệt tự động sẽ kiểm tra thông tin — tin hợp lệ sẽ xuất bản ngay, tin có dấu hiệu bất thường sẽ chuyển Quản trị viên xác minh.`,
           suggestedRooms: [],
           isLocalAi: true,
           intent,
@@ -248,20 +432,28 @@ async function handleChatbotMessage(req, res) {
       }
 
       if (intent === 'search_room' && Array.isArray(localAi.rankedRoomIds) && localAi.rankedRoomIds.length > 0) {
-        // Kết hợp lọc tiêu chí cứng (giá/quận) nếu có + xếp hạng tương đồng TF-IDF Cosine từ AI Service
-        const criteriaCheck = analyzeQuery(trimmedMsg);
+        // Kết hợp ngữ cảnh nhiều lượt + lọc tiêu chí cứng (giá/quận/diện tích/tiện ích) + xếp hạng tương đồng TF-IDF Cosine
+        const excludeId = mergedCriteria.isSimilarRequest && currentRoom ? currentRoom.id : null;
         let semanticRooms = localAi.rankedRoomIds
           .map((id) => allRooms.find((r) => Number(r.id) === Number(id)))
           .filter(Boolean);
 
-        if (criteriaCheck.minPrice !== null) {
-          semanticRooms = semanticRooms.filter((r) => Number(r.price) >= criteriaCheck.minPrice);
-        }
-        if (criteriaCheck.maxPrice !== null) {
-          semanticRooms = semanticRooms.filter((r) => Number(r.price) <= criteriaCheck.maxPrice);
+        semanticRooms = applyCriteriaFilter(semanticRooms, mergedCriteria, excludeId);
+        const allFilteredByCriteria = applyCriteriaFilter(allRooms, mergedCriteria, excludeId);
+
+        // Nếu AI chỉ trả topK quá hẹp sau khi lọc cứng, bổ sung thêm phòng khớp từ DB
+        if (semanticRooms.length < 5 && allFilteredByCriteria.length > semanticRooms.length) {
+          const existingIds = new Set(semanticRooms.map((r) => r.id));
+          for (const rm of allFilteredByCriteria) {
+            if (!existingIds.has(rm.id)) {
+              semanticRooms.push(rm);
+              existingIds.add(rm.id);
+            }
+          }
         }
 
         if (semanticRooms.length > 0) {
+          const totalMatched = Math.max(semanticRooms.length, allFilteredByCriteria.length);
           const suggestedRooms = semanticRooms.slice(0, 5).map((rm) => ({
             id: rm.id,
             title: rm.title,
@@ -275,20 +467,24 @@ async function handleChatbotMessage(req, res) {
             image: rm.primary_image || 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=500',
           }));
 
+          const filterIntro = criteriaSummary ? ` theo tiêu chí ${criteriaSummary}` : '';
           return res.status(200).json({
-            reply: `Mô hình AI đã phân tích nhu cầu và tìm thấy **${suggestedRooms.length} phòng trọ phù hợp nhất** với yêu cầu của bạn:`,
+            reply: `Tìm thấy **${totalMatched} phòng trọ phù hợp**${filterIntro} (hiển thị ${suggestedRooms.length} phòng nổi bật nhất):`,
             suggestedRooms,
+            totalMatched,
+            viewAllUrl: hasSearchCriteria ? viewAllUrl : '/rooms',
+            context: nextContext,
             isLocalAi: true,
             intent,
             confidence: localAi.confidence,
-            quickReplies: ['Phòng dưới 2 triệu', 'Phòng có điều hòa & gác lửng', 'Đặt cọc bao nhiêu?'],
+            quickReplies: ['Thêm điều hòa', 'Diện tích trên 20m²', 'Dưới 2.5 triệu', 'Tìm mới'],
           });
         }
       }
     }
 
     // ================= BƯỚC 4: FALLBACK SANG RULE-BASED DATABASE MATCHING =================
-    const criteria = analyzeQuery(trimmedMsg);
+    const criteria = mergedCriteria;
 
     // Fallback: Hỏi về phòng hiện tại
     if (currentRoom && (trimmedMsg.includes('phòng này') || trimmedMsg.includes('ở đây') || trimmedMsg.includes('chủ trọ này') || trimmedMsg.includes('giá này'))) {
@@ -312,7 +508,7 @@ async function handleChatbotMessage(req, res) {
     // Fallback: FAQs
     if (criteria.isGeneralFaq && criteria.faqType === 'greeting') {
       return res.status(200).json({
-        reply: `Chào bạn! Tôi là **Trợ lý Tìm Phòng Trọ AI**. 🏠\n\nTôi có thể giúp bạn:\n• Tìm phòng trọ theo khoảng giá (VD: *"Phòng dưới 2 triệu"*)\n• Lọc theo khu vực quận huyện (VD: *"Phòng ở Liên Chiểu, Hải Châu"*)\n• Tìm theo tiện ích (VD: *"Có gác lửng, điều hòa, máy giặt"*)\n• Hướng dẫn liên hệ chủ trọ và đặt lịch xem phòng.\n\nBạn đang muốn tìm phòng ở khu vực nào và tầm giá bao nhiêu?`,
+        reply: `Chào bạn! Tôi là **Trợ lý Tìm Phòng Trọ**.\n\nTôi có thể giúp bạn:\n• Tìm phòng trọ theo khoảng giá (VD: "Phòng dưới 2 triệu")\n• Lọc theo khu vực quận huyện (VD: "Phòng ở Liên Chiểu, Hải Châu")\n• Tìm theo tiện ích (VD: "Có gác lửng, điều hòa, máy giặt")\n• Hướng dẫn liên hệ chủ trọ và đặt lịch xem phòng.\n\nBạn đang muốn tìm phòng ở khu vực nào và tầm giá bao nhiêu?`,
         suggestedRooms: [],
         quickReplies: ['Phòng dưới 2 triệu', 'Phòng gần ĐH Bách Khoa', 'Phòng có gác lửng & điều hòa', 'Cách liên hệ chủ trọ'],
       });
@@ -326,24 +522,34 @@ async function handleChatbotMessage(req, res) {
       });
     }
 
-    // Fallback: Lọc từ danh sách allRooms
-    let filtered = allRooms;
-    if (criteria.minPrice !== null) filtered = filtered.filter((r) => Number(r.price) >= criteria.minPrice);
-    if (criteria.maxPrice !== null) filtered = filtered.filter((r) => Number(r.price) <= criteria.maxPrice);
-    if (criteria.district) {
-      filtered = filtered.filter(
-        (r) =>
-          (r.house_district && r.house_district.toLowerCase().includes(criteria.district.toLowerCase())) ||
-          (r.house_address && r.house_address.toLowerCase().includes(criteria.district.toLowerCase())) ||
-          (r.house_name && r.house_name.toLowerCase().includes(criteria.district.toLowerCase()))
-      );
-    }
-    if (criteria.amenities.length > 0) {
-      filtered = filtered.filter((r) => {
-        const fullTxt = `${r.amenities || ''} ${r.description || ''} ${r.title || ''}`.toLowerCase();
-        return criteria.amenities.some((a) => fullTxt.includes(a.toLowerCase()));
+    if (criteria.isGeneralFaq && criteria.faqType === 'utilities') {
+      return res.status(200).json({
+        reply: `Chi phí điện, nước và dịch vụ (Wifi, rác) sẽ được ghi rõ trong từng tin đăng và thỏa thuận trực tiếp với chủ trọ khi ký hợp đồng. Mức phổ biến tại Đà Nẵng thường khoảng 3.500đ/kWh điện và 15.000đ/m³ (hoặc tính theo đầu người) đối với nước.`,
+        suggestedRooms: [],
+        quickReplies: ['Tìm phòng dưới 2 triệu', 'Đặt cọc bao nhiêu?', 'Cách liên hệ chủ trọ'],
       });
     }
+
+    if (criteria.isGeneralFaq && criteria.faqType === 'deposit_contract') {
+      return res.status(200).json({
+        reply: `Thông thường khi thuê phòng trọ, chủ trọ yêu cầu **đặt cọc 1 tháng tiền phòng** và ký hợp đồng từ 6–12 tháng. Bạn nên kiểm tra kỹ tình trạng nội thất, đơn giá điện nước và điều khoản hoàn cọc trước khi ký.`,
+        suggestedRooms: [],
+        quickReplies: ['Giá điện nước tính sao?', 'Tìm phòng dưới 2.5 triệu', 'Phòng có điều hòa'],
+      });
+    }
+
+    if (criteria.isGeneralFaq && criteria.faqType === 'create_listing') {
+      return res.status(200).json({
+        reply: `Để đăng tin cho thuê phòng trọ:\n\n1. Đăng nhập hoặc đăng ký tài khoản **Chủ trọ / Người đăng tin**.\n2. Nhấn nút **"Đăng tin mới"** trên thanh điều hướng.\n3. Nhập tiêu đề, giá thuê, diện tích, địa chỉ, tiện ích và tải ảnh phòng lên để hệ thống duyệt hiển thị.`,
+        suggestedRooms: [],
+        quickReplies: ['Tìm phòng trọ giá rẻ', 'Cách liên hệ chủ trọ'],
+      });
+    }
+
+    // Fallback: Lọc từ danh sách allRooms (hỗ trợ ngữ cảnh nhiều lượt + minArea + địa danh Đà Nẵng)
+    const excludeId = criteria.isSimilarRequest && currentRoom ? currentRoom.id : null;
+    const filtered = applyCriteriaFilter(allRooms, criteria, excludeId);
+    const totalMatched = filtered.length;
 
     const fallbackRooms = filtered.slice(0, 5).map((rm) => ({
       id: rm.id,
@@ -360,20 +566,28 @@ async function handleChatbotMessage(req, res) {
 
     let reply = '';
     if (fallbackRooms.length > 0) {
-      reply = `Tôi đã tìm thấy **${fallbackRooms.length} phòng trọ phù hợp** với yêu cầu của bạn:\n\n`;
+      const filterIntro = criteriaSummary ? ` theo tiêu chí ${criteriaSummary}` : '';
+      reply = `Tôi đã tìm thấy **${totalMatched} phòng trọ phù hợp**${filterIntro}:\n\n`;
       fallbackRooms.slice(0, 3).forEach((r, idx) => {
         const p = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(r.price);
-        reply += `${idx + 1}. **${r.title}** - **${p}/tháng** (${r.district})\n`;
+        reply += `${idx + 1}. **${r.title}** - **${p}/tháng** (${r.district}, ${r.area}m²)\n`;
       });
-      reply += `\n👇 Bạn có thể bấm vào thẻ phòng bên dưới để xem chi tiết ảnh và thông tin liên hệ chủ trọ nhé:`;
+      reply += `\nBạn có thể bấm trực tiếp vào thẻ phòng bên dưới hoặc lọc thêm tiêu chí (VD: *"thêm điều hòa"*, *"trên 20m²"*).`;
     } else {
-      reply = `Hiện tại chưa có phòng nào khớp hoàn toàn với yêu cầu này. Bạn có thể thử tìm với mức giá khác hoặc chọn xem danh sách phòng trên trang chủ nhé!`;
+      const filterIntro = criteriaSummary ? ` với tiêu chí ${criteriaSummary}` : '';
+      reply = `Hiện tại chưa có phòng nào khớp hoàn toàn${filterIntro}. Bạn có thể thử nới rộng tầm giá, chọn quận khác hoặc nhắn **"Tìm mới"** để đặt lại bộ lọc nhé!`;
     }
 
     return res.status(200).json({
       reply,
       suggestedRooms: fallbackRooms,
-      quickReplies: ['Phòng dưới 2 triệu', 'Phòng tại Liên Chiểu', 'Phòng có điều hòa', 'Phòng gần trung tâm'],
+      totalMatched,
+      viewAllUrl: hasSearchCriteria ? viewAllUrl : '/rooms',
+      context: fallbackRooms.length > 0 ? nextContext : {},
+      quickReplies:
+        fallbackRooms.length > 0
+          ? ['Thêm điều hòa', 'Diện tích trên 20m²', 'Dưới 2.5 triệu', 'Tìm mới']
+          : ['Tìm mới', 'Phòng dưới 2.5 triệu', 'Phòng gần ĐH Duy Tân', 'Phòng gần ĐH Bách Khoa'],
     });
   } catch (error) {
     console.error('Error in chatbotController:', error);

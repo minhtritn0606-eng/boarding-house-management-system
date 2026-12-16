@@ -1,25 +1,466 @@
 {
-  "trained_at": "2026-12-05T17:35:20.392393",
-  "price_model": {
-    "algorithm": "RandomForestRegressor",
-    "dataset_size": 450,
-    "mae_vnd": 204399,
-    "rmse_vnd": 254897,
-    "r2_score": 0.9788
-  },
-  "spam_model": {
-    "algorithm": "TF-IDF + LogisticRegression",
-    "dataset_size": 270,
-    "accuracy": 1.0,
-    "precision": 1.0,
-    "recall": 1.0,
-    "f1_score": 1.0
-  },
+  "trained_at": "2026-12-15T23:20:05.025710",
   "intent_model": {
-    "algorithm": "Char-ngram TF-IDF + Calibrated LinearSVC",
-    "dataset_size": 111,
+    "algorithm": "Char-ngram TF-IDF (2-5) + CalibratedLinearSVC",
+    "selected_model": "CalibratedLinearSVC",
+    "dataset_size": 345,
+    "raw_patterns": 345,
     "num_intents": 8,
-    "accuracy": 0.8261,
-    "macro_f1": 0.7771
+    "per_intent_counts": {
+      "greeting": 40,
+      "search_room": 65,
+      "ask_current_room": 40,
+      "ask_contact_booking": 40,
+      "ask_deposit_contract": 40,
+      "ask_utilities": 40,
+      "ask_create_post": 40,
+      "ask_thanks_bye": 40
+    },
+    "train_size_holdout": 276,
+    "test_size_holdout": 69,
+    "cv5_accuracy_mean": 0.9043,
+    "cv5_accuracy_std": 0.0436,
+    "cv5_macro_f1_mean": 0.9033,
+    "cv5_macro_f1_std": 0.0456,
+    "accuracy": 0.913,
+    "macro_f1": 0.9142,
+    "weighted_f1": 0.9123,
+    "per_class_f1": {
+      "ask_contact_booking": 0.875,
+      "ask_create_post": 0.8,
+      "ask_current_room": 0.9333,
+      "ask_deposit_contract": 1.0,
+      "ask_thanks_bye": 1.0,
+      "ask_utilities": 0.9412,
+      "greeting": 0.875,
+      "search_room": 0.8889
+    },
+    "confusion_matrix_labels": [
+      "ask_contact_booking",
+      "ask_create_post",
+      "ask_current_room",
+      "ask_deposit_contract",
+      "ask_thanks_bye",
+      "ask_utilities",
+      "greeting",
+      "search_room"
+    ],
+    "confusion_matrix": [
+      [
+        7,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        6,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        7,
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        0,
+        8,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        8,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        8,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        7,
+        1
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        12
+      ]
+    ],
+    "benchmark": {
+      "MultinomialNB": {
+        "cv5_accuracy_mean": 0.858,
+        "cv5_accuracy_std": 0.0281,
+        "cv5_macro_f1_mean": 0.8544,
+        "cv5_macro_f1_std": 0.0307,
+        "holdout_accuracy": 0.8551,
+        "holdout_macro_f1": 0.8579,
+        "holdout_weighted_f1": 0.8579,
+        "confusion_matrix_labels": [
+          "ask_contact_booking",
+          "ask_create_post",
+          "ask_current_room",
+          "ask_deposit_contract",
+          "ask_thanks_bye",
+          "ask_utilities",
+          "greeting",
+          "search_room"
+        ],
+        "confusion_matrix": [
+          [
+            6,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            7,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            7,
+            0,
+            0,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            8,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            0,
+            0,
+            6,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            7,
+            0,
+            1
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            6,
+            1
+          ],
+          [
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            12
+          ]
+        ],
+        "per_class_f1": {
+          "ask_contact_booking": 0.7059,
+          "ask_create_post": 0.7778,
+          "ask_current_room": 0.875,
+          "ask_deposit_contract": 1.0,
+          "ask_thanks_bye": 0.8571,
+          "ask_utilities": 0.9333,
+          "greeting": 0.8571,
+          "search_room": 0.8571
+        }
+      },
+      "LogisticRegression": {
+        "cv5_accuracy_mean": 0.8957,
+        "cv5_accuracy_std": 0.0424,
+        "cv5_macro_f1_mean": 0.8937,
+        "cv5_macro_f1_std": 0.0475,
+        "holdout_accuracy": 0.8986,
+        "holdout_macro_f1": 0.904,
+        "holdout_weighted_f1": 0.8998,
+        "confusion_matrix_labels": [
+          "ask_contact_booking",
+          "ask_create_post",
+          "ask_current_room",
+          "ask_deposit_contract",
+          "ask_thanks_bye",
+          "ask_utilities",
+          "greeting",
+          "search_room"
+        ],
+        "confusion_matrix": [
+          [
+            7,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            6,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            7,
+            0,
+            0,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            8,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            8,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            8,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            7,
+            1
+          ],
+          [
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            11
+          ]
+        ],
+        "per_class_f1": {
+          "ask_contact_booking": 0.7778,
+          "ask_create_post": 0.8,
+          "ask_current_room": 0.9333,
+          "ask_deposit_contract": 0.9412,
+          "ask_thanks_bye": 1.0,
+          "ask_utilities": 1.0,
+          "greeting": 0.9333,
+          "search_room": 0.8462
+        }
+      },
+      "CalibratedLinearSVC": {
+        "cv5_accuracy_mean": 0.9043,
+        "cv5_accuracy_std": 0.0436,
+        "cv5_macro_f1_mean": 0.9033,
+        "cv5_macro_f1_std": 0.0456,
+        "holdout_accuracy": 0.913,
+        "holdout_macro_f1": 0.9142,
+        "holdout_weighted_f1": 0.9123,
+        "confusion_matrix_labels": [
+          "ask_contact_booking",
+          "ask_create_post",
+          "ask_current_room",
+          "ask_deposit_contract",
+          "ask_thanks_bye",
+          "ask_utilities",
+          "greeting",
+          "search_room"
+        ],
+        "confusion_matrix": [
+          [
+            7,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            6,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            7,
+            0,
+            0,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            8,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            8,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            8,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            7,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            12
+          ]
+        ],
+        "per_class_f1": {
+          "ask_contact_booking": 0.875,
+          "ask_create_post": 0.8,
+          "ask_current_room": 0.9333,
+          "ask_deposit_contract": 1.0,
+          "ask_thanks_bye": 1.0,
+          "ask_utilities": 0.9412,
+          "greeting": 0.875,
+          "search_room": 0.8889
+        }
+      }
+    }
   }
 }

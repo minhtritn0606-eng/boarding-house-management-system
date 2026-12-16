@@ -14,6 +14,7 @@ Pipeline 3 giai đoạn tự chủ (Self-hosted Computer Vision) đọc Số ph�
 """
 import base64
 import io
+import json
 import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
@@ -247,6 +248,124 @@ def _pad_and_upscale(img_bgr: np.ndarray, target_h: int = 96, pad: int = 28) -> 
     return cv2.copyMakeBorder(img_bgr, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=border_val)
 
 
+def deskew_roi(pil_crop):
+    """
+    Cải tiến Nhóm A (2): Tự động ước lượng góc nghiêng ROI bằng HoughLinesP và xoay thẳng về 0°.
+    Giúp hạn chế lỗi OCR nhầm số (1 <-> 7) hoặc mất chữ số cuối khi chụp công tơ ở góc xéo.
+    """
+    if cv2 is None or pil_crop is None:
+        return pil_crop, 0.0
+    rgb = np.asarray(pil_crop)
+    if rgb.ndim < 2:
+        return pil_crop, 0.0
+    h, w = rgb.shape[:2]
+    if w < 36 or h < 16:
+        return pil_crop, 0.0
+
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY) if rgb.ndim == 3 else rgb
+    edges = cv2.Canny(gray, 50, 150)
+    lines = cv2.HoughLinesP(
+        edges,
+        rho=1,
+        theta=np.pi / 180.0,
+        threshold=24,
+        minLineLength=max(16, int(w * 0.25)),
+        maxLineGap=8,
+    )
+    if lines is None or len(lines) == 0:
+        return pil_crop, 0.0
+
+    angles: List[float] = []
+    weights: List[float] = []
+    for line in lines:
+        x1, y1, x2, y2 = line[0]
+        dx = float(x2 - x1)
+        dy = float(y2 - y1)
+        length = float(np.hypot(dx, dy))
+        if length < 12.0 or abs(dx) < 1e-3:
+            continue
+        angle = float(np.degrees(np.arctan2(dy, dx)))
+        if -22.0 <= angle <= 22.0:
+            angles.append(angle)
+            weights.append(length)
+
+    if not angles:
+        return pil_crop, 0.0
+
+    # Trung vị có trọng số theo độ dài đoạn thẳng để chống nhiễu nét chữ
+    order = np.argsort(angles)
+    sorted_angles = np.array(angles)[order]
+    sorted_weights = np.array(weights)[order]
+    cum_w = np.cumsum(sorted_weights)
+    median_idx = int(np.searchsorted(cum_w, cum_w[-1] * 0.5))
+    skew_angle = float(sorted_angles[min(median_idx, len(sorted_angles) - 1)])
+
+    if abs(skew_angle) < 1.5 or abs(skew_angle) > 20.0:
+        return pil_crop, 0.0
+
+    center = (w / 2.0, h / 2.0)
+    rot_mat = cv2.getRotationMatrix2D(center, skew_angle, 1.0)
+    rotated = cv2.warpAffine(
+        rgb,
+        rot_mat,
+        (w, h),
+        flags=cv2.INTER_CUBIC,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    return Image.fromarray(rotated), round(skew_angle, 2)
+
+
+def strip_red_decimal_tail(pil_crop):
+    """
+    Cải tiến Nhóm A (1): Phát hiện và cắt bỏ ô chữ số hàng thập phân màu đỏ (1/10 kWh)
+    ở mép phải (~28% bề rộng) trên công tơ cơ bằng phân đoạn màu HSV.
+    """
+    if cv2 is None or pil_crop is None:
+        return pil_crop, False
+    rgb = np.asarray(pil_crop)
+    if rgb.ndim != 3:
+        return pil_crop, False
+    h, w = rgb.shape[:2]
+    if w < 45 or h < 14:
+        return pil_crop, False
+
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    # Dải đỏ trong không gian HSV OpenCV (H: 0..179): [0..12] và [166..179]
+    mask1 = cv2.inRange(hsv, np.array([0, 75, 45]), np.array([12, 255, 255]))
+    mask2 = cv2.inRange(hsv, np.array([166, 75, 45]), np.array([179, 255, 255]))
+    red_mask = cv2.bitwise_or(mask1, mask2)
+
+    # Khử nhiễu chấm đỏ nhỏ rải rác
+    kernel = np.ones((2, 2), np.uint8)
+    red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_OPEN, kernel)
+
+    tail_start = int(w * 0.68)
+    tail_mask = red_mask[:, tail_start:]
+    tail_red_ratio = float(np.count_nonzero(tail_mask)) / float(max(1, tail_mask.size))
+    if tail_red_ratio < 0.045:
+        return pil_crop, False
+
+    col_ratios = (red_mask > 0).mean(axis=0)
+    # Tìm cột đầu tiên ở vùng đuôi bên phải có mật độ màu đỏ rõ rệt (khung/chữ số đỏ)
+    cut_x = None
+    min_run = max(2, int(w * 0.02))
+    run = 0
+    for x in range(tail_start, w):
+        if col_ratios[x] >= 0.12:
+            run += 1
+            if run >= min_run:
+                cut_x = x - min_run + 1
+                break
+        else:
+            run = 0
+
+    if cut_x is not None and cut_x >= int(w * 0.60):
+        safe_x = max(int(w * 0.58), cut_x - 2)
+        return pil_crop.crop((0, 0, safe_x, h)), True
+
+    return pil_crop, False
+
+
 def preprocess_roi_clahe(
     pil_crop,
     invert: bool = False,
@@ -333,13 +452,54 @@ def build_ocr_variants(pil_crop, is_meter_reading: bool = False) -> List[np.ndar
     return variants
 
 
+def pad_roi_for_digits(pil_crop, pad_ratio: float = 0.25):
+    """Đệm viền nhẹ xung quanh ảnh ROI bằng BORDER_REPLICATE giúp YOLOv8n-Digit không bị mất chữ số sát mép."""
+    if pil_crop is None or pad_ratio <= 0 or cv2 is None or Image is None:
+        return pil_crop
+    arr = np.asarray(pil_crop)
+    if arr.size == 0:
+        return pil_crop
+    h, w = arr.shape[:2]
+    py = max(8, int(round(h * pad_ratio)))
+    px = max(8, int(round(w * pad_ratio)))
+    padded = cv2.copyMakeBorder(arr, py, py, px, px, cv2.BORDER_REPLICATE)
+    return Image.fromarray(padded)
+
+
+def classify_meter_type(pil_crop, red_stripped: bool = False) -> Tuple[str, float]:
+    """
+    Phân loại nhanh loại công tơ từ ROI đã cắt để Định tuyến Lai Thích nghi (Adaptive Dual-Engine Routing):
+    - 'mechanical_roller': Công tơ cơ con lăn (có khung đỏ thập phân hoặc nền đen tối mean_luma < 95)
+    - 'electronic_lcd'   : Công tơ điện tử màn hình LCD 7-đoạn (nền sáng mean_luma >= 95, không khung đỏ)
+    """
+    if pil_crop is None:
+        return "unknown", 0.0
+    rgb = np.asarray(pil_crop)
+    mean_luma = float(np.mean(rgb)) if rgb.size else 128.0
+    if red_stripped or mean_luma < 95.0:
+        return "mechanical_roller", round(mean_luma, 1)
+    return "electronic_lcd", round(mean_luma, 1)
+
+
 class BatchMeterOcrPipeline:
-    """Pipeline 2 giai đoạn: YOLOv8n ONNX (Region) + OpenCV CLAHE + PaddleOCR (Recognition)."""
+    """
+    Pipeline Computer Vision tự chủ với Định tuyến Lai Thích nghi (Adaptive Dual-Engine Routing):
+    - Stage 1: YOLOv8n ONNX (meter_region.onnx) khoanh vùng meter_reading & room_label
+    - Stage 2 (Đọc số điện thích nghi):
+        + Công tơ ĐIỆN TỬ LCD 7-đoạn (nền sáng): Ưu tiên YOLOv8n-Digit ONNX (+ padding viền 25%, ~17ms/ảnh)
+        + Công tơ CƠ CON LĂN (nền đen/ô đỏ)    : Ưu tiên OpenCV (Deskew + HSV + Invert + CLAHE) + PaddleOCR
+        + Luôn kết hợp ứng viên chéo giữa 2 động cơ để bầu chọn với chỉ số điện tháng cũ (oldElectric)
+    - Stage 2 (Nhãn số phòng viết tay): OpenCV Deskew + PaddleOCR
+    """
 
     def __init__(self, models_dir: str):
         self.models_dir = models_dir
         self.region_model_path = os.path.join(models_dir, "meter_region.onnx")
+        self.digit_model_path = os.path.join(models_dir, "meter_digits.onnx")
+        self.digit_classes_path = os.path.join(models_dir, "meter_digits_classes.json")
         self.region_session = None
+        self.digit_session = None
+        self.digit_classes: List[str] = [str(i) for i in range(10)]
         self.ocr_engine = None
         self._load_models()
 
@@ -351,6 +511,20 @@ class BatchMeterOcrPipeline:
                 )
             except Exception as err:
                 print(f"[MeterOCR] Lỗi tải meter_region.onnx: {err}")
+
+        if ort is not None and os.path.exists(self.digit_model_path):
+            try:
+                self.digit_session = ort.InferenceSession(
+                    self.digit_model_path, providers=["CPUExecutionProvider"]
+                )
+                if os.path.exists(self.digit_classes_path):
+                    with open(self.digit_classes_path, "r", encoding="utf-8") as f:
+                        loaded = json.load(f)
+                        if isinstance(loaded, list) and len(loaded) >= 10:
+                            self.digit_classes = [str(x).strip() for x in loaded]
+                print(f"[MeterOCR] Đã nạp Stage 2 YOLOv8n-Digit ONNX ({len(self.digit_classes)} lớp).")
+            except Exception as err:
+                print(f"[MeterOCR] Lỗi tải meter_digits.onnx: {err}")
 
         if PaddleOCR is not None:
             for kwargs in (
@@ -367,7 +541,133 @@ class BatchMeterOcrPipeline:
 
     @property
     def is_ready(self) -> bool:
-        return self.region_session is not None and self.ocr_engine is not None
+        return self.region_session is not None and (
+            self.digit_session is not None or self.ocr_engine is not None
+        )
+
+    def _run_yolo_digits_once(
+        self, pil_crop, conf_thresh: float = 0.25, iou_thresh: float = 0.42
+    ) -> Tuple[Optional[int], str, float]:
+        dets = _run_yolov8_onnx(
+            self.digit_session,
+            pil_crop,
+            img_size=320,
+            conf_thresh=conf_thresh,
+            iou_thresh=iou_thresh,
+        )
+        if not dets:
+            return None, "", 0.0
+
+        # Lọc các box quá nhỏ hoặc lệch hẳn hàng ngang chính (giữ lại dấu chấm thập phân nếu dataset có)
+        # Lưu ý: Một số dataset Roboflow đặt tên lớp dấu chấm thập phân là '-'
+        dot_labels = {".", ",", "-", "dot", "point", "decimal"}
+        digit_heights = []
+        digit_y_centers = []
+        for d in dets:
+            cid = d["class_id"]
+            lbl = (self.digit_classes[cid] if 0 <= cid < len(self.digit_classes) else str(cid)).lower()
+            if lbl not in dot_labels:
+                digit_heights.append(max(1, d["box"][3] - d["box"][1]))
+                digit_y_centers.append((d["box"][1] + d["box"][3]) / 2.0)
+
+        med_h = float(np.median(digit_heights)) if digit_heights else 1.0
+        med_y = float(np.median(digit_y_centers)) if digit_y_centers else 0.0
+
+        row_dets = []
+        for d in dets:
+            cid = d["class_id"]
+            lbl = (self.digit_classes[cid] if 0 <= cid < len(self.digit_classes) else str(cid)).lower()
+            bh = max(1, d["box"][3] - d["box"][1])
+            yc = (d["box"][1] + d["box"][3]) / 2.0
+            if lbl in dot_labels:
+                if abs(yc - med_y) <= max(med_h * 1.05, 18.0):
+                    row_dets.append(d)
+            elif bh >= med_h * 0.35 and abs(yc - med_y) <= max(med_h * 0.85, 12.0):
+                row_dets.append(d)
+
+        if not row_dets:
+            row_dets = dets
+
+        row_dets.sort(key=lambda d: d["x_center"])
+
+        chars: List[str] = []
+        confs: List[float] = []
+        for d in row_dets:
+            cid = d["class_id"]
+            label = self.digit_classes[cid] if 0 <= cid < len(self.digit_classes) else str(cid)
+            if label.lower() in dot_labels:
+                # Dừng trước phần thập phân (khi đã đọc được ít nhất 2 chữ số phần nguyên)
+                if len(chars) >= 2:
+                    break
+                continue
+            digit_only = re.sub(r"[^0-9]", "", label)
+            if len(digit_only) == 1:
+                chars.append(digit_only)
+                confs.append(float(d["confidence"]))
+
+        if not chars:
+            return None, "", 0.0
+
+        digits_str = "".join(chars)
+        return int(digits_str), digits_str, round(sum(confs) / float(len(confs)), 3)
+
+    def _recognize_meter_with_yolo_digits(
+        self,
+        pil_crop,
+        pad_ratio: float = 0.25,
+        conf_thresh: float = 0.25,
+        vote_weight: int = 2,
+    ) -> Tuple[Optional[int], str, float, List[Dict[str, Any]]]:
+        """
+        Stage 2 chuyên biệt cho LCD 7-đoạn: Đọc từng chữ số 0..9 trên ROI meter_reading bằng YOLOv8n-Digit ONNX.
+        Mặc định thêm đệm viền 25% (pad_roi_for_digits) để chống mất số sát mép cắt từ Stage 1,
+        và thử thêm 1 lượt không đệm (~17ms) nếu lượt đầu chưa đủ chắc chắn.
+        """
+        if self.digit_session is None or pil_crop is None:
+            return None, "", 0.0, []
+
+        padded_crop = pad_roi_for_digits(pil_crop, pad_ratio=pad_ratio) if pad_ratio > 0 else pil_crop
+        val, digits_str, avg_conf = self._run_yolo_digits_once(padded_crop, conf_thresh=conf_thresh)
+
+        candidates: List[Dict[str, Any]] = []
+        if val is not None:
+            candidates.append(
+                {
+                    "value": val,
+                    "digits": digits_str,
+                    "raw": digits_str,
+                    "votes": vote_weight,
+                    "confidence": avg_conf,
+                    "avgConfidence": avg_conf,
+                    "engine": "yolov8_digit",
+                }
+            )
+
+        # Nếu lượt có đệm đọc chưa đủ 4–5 chữ số hoặc độ tin cậy < 0.72, thử thêm lượt ảnh gốc không đệm (~17ms)
+        if pad_ratio > 0 and (val is None or not (4 <= len(digits_str) <= 5) or avg_conf < 0.72):
+            v2, d2, c2 = self._run_yolo_digits_once(pil_crop, conf_thresh=max(0.30, conf_thresh))
+            if v2 is not None:
+                if all(c["value"] != v2 for c in candidates):
+                    candidates.append(
+                        {
+                            "value": v2,
+                            "digits": d2,
+                            "raw": d2,
+                            "votes": max(1, vote_weight - 1),
+                            "confidence": c2,
+                            "avgConfidence": c2,
+                            "engine": "yolov8_digit_raw",
+                        }
+                    )
+                # Ưu tiên bản có 4–5 chữ số (chuẩn công tơ 1 pha) và độ tin cậy cao hơn
+                def _score(d_s: str, cf: float) -> Tuple[int, float]:
+                    in_range = 2 if (4 <= len(d_s) <= 5) else (1 if len(d_s) == 6 else 0)
+                    return (in_range, cf)
+
+                if val is None or _score(d2, c2) > _score(digits_str, avg_conf):
+                    val, digits_str, avg_conf = v2, d2, c2
+
+        return val, digits_str, avg_conf, candidates
 
     def _run_paddle_on_bgr(self, bgr_img: np.ndarray) -> Tuple[str, float]:
         if self.ocr_engine is None:
@@ -409,6 +709,71 @@ class BatchMeterOcrPipeline:
             print(f"[PaddleOCR] Lỗi suy luận ROI: {err}")
         return "", 0.0
 
+    def _recognize_meter_candidates(self, pil_crop) -> Tuple[Optional[int], str, float, List[Dict[str, Any]]]:
+        """
+        Cải tiến Nhóm A (3): Chạy PaddleOCR trên toàn bộ các biến thể tiền xử lý (sau khi Deskew + HSV cắt ô đỏ)
+        để bầu chọn đa biến thể (Multi-Variant Voting) và giữ lại danh sách ứng viên cho bước đối chiếu chỉ số cũ.
+        """
+        if self.ocr_engine is None:
+            return None, "", 0.0, []
+
+        variants = build_ocr_variants(pil_crop, is_meter_reading=True)
+        bucket: Dict[int, Dict[str, Any]] = {}
+
+        for bgr_img in variants:
+            raw_text, conf = self._run_paddle_on_bgr(bgr_img)
+            if not raw_text:
+                continue
+            val, digits = clean_meter_reading(raw_text)
+            if val is None:
+                continue
+
+            entry = bucket.get(val)
+            if entry is None:
+                bucket[val] = {
+                    "value": val,
+                    "digits": digits,
+                    "raw": raw_text,
+                    "votes": 1,
+                    "maxConf": float(conf),
+                    "confSum": float(conf),
+                }
+            else:
+                entry["votes"] += 1
+                entry["confSum"] += float(conf)
+                if conf > entry["maxConf"]:
+                    entry["maxConf"] = float(conf)
+                    entry["raw"] = raw_text
+                    if len(digits) > len(entry["digits"]):
+                        entry["digits"] = digits
+
+        if not bucket:
+            return None, "", 0.0, []
+
+        candidates = []
+        for entry in bucket.values():
+            avg_conf = entry["confSum"] / float(entry["votes"])
+            candidates.append(
+                {
+                    "value": entry["value"],
+                    "digits": entry["digits"],
+                    "raw": entry["raw"],
+                    "votes": entry["votes"],
+                    "confidence": round(entry["maxConf"], 3),
+                    "avgConfidence": round(avg_conf, 3),
+                }
+            )
+
+        # Bầu chọn: ưu tiên đồng thuận nhiều biến thể, số lượng chữ số hợp lý (4–5 chữ số), và độ tin cậy cao
+        def _vote_rank(c: Dict[str, Any]):
+            dlen = len(c["digits"])
+            ideal_len = 2 if 4 <= dlen <= 5 else (1 if dlen == 3 else 0)
+            return (c["votes"], ideal_len, dlen, c["confidence"])
+
+        candidates.sort(key=_vote_rank, reverse=True)
+        top = candidates[0]
+        return top["value"], top["digits"], top["confidence"], candidates
+
     def _recognize_crop_with_paddle(self, pil_crop, is_meter_reading: bool = False) -> Tuple[str, float]:
         if self.ocr_engine is None:
             return "", 0.0
@@ -423,11 +788,8 @@ class BatchMeterOcrPipeline:
             if is_meter_reading:
                 val, digits = clean_meter_reading(raw_text)
                 if val is not None:
-                    # Ưu tiên biến thể đọc được nhiều chữ số nhất (VD: 5 số thay vì 2 số) và độ tin cậy cao
                     if len(digits) > best_digits_len or (len(digits) == best_digits_len and conf > best_score):
                         best_text, best_score, best_digits_len = raw_text, conf, len(digits)
-                    if len(digits) >= 4 and conf >= 0.72:
-                        break
             else:
                 norm = normalize_room_code(raw_text)
                 if norm:
@@ -438,56 +800,41 @@ class BatchMeterOcrPipeline:
 
         return best_text, best_score
 
+    def _error_result(self, warning: str) -> Dict[str, Any]:
+        return {
+            "detectedRoomCode": "",
+            "roomConfidence": 0.0,
+            "detectedReading": None,
+            "readingRaw": "",
+            "readingConfidence": 0.0,
+            "readingCandidates": [],
+            "readingEngine": "none",
+            "meterType": "unknown",
+            "redDecimalStripped": False,
+            "deskewAngle": 0.0,
+            "roomCrop": "",
+            "meterCrop": "",
+            "warning": warning,
+        }
+
     def read_single_image(self, image_b64: str) -> Dict[str, Any]:
         if Image is None:
-            return {
-                "detectedRoomCode": "",
-                "roomConfidence": 0.0,
-                "detectedReading": None,
-                "readingRaw": "",
-                "readingConfidence": 0.0,
-                "roomCrop": "",
-                "meterCrop": "",
-                "warning": "Thiếu thư viện Pillow trên ai-service.",
-            }
+            return self._error_result("Thiếu thư viện Pillow trên ai-service.")
 
         try:
             pil_img = _decode_base64_image(image_b64)
         except Exception as err:
-            return {
-                "detectedRoomCode": "",
-                "roomConfidence": 0.0,
-                "detectedReading": None,
-                "readingRaw": "",
-                "readingConfidence": 0.0,
-                "roomCrop": "",
-                "meterCrop": "",
-                "warning": f"Ảnh không hợp lệ: {err}",
-            }
+            return self._error_result(f"Ảnh không hợp lệ: {err}")
 
         if self.region_session is None:
-            return {
-                "detectedRoomCode": "",
-                "roomConfidence": 0.0,
-                "detectedReading": None,
-                "readingRaw": "",
-                "readingConfidence": 0.0,
-                "roomCrop": "",
-                "meterCrop": "",
-                "warning": "Chưa có file trọng số YOLOv8n (models/meter_region.onnx). Vui lòng chạy train_region.py.",
-            }
+            return self._error_result(
+                "Chưa có file trọng số YOLOv8n (models/meter_region.onnx). Vui lòng chạy train_region.py."
+            )
 
-        if self.ocr_engine is None:
-            return {
-                "detectedRoomCode": "",
-                "roomConfidence": 0.0,
-                "detectedReading": None,
-                "readingRaw": "",
-                "readingConfidence": 0.0,
-                "roomCrop": "",
-                "meterCrop": "",
-                "warning": "Chưa cài đặt PaddleOCR (pip install paddlepaddle paddleocr).",
-            }
+        if self.digit_session is None and self.ocr_engine is None:
+            return self._error_result(
+                "Chưa có mô hình đọc số (meter_digits.onnx hoặc PaddleOCR). Vui lòng kiểm tra cấu hình."
+            )
 
         # Giai đoạn 1: YOLOv8n khoanh vùng theo data.yaml (0: meter_reading, 1: room_label)
         regions = _run_yolov8_onnx(self.region_session, pil_img, conf_thresh=0.25)
@@ -512,20 +859,91 @@ class BatchMeterOcrPipeline:
         if room_boxes:
             best_room = max(room_boxes, key=lambda r: r["confidence"])
             crop = _crop_box(pil_img, best_room["box"])
-            room_crop_url = _encode_crop_to_data_url(crop, max_width=200)
-            raw_room, room_conf = self._recognize_crop_with_paddle(crop, is_meter_reading=False)
+            crop_deskewed, _ = deskew_roi(crop)
+            room_crop_url = _encode_crop_to_data_url(crop_deskewed, max_width=200)
+            raw_room, room_conf = self._recognize_crop_with_paddle(crop_deskewed, is_meter_reading=False)
             room_code = normalize_room_code(raw_room)
 
         detected_reading = None
         reading_raw = ""
         reading_conf = 0.0
+        reading_candidates: List[Dict[str, Any]] = []
+        reading_engine = "none"
+        meter_type = "unknown"
         meter_crop_url = ""
+        red_stripped = False
+        deskew_angle = 0.0
         if meter_boxes:
             best_meter = max(meter_boxes, key=lambda r: r["confidence"])
             crop = _crop_box(pil_img, best_meter["box"])
-            meter_crop_url = _encode_crop_to_data_url(crop, max_width=260)
-            raw_reading, reading_conf = self._recognize_crop_with_paddle(crop, is_meter_reading=True)
-            detected_reading, reading_raw = clean_meter_reading(raw_reading)
+            # Xoay thẳng ROI nghiêng -> Cắt bỏ ô đỏ thập phân (công tơ cơ)
+            crop_straight, deskew_angle = deskew_roi(crop)
+            crop_clean, red_stripped = strip_red_decimal_tail(crop_straight)
+            meter_crop_url = _encode_crop_to_data_url(crop_clean, max_width=260)
+
+            # Định tuyến Lai Thích nghi (Adaptive Dual-Engine Routing) theo đặc trưng ảnh ROI
+            meter_type, _ = classify_meter_type(crop_clean, red_stripped=red_stripped)
+
+            if meter_type == "electronic_lcd" and self.digit_session is not None:
+                # NHÁNH 1 — Công tơ ĐIỆN TỬ LCD 7-đoạn (nền sáng): Ưu tiên YOLOv8n-Digit (+ đệm viền 25%, ~17ms)
+                y_val, y_raw, y_conf, y_cands = self._recognize_meter_with_yolo_digits(
+                    crop_clean, pad_ratio=0.25, conf_thresh=0.22, vote_weight=2
+                )
+                if y_val is not None:
+                    detected_reading, reading_raw, reading_conf = y_val, y_raw, y_conf
+                    reading_candidates.extend(y_cands)
+                    reading_engine = "yolov8_digit"
+
+                # Chỉ gọi thêm PaddleOCR nếu YOLOv8n-Digit chưa đủ 4–5 chữ số hoặc độ tin cậy < 0.72
+                need_paddle_check = (
+                    self.ocr_engine is not None
+                    and (
+                        detected_reading is None
+                        or not (4 <= len(reading_raw) <= 5)
+                        or reading_conf < 0.72
+                    )
+                )
+                if need_paddle_check:
+                    p_val, p_raw, p_conf, p_cands = self._recognize_meter_candidates(crop_clean)
+                    if p_cands:
+                        reading_candidates.extend(p_cands)
+                    if detected_reading is None and p_val is not None:
+                        detected_reading, reading_raw, reading_conf = p_val, p_raw, p_conf
+                        reading_engine = "paddleocr"
+                    elif detected_reading is not None and p_val is not None:
+                        # Ưu tiên PaddleOCR nếu nó đọc đủ 4–5 chữ số với độ tin cậy vượt trội rõ rệt
+                        if (
+                            (len(reading_raw) < 4 and len(p_raw) >= 4)
+                            or (4 <= len(p_raw) <= 5 and p_conf >= reading_conf + 0.12)
+                        ):
+                            detected_reading, reading_raw, reading_conf = p_val, p_raw, p_conf
+                        reading_engine = "hybrid_lcd_paddle"
+            else:
+                # NHÁNH 2 — Công tơ CƠ CON LĂN (nền đen/ô đỏ) hoặc chưa có meter_digits.onnx:
+                # Ưu tiên PaddleOCR + OpenCV (Đảo nền đen + CLAHE + Multi-Variant Voting)
+                if self.ocr_engine is not None:
+                    p_val, p_raw, p_conf, p_cands = self._recognize_meter_candidates(crop_clean)
+                    if p_val is None and red_stripped:
+                        p_val, p_raw, p_conf, p_cands = self._recognize_meter_candidates(crop_straight)
+                        if p_val is not None:
+                            red_stripped = False
+                    if p_val is not None:
+                        detected_reading, reading_raw, reading_conf = p_val, p_raw, p_conf
+                        reading_candidates.extend(p_cands)
+                        reading_engine = "paddleocr"
+
+                # Chạy thêm YOLOv8n-Digit (~15ms) làm ứng viên phụ trợ (đối chiếu chỉ số tháng cũ & dự phòng)
+                if self.digit_session is not None:
+                    y_val, y_raw, y_conf, y_cands = self._recognize_meter_with_yolo_digits(
+                        crop_clean, pad_ratio=0.0, conf_thresh=0.32, vote_weight=1
+                    )
+                    if y_cands:
+                        reading_candidates.extend(y_cands)
+                    if detected_reading is None and y_val is not None:
+                        detected_reading, reading_raw, reading_conf = y_val, y_raw, y_conf
+                        reading_engine = "yolov8_digit"
+                    elif detected_reading is not None and y_val is not None:
+                        reading_engine = "hybrid_mech_paddle"
 
         return {
             "detectedRoomCode": room_code,
@@ -533,10 +951,92 @@ class BatchMeterOcrPipeline:
             "detectedReading": detected_reading,
             "readingRaw": reading_raw,
             "readingConfidence": reading_conf,
+            "readingCandidates": reading_candidates,
+            "readingEngine": reading_engine,
+            "meterType": meter_type,
+            "redDecimalStripped": red_stripped,
+            "deskewAngle": deskew_angle,
             "roomCrop": room_crop_url,
             "meterCrop": meter_crop_url,
             "warning": None,
         }
+
+
+def select_reading_with_previous_meter(
+    default_reading: Optional[int],
+    default_conf: float,
+    candidates: List[Dict[str, Any]],
+    old_electric: float,
+) -> Tuple[Optional[int], float, Optional[str]]:
+    """
+    Cải tiến Nhóm A (3): Bầu chọn ứng viên OCR kết hợp ràng buộc chỉ số điện tháng trước (old_electric).
+    Ưu tiên ứng viên hợp lý trong khoảng [old_electric, old_electric + 1500] cùng số phiếu đồng thuận đa biến thể.
+    """
+    if old_electric <= 0:
+        return default_reading, default_conf, None
+
+    expanded: List[Dict[str, Any]] = []
+    seen_vals = set()
+
+    def _add(val: int, votes: int, conf: float, trimmed_from: Optional[int] = None):
+        if val in seen_vals:
+            return
+        seen_vals.add(val)
+        expanded.append(
+            {
+                "value": val,
+                "votes": votes,
+                "confidence": conf,
+                "trimmedFrom": trimmed_from,
+            }
+        )
+
+    for c in candidates or []:
+        v = c.get("value")
+        if v is None:
+            continue
+        _add(int(v), int(c.get("votes", 1)), float(c.get("confidence", default_conf)))
+        if int(v) - old_electric > 1000 and int(v) >= 100:
+            _add(int(v) // 10, int(c.get("votes", 1)), float(c.get("confidence", default_conf)), trimmed_from=int(v))
+
+    if default_reading is not None:
+        _add(int(default_reading), 1, float(default_conf))
+        if int(default_reading) - old_electric > 1000 and int(default_reading) >= 100:
+            _add(int(default_reading) // 10, 1, float(default_conf), trimmed_from=int(default_reading))
+
+    if not expanded:
+        return default_reading, default_conf, None
+
+    def _score_candidate(cand: Dict[str, Any]) -> float:
+        delta = cand["value"] - old_electric
+        score = cand["votes"] * 1.2 + cand["confidence"]
+        if 0 <= delta <= 600:
+            score += 12.0
+        elif 600 < delta <= 1500:
+            score += 9.5
+        elif delta < 0:
+            score -= 6.0
+        else:
+            score -= 3.0
+        if cand["trimmedFrom"] is not None:
+            score -= 0.3
+        return score
+
+    best = max(expanded, key=_score_candidate)
+    best_val = best["value"]
+
+    # Chỉ thay đổi default_reading khi ứng viên tốt hơn nằm trong khoảng hợp lý [old, old + 1500]
+    default_is_plausible = default_reading is not None and 0 <= (default_reading - old_electric) <= 1000
+    best_is_plausible = 0 <= (best_val - old_electric) <= 1500
+
+    if best_val != default_reading and best_is_plausible and not default_is_plausible:
+        if best["trimmedFrom"] is not None:
+            note = f"Đã tự lược chữ số thập phân cuối ({best['trimmedFrom']} -> {best_val}) theo chỉ số cũ."
+        else:
+            note = f"Đã chọn ứng viên OCR khớp chỉ số cũ ({default_reading} -> {best_val}) từ bầu chọn đa biến thể."
+        return best_val, round(best["confidence"], 3), note
+
+    return default_reading, default_conf, None
 
 
 def match_batch_to_rooms(
@@ -598,16 +1098,17 @@ def match_batch_to_rooms(
             used_room_ids.add(matched_room["id"])
 
             old_e = matched_room["oldElectric"]
-            if reading is not None:
-                # Tự sửa trường hợp đồng hồ điện tử có 1 chữ số thập phân (VD: 02198.2 bị đọc thiếu dấu chấm thành 21982)
-                if old_e > 0 and (reading - old_e) > 1000:
-                    trimmed = reading // 10
-                    if old_e <= trimmed <= old_e + 1000:
-                        reading = trimmed
-                        warnings.append(
-                            f"Đã tự lược chữ số thập phân cuối ({item.get('detectedReading')} -> {trimmed}) theo chỉ số cũ."
-                        )
+            reading_conf = item.get("readingConfidence", 0.0)
+            reading, reading_conf, guided_note = select_reading_with_previous_meter(
+                reading,
+                reading_conf,
+                item.get("readingCandidates") or [],
+                old_e,
+            )
+            if guided_note:
+                warnings.append(guided_note)
 
+            if reading is not None:
                 if reading < old_e:
                     warnings.append(f"Chỉ số mới ({reading}) nhỏ hơn chỉ số cũ ({int(old_e)}).")
                 elif (reading - old_e) > 1000:
@@ -615,10 +1116,11 @@ def match_batch_to_rooms(
             else:
                 warnings.append("Chưa đọc được chỉ số công tơ điện.")
         else:
+            reading_conf = item.get("readingConfidence", 0.0)
             if not warnings:
                 warnings.append("Chưa nhận diện được số phòng khớp với danh sách nhà trọ.")
 
-        if item.get("readingConfidence", 0) > 0 and item["readingConfidence"] < 0.7:
+        if reading_conf > 0 and reading_conf < 0.7:
             warnings.append("Độ tin cậy OCR chưa cao (< 70%).")
 
         status = "matched"
@@ -637,8 +1139,10 @@ def match_batch_to_rooms(
                 "detectedRoomCode": detected_code,
                 "roomConfidence": item.get("roomConfidence", 0.0),
                 "detectedReading": reading,
-                "readingRaw": item.get("readingRaw", ""),
-                "readingConfidence": item.get("readingConfidence", 0.0),
+                "readingRaw": str(reading) if reading is not None else item.get("readingRaw", ""),
+                "readingConfidence": reading_conf,
+                "readingEngine": item.get("readingEngine", "none"),
+                "meterType": item.get("meterType", "unknown"),
                 "roomCrop": item.get("roomCrop", ""),
                 "meterCrop": item.get("meterCrop", ""),
                 "status": status,

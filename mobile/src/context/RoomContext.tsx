@@ -70,7 +70,7 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
           ownerEmail: r.ownerEmail || r.owner_email || '',
           tenantName: r.tenantName || r.tenant_name || (r.status === 'rented' ? 'Khách thuê' : undefined),
           tenantPhone: r.tenantPhone || r.tenant_phone || undefined,
-          amenities: Array.isArray(r.amenities) ? r.amenities : ['Wifi tốc độ cao', 'Điều hòa', 'Bình nóng lạnh'],
+          amenities: Array.isArray(r.amenities) ? r.amenities : [],
           floor: r.floor || 1,
           isPublished: Boolean(r.isPublished ?? r.is_published),
           electricRate: r.electricRate != null ? Number(r.electricRate) : undefined,

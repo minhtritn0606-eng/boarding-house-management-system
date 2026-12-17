@@ -2,6 +2,27 @@ const { getPool } = require('../config/database');
 const { ensureAdminSystemTables, logAdminAction } = require('../models/adminSystemModel');
 const { createNotification, getLandlordUserIdByPostId } = require('../models/notificationModel');
 const { emitToUser } = require('../services/realtimeService');
+const { computeImageHash } = require('../utils/imageHash');
+
+const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+
+async function probeLocalAiServiceHealth() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1200);
+  try {
+    const res = await fetch(`${AI_SERVICE_URL}/health`, { signal: controller.signal });
+    if (!res.ok) return { online: false, meterOcr: null };
+    const data = await res.json();
+    return {
+      online: Boolean(data?.status === 'ok'),
+      meterOcr: data?.meter_ocr || null,
+    };
+  } catch {
+    return { online: false, meterOcr: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function getAdminActor(req) {
   return {
@@ -111,9 +132,7 @@ async function getAdminAnalytics(req, res) {
       FROM posts
     `);
 
-    const geminiConfigured = Boolean(
-      process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim() !== 'your_gemini_api_key_here'
-    );
+    const aiHealth = await probeLocalAiServiceHealth();
 
     return res.status(200).json({
       postsByMonth,
@@ -122,13 +141,19 @@ async function getAdminAnalytics(req, res) {
       priceDistribution,
       postStatusBreakdown: statusRows[0] || {},
       aiModelInfo: {
-        version: 'Hybrid-AI-v2.1',
-        llmModel: 'gemini-2.5-flash',
-        llmEnabled: geminiConfigured,
+        version: 'RuleEngine-v5.0',
+        moderationMode: 'Bộ luật đa tầng (DB Heuristic + Regex + SHA-256)',
+        chatbotModel: 'CalibratedLinearSVC (Char-TFIDF 2–5)',
+        meterOcrModel: 'YOLOv8n-Region + Adaptive Hybrid (YOLOv8n-Digit / PaddleOCR v3.1)',
+        aiServiceOnline: aiHealth.online,
+        meterOcrStatus: aiHealth.meterOcr,
         checks: [
-          'Phân tích bất thường giá thuê theo khu vực & loại phòng',
-          'Phát hiện hình ảnh trùng lặp giữa các bài đăng',
-          'Phát hiện địa chỉ xung đột & từ khóa dấu hiệu lừa cọc',
+          'Kiểm tra trùng lặp ảnh theo nội dung (SHA-256 image_hash + URL)',
+          'Phân tích giá thuê bất thường so với mặt bằng quận/huyện Đà Nẵng',
+          'Phát hiện trùng địa chỉ giữa các tài khoản khác nhau',
+          'Chống spam tần suất (10 phút) & trùng nội dung > 85% trong 24 giờ (Sørensen–Dice)',
+          'Kiểm tra chất lượng & độ đầy đủ thông tin bài đăng (mô tả, IN HOA, diện tích, ảnh)',
+          'Bộ luật Regex tiếng Việt không dấu 4 nhóm (lừa cọc/CK, STK, spam CTV, link lạ)',
         ],
       },
     });
@@ -474,23 +499,53 @@ async function getPostDetailAdmin(req, res) {
       }
     } catch {}
 
-    // 2. Kiểm tra ảnh trùng lặp với các bài đăng khác
+    // 2. Kiểm tra ảnh trùng lặp với các bài đăng khác (SHA-256 image_hash + URL)
     let duplicateImages = [];
     if (images.length > 0) {
+      const imageHashes = Array.from(new Set(images.map(computeImageHash).filter(Boolean)));
+      const urlPlaceholders = images.map(() => '?').join(',');
       try {
-        const placeholders = images.map(() => '?').join(',');
-        const [dupRows] = await pool.query(
-          `SELECT p.id AS post_id, p.title, pi.image_url, COALESCE(p.contact_name, u.full_name) AS poster_name
-           FROM post_images pi
-           JOIN posts p ON pi.post_id = p.id
-           LEFT JOIN landlords l ON p.landlord_id = l.id
-           LEFT JOIN users u ON l.user_id = u.id
-           WHERE pi.image_url IN (${placeholders}) AND p.id != ?
-           LIMIT 5`,
-          [...images, postId]
-        );
-        duplicateImages = dupRows;
-      } catch {}
+        if (imageHashes.length > 0) {
+          const hashPlaceholders = imageHashes.map(() => '?').join(',');
+          const [dupRows] = await pool.query(
+            `SELECT p.id AS post_id, p.title, pi.image_url, COALESCE(p.contact_name, u.full_name) AS poster_name
+             FROM post_images pi
+             JOIN posts p ON pi.post_id = p.id
+             LEFT JOIN landlords l ON p.landlord_id = l.id
+             LEFT JOIN users u ON l.user_id = u.id
+             WHERE (pi.image_hash IN (${hashPlaceholders}) OR pi.image_url IN (${urlPlaceholders})) AND p.id != ?
+             LIMIT 5`,
+            [...imageHashes, ...images, postId]
+          );
+          duplicateImages = dupRows;
+        } else {
+          const [dupRows] = await pool.query(
+            `SELECT p.id AS post_id, p.title, pi.image_url, COALESCE(p.contact_name, u.full_name) AS poster_name
+             FROM post_images pi
+             JOIN posts p ON pi.post_id = p.id
+             LEFT JOIN landlords l ON p.landlord_id = l.id
+             LEFT JOIN users u ON l.user_id = u.id
+             WHERE pi.image_url IN (${urlPlaceholders}) AND p.id != ?
+             LIMIT 5`,
+            [...images, postId]
+          );
+          duplicateImages = dupRows;
+        }
+      } catch {
+        try {
+          const [dupRows] = await pool.query(
+            `SELECT p.id AS post_id, p.title, pi.image_url, COALESCE(p.contact_name, u.full_name) AS poster_name
+             FROM post_images pi
+             JOIN posts p ON pi.post_id = p.id
+             LEFT JOIN landlords l ON p.landlord_id = l.id
+             LEFT JOIN users u ON l.user_id = u.id
+             WHERE pi.image_url IN (${urlPlaceholders}) AND p.id != ?
+             LIMIT 5`,
+            [...images, postId]
+          );
+          duplicateImages = dupRows;
+        } catch {}
+      }
     }
 
     // 3. Lịch sử kiểm duyệt bài đăng
@@ -525,7 +580,7 @@ async function getPostDetailAdmin(req, res) {
         flags: parsedFlags,
         priceAnalysis,
         duplicateImages,
-        modelVersion: 'Hybrid-AI-v2.1 (DB Heuristic + Gemini 2.5 Flash)',
+        modelVersion: 'RuleEngine-v5.0 (DB Heuristic + SHA-256 + Rate-Limit + Quality + Regex)',
       },
       moderationHistory: history,
     });
@@ -1063,7 +1118,7 @@ async function getAdminNotifications(req, res) {
           id: `post_review_${p.id}_${p.status}_${risk}`,
           category: 'post_review',
           type: risk >= 70 ? 'rejected' : 'pending',
-          title: isAiAlert ? `AI cảnh báo bài đăng #${p.id} (Điểm ${risk})` : `Bài đăng #${p.id} cần kiểm duyệt`,
+          title: isAiAlert ? `Cảnh báo kiểm duyệt bài đăng #${p.id} (Điểm ${risk})` : `Bài đăng #${p.id} cần kiểm duyệt`,
           message: `"${p.title}"${p.district ? ` • ${p.district}` : ''} đang chờ Admin kiểm tra.`,
           createdAt: p.created_at,
           targetTab: 'rooms',

@@ -433,13 +433,13 @@ async function recheckPostAIHandler(req, res) {
     });
 
     return res.status(200).json({
-      message: 'Đã hoàn tất quét AI kiểm duyệt lại bài đăng',
+      message: 'Đã hoàn tất quét kiểm duyệt tự động lại bài đăng',
       moderation,
       post: updatedPost,
       room: updatedPost,
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Lỗi khi quét lại AI cho bài đăng', error: error.message });
+    return res.status(500).json({ message: 'Lỗi khi quét kiểm duyệt lại cho bài đăng', error: error.message });
   }
 }
 

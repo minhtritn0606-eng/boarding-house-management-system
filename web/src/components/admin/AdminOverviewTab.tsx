@@ -65,7 +65,7 @@ export default function AdminOverviewTab({
     { label: 'Bài đăng chờ duyệt', value: pendingPosts, sub: 'Đang chờ kiểm tra', tab: 'rooms', color: pendingPosts > 0 ? '#d97706' : '#0f172a', preset: { roomStatus: 'pending', roomAiStatus: 'all' } },
     { label: 'Bài đăng đã duyệt', value: approvedPosts, sub: 'Đang hiển thị công khai', tab: 'rooms', color: '#059669', preset: { roomStatus: 'active', roomAiStatus: 'all' } },
     { label: 'Bài đăng bị từ chối', value: rejectedPosts, sub: 'Vi phạm / không hợp lệ', tab: 'rooms', color: rejectedPosts > 0 ? '#dc2626' : '#0f172a', preset: { roomStatus: 'rejected', roomAiStatus: 'all' } },
-    { label: 'Bài đăng cảnh báo', value: aiFlaggedPosts, sub: 'Giá / ảnh bất thường', tab: 'rooms', color: aiFlaggedPosts > 0 ? '#d97706' : '#059669', preset: { roomStatus: 'all', roomAiStatus: 'pending_review' } },
+    { label: 'Bài đăng cảnh báo', value: aiFlaggedPosts, sub: 'Giá / ảnh / spam bất thường', tab: 'rooms', color: aiFlaggedPosts > 0 ? '#d97706' : '#059669', preset: { roomStatus: 'all', roomAiStatus: 'pending_review' } },
   ]
 
   const approvedPct = totalPosts > 0 ? Math.round((approvedPosts / totalPosts) * 100) : 0

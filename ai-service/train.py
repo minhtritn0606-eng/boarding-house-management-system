@@ -1,14 +1,17 @@
 """
 Script huấn luyện và thực nghiệm mô hình AI Chatbot phân loại ý định tiếng Việt
-cho hệ thống Boarding House Management:
+cho hệ thống Boarding House Management (quy trình không rò rỉ dữ liệu - Leak-Free):
 - Tiền xử lý tiếng Việt song song có dấu + không dấu (normalize_vi_text)
 - Khử trùng lặp câu mẫu chống rò rỉ dữ liệu (Data Leakage)
-- Thực nghiệm 5-Fold Stratified Cross-Validation + tập Holdout Test 80/20
-  so sánh 3 thuật toán trên đặc trưng Char-ngram TF-IDF (2–5):
+- Bước 1: Tách tập dữ liệu sạch 80/20 có phân tầng TRƯỚC khi tuyển chọn mô hình
+  (276 mẫu huấn luyện/phát triển + 69 mẫu Holdout hoàn toàn độc lập)
+- Bước 2: Chạy Repeated 5-Fold Stratified CV (5 folds × 5 repeats = 25 folds)
+  CHỈ trên 276 mẫu huấn luyện để so sánh và chọn thuật toán tốt nhất trong 3 mô hình:
     1. Multinomial Naive Bayes
     2. Logistic Regression (class_weight='balanced')
     3. Calibrated LinearSVC (class_weight='balanced')
-- Lưu mô hình tốt nhất vào models/intent_model.joblib và toàn bộ chỉ số vào models/metrics.json
+- Bước 3: Đánh giá mô hình huấn luyện trên 276 mẫu MỘT LẦN trên tập Holdout 69 mẫu độc lập
+- Bước 4: Huấn luyện lại đường ống thắng cuộc trên 100% tập 345 mẫu để triển khai (models/intent_model.joblib)
 """
 import json
 import os
@@ -26,7 +29,7 @@ from sklearn.metrics import (
     confusion_matrix,
     f1_score,
 )
-from sklearn.model_selection import StratifiedKFold, cross_validate, train_test_split
+from sklearn.model_selection import RepeatedStratifiedKFold, cross_validate, train_test_split
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.pipeline import Pipeline
 from sklearn.svm import LinearSVC
@@ -110,26 +113,29 @@ def train_intent_model():
     )
     print(f"   Per-intent counts: {per_intent_counts}")
 
-    # 1. Thực nghiệm 5-Fold Stratified Cross-Validation (đáng tin cậy cho tập vài trăm mẫu)
-    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-
-    # 2. Tập Holdout 80/20 có phân tầng để xuất báo cáo từng lớp & Confusion Matrix
+    # 1. Tách Holdout 80/20 có phân tầng TRƯỚC khi chạy CV (chống rò rỉ tập Holdout vào khâu chọn mô hình)
     X_train, X_test, y_train, y_test = train_test_split(
         texts, labels, test_size=0.2, random_state=42, stratify=labels
     )
+
+    # 2. Thực nghiệm Repeated 5-Fold Stratified CV (5x5 = 25 folds) CHỈ trên tập huấn luyện 276 mẫu
+    rskf = RepeatedStratifiedKFold(n_splits=5, n_repeats=5, random_state=42)
 
     candidates = build_candidate_pipelines()
     benchmark = {}
     best_name = None
     best_score_key = (-1.0, -1.0)
 
-    print(f"\n[Benchmark 5-Fold Stratified CV + Holdout 80/20 (Train={len(X_train)}, Test={len(X_test)})]")
+    print(
+        f"\n[Leak-Free Benchmark: Repeated 5x5 Stratified CV trên Train={len(X_train)} "
+        f"+ Holdout độc lập Test={len(X_test)}]"
+    )
     for name, pipe in candidates.items():
         cv_res = cross_validate(
             pipe,
-            texts,
-            labels,
-            cv=skf,
+            X_train,
+            y_train,
+            cv=rskf,
             scoring=["accuracy", "f1_macro"],
             n_jobs=1,
         )
@@ -138,7 +144,7 @@ def train_intent_model():
         cv_f1_mean = float(np.mean(cv_res["test_f1_macro"]))
         cv_f1_std = float(np.std(cv_res["test_f1_macro"]))
 
-        # Đánh giá thêm trên Holdout Test 20%
+        # Đánh giá trên tập Holdout 20% độc lập (mô hình chỉ học trên X_train = 276 mẫu)
         pipe.fit(X_train, y_train)
         preds = pipe.predict(X_test)
         holdout_acc = float(accuracy_score(y_test, preds))
@@ -150,6 +156,7 @@ def train_intent_model():
         )
 
         benchmark[name] = {
+            "cv_protocol": "RepeatedStratifiedKFold(5x5) on X_train (276 samples)",
             "cv5_accuracy_mean": round(cv_acc_mean, 4),
             "cv5_accuracy_std": round(cv_acc_std, 4),
             "cv5_macro_f1_mean": round(cv_f1_mean, 4),
@@ -165,30 +172,31 @@ def train_intent_model():
         }
 
         print(
-            f"   - {name:20s} | 5-Fold Acc: {cv_acc_mean*100:5.2f}% ± {cv_acc_std*100:4.2f}% "
-            f"| 5-Fold Macro-F1: {cv_f1_mean*100:5.2f}% ± {cv_f1_std*100:4.2f}% "
-            f"| Holdout Acc: {holdout_acc*100:5.2f}% | Holdout Macro-F1: {holdout_macro_f1*100:5.2f}%"
+            f"   - {name:20s} | CV5x5(276) Acc: {cv_acc_mean*100:5.2f}% ± {cv_acc_std*100:4.2f}% "
+            f"| CV5x5(276) Macro-F1: {cv_f1_mean*100:5.2f}% ± {cv_f1_std*100:4.2f}% "
+            f"| Holdout(69) Acc: {holdout_acc*100:5.2f}% | Holdout Macro-F1: {holdout_macro_f1*100:5.2f}%"
         )
 
-        # Chọn mô hình có 5-Fold Macro-F1 cao nhất (hòa thì ưu tiên 5-Fold Accuracy)
+        # Chọn mô hình có CV5x5 Macro-F1 trên tập Train cao nhất (hòa thì ưu tiên CV5x5 Accuracy)
         key = (round(cv_f1_mean, 4), round(cv_acc_mean, 4))
         if key > best_score_key:
             best_score_key = key
             best_name = name
 
-    # Huấn luyện mô hình thắng cuộc trên 100% tập dữ liệu sạch để phục vụ Production
+    # Huấn luyện lại đường ống thắng cuộc trên 100% tập 345 mẫu sạch để phục vụ triển khai (Production)
     final_pipeline = build_candidate_pipelines()[best_name]
     final_pipeline.fit(texts, labels)
     out_path = os.path.join(MODELS_DIR, "intent_model.joblib")
     joblib.dump(final_pipeline, out_path)
 
     best_info = benchmark[best_name]
-    print(f"\n=> Selected Best Intent Model: {best_name} (saved -> {out_path})")
+    print(f"\n=> Selected Best Intent Model (by Train-only CV5x5): {best_name} (saved -> {out_path})")
     print(f"   Per-class Holdout F1 ({best_name}): {best_info['per_class_f1']}")
 
     return {
         "algorithm": f"Char-ngram TF-IDF (2-5) + {best_name}",
         "selected_model": best_name,
+        "evaluation_protocol": "Split 80/20 first -> RepeatedStratifiedKFold(5x5) on 276 train -> 1x Holdout on 69 test -> Refit 345 for production",
         "dataset_size": int(len(texts)),
         "raw_patterns": int(raw_total),
         "num_intents": int(len(unique_labels)),

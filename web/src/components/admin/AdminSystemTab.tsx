@@ -27,7 +27,8 @@ function getAuditActionMeta(actionType?: string): { label: string; bg: string; c
     post_status_needs_review: { label: 'Chuyển cần xem xét', ...neutral },
     post_status_hidden: { label: 'Ẩn bài đăng', ...neutral },
     post_status_expired: { label: 'Đánh dấu hết hạn', ...neutral },
-    recheck_ai: { label: 'Quét kiểm duyệt AI', ...neutral },
+    recheck_ai: { label: 'Quét kiểm duyệt tự động', ...neutral },
+    ai_recheck_post: { label: 'Quét kiểm duyệt tự động', ...neutral },
     lock_user: { label: 'Khóa tài khoản', ...neutral },
     unlock_user: { label: 'Mở khóa tài khoản', ...neutral },
     toggle_lock: { label: 'Khóa / Mở khóa TK', ...neutral },
@@ -210,43 +211,57 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
           </form>
         </div>
 
-        {/* Theo dõi phiên bản mô hình AI & Bảo mật */}
+        {/* Theo dõi hệ thống kiểm duyệt & Dịch vụ AI nội bộ */}
         <div style={{ background: '#ffffff', padding: '22px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <h3 style={{ margin: 0, fontSize: '0.96rem', color: '#0f172a', fontWeight: '800' }}>
-            Phiên Bản Mô Hình AI & Hệ Thống
+            Hệ Thống Kiểm Duyệt & Dịch Vụ AI Nội Bộ
           </h3>
           <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b' }}>Engine kiểm duyệt:</span>
-              <strong style={{ color: '#0f172a' }}>{aiModel?.version || 'Hybrid-AI-v2.1'}</strong>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              <span style={{ color: '#64748b' }}>Kiểm duyệt bài đăng:</span>
+              <strong style={{ color: '#0f172a', textAlign: 'right' }}>{aiModel?.version || 'RuleEngine-v5.0'}</strong>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b' }}>Mô hình ngôn ngữ:</span>
-              <strong style={{ color: '#0f172a' }}>{aiModel?.llmModel || 'gemini-2.5-flash'}</strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#64748b' }}>Kết nối Gemini API:</span>
-              <strong style={{ color: aiModel?.llmEnabled ? '#059669' : '#b45309' }}>
-                {aiModel?.llmEnabled ? 'Đang bật' : 'Chế độ Heuristic CSDL'}
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              <span style={{ color: '#64748b' }}>Cơ chế kiểm duyệt:</span>
+              <strong style={{ color: '#0f172a', textAlign: 'right' }}>
+                {aiModel?.moderationMode || 'Bộ luật đa tầng (DB + Regex + SHA-256)'}
               </strong>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              <span style={{ color: '#64748b' }}>Chatbot Web (NLP):</span>
+              <strong style={{ color: '#0f172a', textAlign: 'right' }}>
+                {aiModel?.chatbotModel || 'CalibratedLinearSVC (Char-TFIDF 2–5)'}
+              </strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              <span style={{ color: '#64748b' }}>OCR Công tơ điện:</span>
+              <strong style={{ color: '#0f172a', textAlign: 'right' }}>
+                {aiModel?.meterOcrModel || 'YOLOv8n + Adaptive Hybrid v3.1'}
+              </strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+              <span style={{ color: '#64748b' }}>Dịch vụ AI cục bộ:</span>
+              <strong style={{ color: aiModel?.aiServiceOnline ? '#059669' : '#b45309' }}>
+                {aiModel?.aiServiceOnline ? 'Đang hoạt động (:8000)' : 'Chưa khởi động'}
+              </strong>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
               <span style={{ color: '#64748b' }}>Bảo vệ API Admin:</span>
               <strong style={{ color: '#059669' }}>JWT + Role Admin</strong>
             </div>
           </div>
 
           <div style={{ fontSize: '0.78rem', color: '#475569', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <div style={{ fontWeight: '700', color: '#0f172a' }}>Tiêu chí kiểm duyệt đang áp dụng:</div>
+            <div style={{ fontWeight: '700', color: '#0f172a' }}>Tiêu chí kiểm duyệt tự động đang áp dụng:</div>
             {(aiModel?.checks || [
-              'Phân tích bất thường giá thuê theo khu vực Đà Nẵng',
-              'Phát hiện hình ảnh trùng lặp giữa các bài đăng',
-              'Không tự động từ chối dựa trên 1 chỉ số đơn lẻ',
-            ])
-              .filter((c) => !String(c).toLowerCase().includes('gemini ai'))
-              .map((c, idx) => (
-                <div key={idx}>- {c}</div>
-              ))}
+              'Kiểm tra trùng lặp ảnh theo nội dung (SHA-256 image_hash + URL)',
+              'Phân tích giá thuê bất thường theo quận/huyện Đà Nẵng',
+              'Phát hiện trùng địa chỉ giữa các tài khoản khác nhau',
+              'Chống spam tần suất (10 phút) & trùng nội dung trong 24 giờ',
+              'Kiểm tra chất lượng bài đăng & bộ luật Regex chống lừa cọc/spam',
+            ]).map((c, idx) => (
+              <div key={idx}>- {c}</div>
+            ))}
           </div>
         </div>
       </div>
@@ -259,7 +274,7 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
               Nhật Ký Hoạt Động & Lịch Sử Kiểm Duyệt
             </h3>
             <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-              Lưu vết các thao tác duyệt/từ chối bài đăng, quét AI, khóa tài khoản và thay đổi danh mục.
+              Lưu vết các thao tác duyệt/từ chối bài đăng, quét kiểm duyệt tự động, khóa tài khoản và thay đổi danh mục.
             </div>
           </div>
 
@@ -269,7 +284,7 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
             style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#fff' }}
           >
             <option value="all">Tất cả hoạt động</option>
-            <option value="post">Kiểm duyệt bài đăng & AI</option>
+            <option value="post">Kiểm duyệt bài đăng</option>
             <option value="user">Tài khoản & Phân quyền</option>
             <option value="room">Phòng trọ</option>
             <option value="catalog">Danh mục & Khu vực</option>

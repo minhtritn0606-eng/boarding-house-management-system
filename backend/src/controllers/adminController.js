@@ -624,16 +624,16 @@ async function recheckPostAIAdmin(req, res) {
       targetType: 'post',
       targetId: roomId,
       targetLabel: post.title || `Bài đăng #${roomId}`,
-      details: `Quét AI (${moderation.modelVersion || 'Hybrid-AI'}): Điểm rủi ro ${moderation.riskScore}/100 — ${moderation.summary}`,
+      details: `Quét kiểm duyệt (${moderation.modelVersion || 'RuleEngine-v5.0'}): Điểm rủi ro ${moderation.riskScore}/100 — ${moderation.summary}`,
     });
 
     return res.status(200).json({
-      message: 'Đã hoàn tất quét AI kiểm duyệt lại bài đăng',
+      message: 'Đã hoàn tất quét kiểm duyệt tự động lại bài đăng',
       moderation,
       post: updatedPost,
     });
   } catch (error) {
-    return res.status(500).json({ message: 'Lỗi khi quét lại AI cho bài đăng', error: error.message });
+    return res.status(500).json({ message: 'Lỗi khi quét kiểm duyệt lại cho bài đăng', error: error.message });
   }
 }
 

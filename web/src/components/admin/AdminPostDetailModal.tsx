@@ -135,7 +135,7 @@ export default function AdminPostDetailModal({
         {/* Body */}
         <div style={{ padding: '20px 22px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
           {loading || !post ? (
-            <div style={{ textAlign: 'center', padding: '50px', color: '#64748b' }}>Đang tải chi tiết bài đăng & phân tích AI...</div>
+            <div style={{ textAlign: 'center', padding: '50px', color: '#64748b' }}>Đang tải chi tiết bài đăng & kết quả kiểm duyệt...</div>
           ) : (
             <>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
@@ -208,7 +208,7 @@ export default function AdminPostDetailModal({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div style={{ background: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                      <div style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0f172a' }}>Kết Quả Kiểm Duyệt AI</div>
+                      <div style={{ fontWeight: '800', fontSize: '0.9rem', color: '#0f172a' }}>Kết Quả Kiểm Duyệt Tự Động</div>
                       <span
                         style={{
                           padding: '3px 9px',
@@ -248,7 +248,7 @@ export default function AdminPostDetailModal({
 
                     {/* 2. Phân tích hình ảnh trùng lặp */}
                     <div style={{ background: '#ffffff', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '0.8rem' }}>
-                      <div style={{ fontWeight: '700', color: '#0f172a', marginBottom: '4px' }}>2. Kiểm tra trùng lặp hình ảnh</div>
+                      <div style={{ fontWeight: '700', color: '#0f172a', marginBottom: '4px' }}>2. Kiểm tra trùng lặp hình ảnh (SHA-256)</div>
                       {ai?.duplicateImages && ai.duplicateImages.length > 0 ? (
                         <div style={{ color: '#dc2626', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                           {ai.duplicateImages.map((d: any, idx: number) => (
@@ -360,10 +360,10 @@ export default function AdminPostDetailModal({
                         type="button"
                         className="admin-btn"
                         disabled={actionLoading}
-                        onClick={() => runAction(() => adminApi.recheckRoomAI(postId), 'Đã quét lại AI')}
+                        onClick={() => runAction(() => adminApi.recheckRoomAI(postId), 'Đã hoàn tất quét kiểm duyệt tự động lại bài đăng')}
                         style={{ padding: '8px 12px', borderRadius: '6px', fontSize: '0.8rem' }}
                       >
-                        Quét lại AI
+                        Quét kiểm duyệt lại
                       </button>
                     </div>
                   </div>

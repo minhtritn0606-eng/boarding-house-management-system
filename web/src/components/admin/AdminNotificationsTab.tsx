@@ -319,7 +319,7 @@ export default function AdminNotificationsTab({
                     <div className="admin-notif-meta-cell">
                       <span className="admin-notif-meta-label">Phân hệ liên quan</span>
                       <span className="admin-notif-meta-value">
-                        {isUser ? 'Duyệt tài khoản' : 'Bài đăng & Kiểm duyệt AI'}
+                        {isUser ? 'Duyệt tài khoản' : 'Bài đăng & Kiểm duyệt tự động'}
                       </span>
                     </div>
 

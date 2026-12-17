@@ -473,7 +473,7 @@ export default function AdminDashboardPage() {
               {activeTab === 'approvals' && 'Duyệt tài khoản'}
               {activeTab === 'users' && 'Người dùng & Phân quyền'}
               {activeTab === 'houses' && 'Cơ sở & Dãy trọ'}
-              {activeTab === 'rooms' && 'Bài đăng & Kiểm duyệt AI'}
+              {activeTab === 'rooms' && 'Bài đăng & Kiểm duyệt tự động'}
               {activeTab === 'catalog' && 'Danh mục phòng & Tiện ích'}
               {activeTab === 'settings' && 'Hệ thống & Nhật ký'}
             </h2>

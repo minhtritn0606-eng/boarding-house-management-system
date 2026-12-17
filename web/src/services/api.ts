@@ -303,8 +303,15 @@ export interface AdminAnalytics {
   }
   aiModelInfo: {
     version: string
-    llmModel: string
-    llmEnabled: boolean
+    moderationMode?: string
+    chatbotModel?: string
+    meterOcrModel?: string
+    aiServiceOnline?: boolean
+    meterOcrStatus?: {
+      region_ready?: boolean
+      digit_ready?: boolean
+      paddle_ready?: boolean
+    } | null
     checks: string[]
   }
 }

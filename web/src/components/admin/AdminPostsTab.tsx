@@ -144,9 +144,9 @@ export default function AdminPostsTab({
             value={roomAiStatusFilter}
             onChange={(e) => onAiStatusFilterChange(e.target.value)}
           >
-            <option value="all">Tất cả đánh giá AI</option>
-            <option value="pending_review">AI cảnh báo cần xem xét</option>
-            <option value="approved">AI đánh giá an toàn</option>
+            <option value="all">Tất cả mức kiểm duyệt</option>
+            <option value="pending_review">Cảnh báo cần xem xét</option>
+            <option value="approved">Đánh giá an toàn</option>
             <option value="rejected">Bị từ chối</option>
           </select>
         </div>
@@ -202,10 +202,10 @@ export default function AdminPostsTab({
                     <button
                       type="button"
                       onClick={() => handleToggleSort('ai_risk_score')}
-                      title="Sắp xếp theo điểm rủi ro AI"
+                      title="Sắp xếp theo điểm rủi ro kiểm duyệt"
                       style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textTransform: 'inherit', letterSpacing: 'inherit', cursor: 'pointer' }}
                     >
-                      Kết quả AI {renderSortIndicator('ai_risk_score')}
+                      Đánh giá rủi ro {renderSortIndicator('ai_risk_score')}
                     </button>
                   </th>
                   <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Trạng thái</th>

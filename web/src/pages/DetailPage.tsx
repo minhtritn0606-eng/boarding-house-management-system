@@ -12,7 +12,8 @@ import RoomCard from '../components/RoomCard'
 
 export default function DetailPage() {
   const { id } = useParams()
-  const { user } = useAuth()
+  const { user, isAuthenticated } = useAuth()
+  const isAdmin = isAuthenticated && user?.role === 'admin'
   const { rooms, isLoading: isContextLoading } = useRooms()
   const { isSaved, toggleSave, isCompared, toggleCompare } = useSavedRooms()
   const { showToast } = useToast()
@@ -346,49 +347,53 @@ export default function DetailPage() {
               </div>
 
               <div className="detail-quick-actions">
-                <button
-                  type="button"
-                  className={`detail-action-pill ${isSaved(room.id) ? 'is-saved' : ''}`}
-                  onClick={() => {
-                    const nowSaved = toggleSave(room.id)
-                    showToast({
-                      type: nowSaved ? 'success' : 'info',
-                      title: nowSaved ? 'Đã lưu phòng yêu thích' : 'Đã bỏ lưu phòng',
-                      message: room.title,
-                    })
-                  }}
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill={isSaved(room.id) ? 'currentColor' : 'none'}
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                  </svg>
-                  <span>{isSaved(room.id) ? 'Đã lưu' : 'Lưu tin'}</span>
-                </button>
+                {!isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      className={`detail-action-pill ${isSaved(room.id) ? 'is-saved' : ''}`}
+                      onClick={() => {
+                        const nowSaved = toggleSave(room.id)
+                        showToast({
+                          type: nowSaved ? 'success' : 'info',
+                          title: nowSaved ? 'Đã lưu phòng yêu thích' : 'Đã bỏ lưu phòng',
+                          message: room.title,
+                        })
+                      }}
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill={isSaved(room.id) ? 'currentColor' : 'none'}
+                        stroke="currentColor"
+                        strokeWidth="2.1"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                      </svg>
+                      <span>{isSaved(room.id) ? 'Đã lưu' : 'Lưu tin'}</span>
+                    </button>
 
-                <button
-                  type="button"
-                  className={`detail-action-pill ${isCompared(room.id) ? 'is-compared' : ''}`}
-                  onClick={() => {
-                    const res = toggleCompare(room.id)
-                    if (res.limitReached) {
-                      showToast({
-                        type: 'warning',
-                        title: 'Tối đa 3 phòng so sánh',
-                        message: 'Vui lòng bỏ bớt 1 phòng ở thanh so sánh bên dưới trước khi thêm.',
-                      })
-                    }
-                  }}
-                >
-                  <span>{isCompared(room.id) ? 'Đã chọn so sánh' : 'So sánh'}</span>
-                </button>
+                    <button
+                      type="button"
+                      className={`detail-action-pill ${isCompared(room.id) ? 'is-compared' : ''}`}
+                      onClick={() => {
+                        const res = toggleCompare(room.id)
+                        if (res.limitReached) {
+                          showToast({
+                            type: 'warning',
+                            title: 'Tối đa 3 phòng so sánh',
+                            message: 'Vui lòng bỏ bớt 1 phòng ở thanh so sánh bên dưới trước khi thêm.',
+                          })
+                        }
+                      }}
+                    >
+                      <span>{isCompared(room.id) ? 'Đã chọn so sánh' : 'So sánh'}</span>
+                    </button>
+                  </>
+                )}
 
                 <button
                   type="button"
@@ -599,9 +604,21 @@ export default function DetailPage() {
           </div>
         </div>
 
-        {/* Right Column: Sticky Appointment Booking Form */}
+        {/* Right Column: Sticky Appointment Booking Form (ẩn khi đăng nhập Admin) */}
         <div className="detail-side-column">
-          <AppointmentBookingForm room={room} />
+          {isAdmin ? (
+            <div className="detail-notice-card" style={{ marginTop: 0 }}>
+              <h4>Chế độ xem Quản trị viên</h4>
+              <p style={{ fontSize: '0.86rem', color: '#475569', lineHeight: 1.55, margin: '6px 0 14px' }}>
+                Bạn đang xem trước bài đăng công khai bằng tài khoản Quản trị. Các thao tác đặt lịch, lưu tin và so sánh được ẩn để tách biệt quyền quản trị.
+              </p>
+              <Link to="/admin" className="btn-primary" style={{ display: 'block', textAlign: 'center', padding: '10px 14px' }}>
+                Quay lại Cổng Quản trị
+              </Link>
+            </div>
+          ) : (
+            <AppointmentBookingForm room={room} />
+          )}
           <div className="detail-notice-card">
             <h4>Lưu ý khi xem phòng</h4>
             <ul>

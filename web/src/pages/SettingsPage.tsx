@@ -95,8 +95,16 @@ export default function SettingsPage() {
       setPasswordError('Vui lòng nhập đầy đủ các trường mật khẩu.')
       return
     }
-    if (newPassword.length < 6) {
-      setPasswordError('Mật khẩu mới phải có ít nhất 6 ký tự.')
+    if (newPassword.length < 8) {
+      setPasswordError('Mật khẩu mới phải có ít nhất 8 ký tự.')
+      return
+    }
+    if (/\s/.test(newPassword)) {
+      setPasswordError('Mật khẩu mới không được chứa khoảng trắng.')
+      return
+    }
+    if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setPasswordError('Mật khẩu mới phải bao gồm ít nhất 1 chữ cái và 1 chữ số.')
       return
     }
     if (newPassword !== confirmPassword) {
@@ -241,7 +249,7 @@ export default function SettingsPage() {
             <form onSubmit={handleChangePassword} className="settings-form">
               <div className="settings-section-head">
                 <h2>Đổi mật khẩu</h2>
-                <p>Sử dụng mật khẩu tối thiểu 6 ký tự và không chia sẻ với người khác để bảo vệ tài khoản.</p>
+                <p>Sử dụng mật khẩu tối thiểu 8 ký tự (gồm chữ cái và chữ số, không chứa khoảng trắng) để bảo vệ tài khoản.</p>
               </div>
 
               {passwordError && <div className="settings-error-box">{passwordError}</div>}

@@ -28,29 +28,41 @@ function analyzeQuery(rawText) {
     criteria.isSimilarRequest = true;
   }
 
-  // 1. Phân tích Giá (Price matching)
-  const underPriceMatch = text.match(/(?:dưới|<|thấp hơn|tầm|tối đa)\s*(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|k|nghìn)?/i);
-  if (underPriceMatch) {
-    let val = parseFloat(underPriceMatch[1].replace(',', '.'));
-    if (val < 20) {
-      criteria.maxPrice = val * 1000000;
-    } else if (val >= 100 && val < 10000) {
-      criteria.maxPrice = val * 1000;
-    } else {
-      criteria.maxPrice = val;
+  // Helper quy đổi số tiền (VD: 4 -> 4.000.000, 500k -> 500.000)
+  const parsePriceValue = (numStr, unitStr = '') => {
+    const val = parseFloat(String(numStr).replace(',', '.'));
+    const unit = String(unitStr || '').toLowerCase();
+    if (unit === 'k' || unit === 'nghìn' || unit === 'nghin') return val * 1000;
+    if (val < 50) return val * 1000000;
+    if (val >= 100 && val < 10000) return val * 1000;
+    return val;
+  };
+
+  // 1. Phân tích Giá (Price matching: khoảng giá, dưới X, trên/từ X)
+  const rangePriceMatch = text.match(
+    /(?:từ|tu|khoảng|khoang)?\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghìn|nghin)?\s*(?:đến|den|-|tới|toi)\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghìn|nghin)/i
+  );
+  if (rangePriceMatch) {
+    criteria.minPrice = parsePriceValue(rangePriceMatch[1], rangePriceMatch[2] || rangePriceMatch[4]);
+    criteria.maxPrice = parsePriceValue(rangePriceMatch[3], rangePriceMatch[4]);
+  } else {
+    const overPriceMatch = text.match(
+      /(?:trên|tren|>=|>|cao hơn|cao hon|hơn|hon|từ|tu|tối thiểu|toi thieu)\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghìn|nghin)(?:\s*(?:trở lên|tro len))?/i
+    );
+    if (overPriceMatch) {
+      criteria.minPrice = parsePriceValue(overPriceMatch[1], overPriceMatch[2]);
+    }
+
+    const underPriceMatch = text.match(
+      /(?:dưới|duoi|<=|<|thấp hơn|thap hon|tầm|tam|tối đa|toi da|không quá|khong qua)\s*(\d+(?:[.,]\d+)?)\s*(tr|triệu|trieu|k|nghìn|nghin)?/i
+    );
+    if (underPriceMatch && !overPriceMatch) {
+      criteria.maxPrice = parsePriceValue(underPriceMatch[1], underPriceMatch[2]);
     }
   }
 
-  const rangePriceMatch = text.match(/(?:từ|khoảng)?\s*(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)?\s*(?:đến|-|tới)\s*(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)/i);
-  if (rangePriceMatch) {
-    let minV = parseFloat(rangePriceMatch[1].replace(',', '.'));
-    let maxV = parseFloat(rangePriceMatch[2].replace(',', '.'));
-    criteria.minPrice = minV < 20 ? minV * 1000000 : minV;
-    criteria.maxPrice = maxV < 20 ? maxV * 1000000 : maxV;
-  }
-
-  if (text.includes('giá rẻ') || text.includes('sinh viên')) {
-    if (!criteria.maxPrice) criteria.maxPrice = 2500000;
+  if (text.includes('giá rẻ') || text.includes('gia re') || text.includes('sinh viên') || text.includes('sinh vien')) {
+    if (!criteria.maxPrice && !criteria.minPrice) criteria.maxPrice = 2500000;
   }
 
   // 1B. Phân tích Diện tích (Area matching: "trên 20m2", "từ 25 mét vuông", "rộng 30m²")
@@ -194,7 +206,7 @@ function mergeCriteriaWithContext(current, prevContext, currentRoom) {
     ...current,
     district: current.district || safePrev.district || null,
     minPrice: current.minPrice !== null ? current.minPrice : (current.maxPrice !== null ? null : (safePrev.minPrice ?? null)),
-    maxPrice: current.maxPrice !== null ? current.maxPrice : (safePrev.maxPrice ?? null),
+    maxPrice: current.maxPrice !== null ? current.maxPrice : (current.minPrice !== null ? null : (safePrev.maxPrice ?? null)),
     minArea: current.minArea !== null ? current.minArea : (safePrev.minArea ?? null),
     roomType: current.roomType || safePrev.roomType || null,
     amenities: mergedAmenities,
@@ -275,6 +287,8 @@ function describeActiveCriteria(criteria) {
   if (criteria.district) parts.push(`khu vực **${criteria.district}**`);
   if (criteria.minPrice !== null && criteria.maxPrice !== null) {
     parts.push(`giá **${(criteria.minPrice / 1000000).toFixed(1).replace(/\.0$/, '')}–${(criteria.maxPrice / 1000000).toFixed(1).replace(/\.0$/, '')} triệu**`);
+  } else if (criteria.minPrice !== null) {
+    parts.push(`giá **≥ ${(criteria.minPrice / 1000000).toFixed(1).replace(/\.0$/, '')} triệu**`);
   } else if (criteria.maxPrice !== null) {
     parts.push(`giá **≤ ${(criteria.maxPrice / 1000000).toFixed(1).replace(/\.0$/, '')} triệu**`);
   }
@@ -601,4 +615,8 @@ async function handleChatbotMessage(req, res) {
 
 module.exports = {
   handleChatbotMessage,
+  analyzeQuery,
+  mergeCriteriaWithContext,
+  applyCriteriaFilter,
+  describeActiveCriteria,
 };

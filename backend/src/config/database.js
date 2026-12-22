@@ -43,6 +43,27 @@ async function testConnection() {
   }
 }
 
+async function ensureProfessionalIdSequences() {
+  const targets = [
+    { table: 'users', startId: 100001 },
+    { table: 'landlords', startId: 200001 },
+    { table: 'boarding_houses', startId: 300001 },
+    { table: 'posts', startId: 400001 },
+  ];
+  try {
+    const connection = await getPool();
+    for (const { table, startId } of targets) {
+      try {
+        await connection.query(`ALTER TABLE ${table} AUTO_INCREMENT = ${startId}`);
+      } catch (err) {
+        console.warn(`[DB] Không thể cập nhật AUTO_INCREMENT cho bảng ${table}:`, err.message);
+      }
+    }
+  } catch (err) {
+    console.warn('[DB] Bỏ qua ensureProfessionalIdSequences:', err.message);
+  }
+}
+
 async function closePool() {
   if (pool) {
     await pool.end();
@@ -53,5 +74,6 @@ async function closePool() {
 module.exports = {
   getPool,
   testConnection,
+  ensureProfessionalIdSequences,
   closePool,
 };

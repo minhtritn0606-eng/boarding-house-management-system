@@ -1,9 +1,12 @@
 import { Link } from 'react-router-dom'
 import { useRooms } from '../context/RoomContext'
+import { useAuth } from '../context/AuthContext'
 import RoomCard from '../components/RoomCard'
 
 export default function HomePage() {
   const { rooms } = useRooms()
+  const { user, isAuthenticated } = useAuth()
+  const isAdmin = isAuthenticated && user?.role === 'admin'
 
   const availableRooms = rooms.filter((r) => {
     const isPublicActive = !r.status || r.status === 'active' || r.status === 'available'
@@ -27,7 +30,11 @@ export default function HomePage() {
             </p>
             <div className="hero-cta-group">
               <Link to="/rooms" className="cta">Tìm phòng ngay</Link>
-              <Link to="/create-room" className="cta-secondary">Đăng tin cho thuê</Link>
+              {isAdmin ? (
+                <Link to="/admin" className="cta-secondary">Mở Cổng Quản trị</Link>
+              ) : (
+                <Link to="/create-room" className="cta-secondary">Đăng tin cho thuê</Link>
+              )}
             </div>
           </div>
           <div className="hero-features">

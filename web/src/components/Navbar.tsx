@@ -45,6 +45,8 @@ export default function Navbar() {
     navigate(wasAdmin ? '/login' : '/')
   }
 
+  const isAdmin = isAuthenticated && user?.role === 'admin'
+
   const roleText =
     user?.role === 'admin'
       ? 'Quản trị viên'
@@ -82,15 +84,21 @@ export default function Navbar() {
         </ul>
 
         <div className="nav-actions">
-          <Link to="/create-room" className="btn-nav-post">
-            Đăng tin
-          </Link>
+          {isAdmin ? (
+            <Link to="/admin" className="btn-nav-post">
+              Cổng Quản trị
+            </Link>
+          ) : (
+            <Link to="/create-room" className="btn-nav-post">
+              Đăng tin
+            </Link>
+          )}
 
           <span className="nav-divider" aria-hidden="true" />
 
           {isAuthenticated && user ? (
             <div className="nav-user-menu">
-              <NotificationBell />
+              {!isAdmin && <NotificationBell />}
 
               <div className="nav-user-dropdown" ref={dropdownRef}>
                 <button
@@ -236,9 +244,15 @@ export default function Navbar() {
 
             <div className="nav-mobile-divider" />
 
-            <Link to="/create-room" className="nav-mobile-cta">
-              Đăng tin mới
-            </Link>
+            {isAdmin ? (
+              <Link to="/admin" className="nav-mobile-cta">
+                Về Cổng Quản trị
+              </Link>
+            ) : (
+              <Link to="/create-room" className="nav-mobile-cta">
+                Đăng tin mới
+              </Link>
+            )}
 
             {isAuthenticated && user ? (
               <button

@@ -91,8 +91,16 @@ export default function AuthScreen() {
       showToast('Mã OTP phải gồm đúng 6 chữ số')
       return
     }
-    if (forgotNewPassword.length < 6) {
-      showToast('Mật khẩu mới phải có ít nhất 6 ký tự')
+    if (forgotNewPassword.length < 8) {
+      showToast('Mật khẩu mới phải có ít nhất 8 ký tự')
+      return
+    }
+    if (/\s/.test(forgotNewPassword)) {
+      showToast('Mật khẩu mới không được chứa khoảng trắng')
+      return
+    }
+    if (!/[A-Za-z]/.test(forgotNewPassword) || !/\d/.test(forgotNewPassword)) {
+      showToast('Mật khẩu mới phải bao gồm ít nhất 1 chữ cái và 1 chữ số')
       return
     }
     if (forgotNewPassword !== forgotConfirmPassword) {
@@ -141,6 +149,18 @@ export default function AuthScreen() {
 
   const handleRegister = async () => {
     setErrorMessage('')
+    if (regPassword.length < 8) {
+      setErrorMessage('Mật khẩu phải có ít nhất 8 ký tự')
+      return
+    }
+    if (/\s/.test(regPassword)) {
+      setErrorMessage('Mật khẩu không được chứa khoảng trắng')
+      return
+    }
+    if (!/[A-Za-z]/.test(regPassword) || !/\d/.test(regPassword)) {
+      setErrorMessage('Mật khẩu phải bao gồm ít nhất 1 chữ cái và 1 chữ số')
+      return
+    }
     if (regPassword !== regConfirmPassword) {
       setErrorMessage('Mật khẩu xác nhận không khớp')
       return
@@ -372,7 +392,7 @@ export default function AuthScreen() {
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Mật khẩu *</Text>
+                  <Text style={styles.label}>Mật khẩu * (tối thiểu 8 ký tự, gồm chữ và số)</Text>
                   <TextInput
                     style={styles.input}
                     value={regPassword}
@@ -382,7 +402,7 @@ export default function AuthScreen() {
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Xác nhận mật khẩu *</Text>
+                  <Text style={styles.label}>Nhập lại mật khẩu *</Text>
                   <TextInput
                     style={styles.input}
                     value={regConfirmPassword}
@@ -562,7 +582,7 @@ export default function AuthScreen() {
                     </View>
 
                     <View style={styles.inputGroup}>
-                      <Text style={styles.label}>Mật khẩu mới (tối thiểu 6 ký tự)</Text>
+                      <Text style={styles.label}>Mật khẩu mới (tối thiểu 8 ký tự, gồm chữ và số)</Text>
                       <TextInput
                         style={styles.input}
                         value={forgotNewPassword}

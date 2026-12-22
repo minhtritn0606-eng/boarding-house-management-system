@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import './App.css'
-import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom'
-import { AuthProvider } from './context/AuthContext'
+import { BrowserRouter, Routes, Route, Link, Navigate, useLocation } from 'react-router-dom'
+import { AuthProvider, useAuth } from './context/AuthContext'
 import { RoomProvider } from './context/RoomContext'
 import { ToastProvider } from './context/ToastContext'
 import { SavedRoomsProvider } from './context/SavedRoomsContext'
@@ -84,6 +84,8 @@ function DocumentTitleManager() {
 
 function UserLayout() {
   const location = useLocation()
+  const { user, isAuthenticated } = useAuth()
+  const isAdmin = isAuthenticated && user?.role === 'admin'
   const isNotificationsPage = location.pathname.startsWith('/notifications')
   const isAuthPage = location.pathname === '/login'
 
@@ -98,12 +100,12 @@ function UserLayout() {
             <Route path="/" element={<HomePage />} />
             <Route path="/rooms" element={<ListingPage />} />
             <Route path="/rooms/:id" element={<DetailPage />} />
-            <Route path="/rooms/:id/edit" element={<EditRoomPage />} />
+            <Route path="/rooms/:id/edit" element={isAdmin ? <Navigate to="/admin" replace /> : <EditRoomPage />} />
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/create-room" element={<CreateRoomPage />} />
-            <Route path="/my-rooms" element={<MyRoomsPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/create-room" element={isAdmin ? <Navigate to="/admin" replace /> : <CreateRoomPage />} />
+            <Route path="/my-rooms" element={isAdmin ? <Navigate to="/admin" replace /> : <MyRoomsPage />} />
+            <Route path="/settings" element={isAdmin ? <Navigate to="/admin" replace /> : <SettingsPage />} />
+            <Route path="/notifications" element={isAdmin ? <Navigate to="/admin" replace /> : <NotificationsPage />} />
             <Route
               path="*"
               element={
@@ -120,12 +122,14 @@ function UserLayout() {
         </Suspense>
       </div>
       {!isNotificationsPage && !isAuthPage && <Footer />}
-      <CompareFloatingBar />
-      <CompareRoomsModal />
+      {!isAdmin && <CompareFloatingBar />}
+      {!isAdmin && <CompareRoomsModal />}
       {/* Trợ Lý Chatbot AI nổi trên tất cả các trang người dùng */}
-      <Suspense fallback={null}>
-        <ChatBot />
-      </Suspense>
+      {!isAdmin && (
+        <Suspense fallback={null}>
+          <ChatBot />
+        </Suspense>
+      )}
     </div>
   )
 }

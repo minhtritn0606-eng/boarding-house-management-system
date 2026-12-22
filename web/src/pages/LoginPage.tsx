@@ -11,6 +11,7 @@ export default function LoginPage() {
   const [tab, setTab] = useState<'login' | 'register' | 'forgot'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [role, setRole] = useState<'landlord' | 'poster'>('landlord')
@@ -98,8 +99,16 @@ export default function LoginPage() {
       setError('Mã OTP phải gồm đúng 6 chữ số')
       return
     }
-    if (forgotNewPassword.length < 6) {
-      setError('Mật khẩu mới phải có ít nhất 6 ký tự')
+    if (forgotNewPassword.length < 8) {
+      setError('Mật khẩu mới phải có ít nhất 8 ký tự')
+      return
+    }
+    if (/\s/.test(forgotNewPassword)) {
+      setError('Mật khẩu mới không được chứa khoảng trắng')
+      return
+    }
+    if (!/[A-Za-z]/.test(forgotNewPassword) || !/\d/.test(forgotNewPassword)) {
+      setError('Mật khẩu mới phải bao gồm ít nhất 1 chữ cái và 1 chữ số')
       return
     }
     if (forgotNewPassword !== forgotConfirmPassword) {
@@ -175,6 +184,23 @@ export default function LoginPage() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+
+    if (password.length < 8) {
+      setError('Mật khẩu phải có ít nhất 8 ký tự')
+      return
+    }
+    if (/\s/.test(password)) {
+      setError('Mật khẩu không được chứa khoảng trắng')
+      return
+    }
+    if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      setError('Mật khẩu phải bao gồm ít nhất 1 chữ cái và 1 chữ số')
+      return
+    }
+    if (password !== confirmPassword) {
+      setError('Mật khẩu nhập lại không khớp')
+      return
+    }
 
     if (role === 'landlord') {
       if (!propertyName.trim()) {
@@ -494,12 +520,12 @@ export default function LoginPage() {
                   </div>
 
                   <div className="form-group">
-                    <label htmlFor="forgot-new-password">Mật khẩu mới (tối thiểu 6 ký tự)</label>
+                    <label htmlFor="forgot-new-password">Mật khẩu mới (tối thiểu 8 ký tự, gồm chữ và số)</label>
                     <input
                       id="forgot-new-password"
                       type="password"
                       required
-                      minLength={6}
+                      minLength={8}
                       value={forgotNewPassword}
                       onChange={(e) => setForgotNewPassword(e.target.value)}
                     />
@@ -511,7 +537,7 @@ export default function LoginPage() {
                       id="forgot-confirm-password"
                       type="password"
                       required
-                      minLength={6}
+                      minLength={8}
                       value={forgotConfirmPassword}
                       onChange={(e) => setForgotConfirmPassword(e.target.value)}
                     />
@@ -592,29 +618,45 @@ export default function LoginPage() {
                       />
                     </div>
 
-                    <div className="auth-grid-2">
-                      <div className="form-group">
-                        <label htmlFor="reg-phone">Số điện thoại</label>
-                        <input
-                          id="reg-phone"
-                          type="tel"
-                          required
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                        />
-                      </div>
+                    <div className="form-group">
+                      <label htmlFor="reg-phone">Số điện thoại</label>
+                      <input
+                        id="reg-phone"
+                        type="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                      />
+                    </div>
 
+                    <div className="auth-grid-2">
                       <div className="form-group">
                         <label htmlFor="reg-password">Mật khẩu</label>
                         <input
                           id="reg-password"
                           type="password"
                           required
-                          minLength={6}
+                          minLength={8}
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                         />
                       </div>
+
+                      <div className="form-group">
+                        <label htmlFor="reg-confirm-password">Nhập lại mật khẩu</label>
+                        <input
+                          id="reg-confirm-password"
+                          type="password"
+                          required
+                          minLength={8}
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '-6px', lineHeight: 1.45 }}>
+                      Quy định mật khẩu: tối thiểu 8 ký tự, gồm ít nhất 1 chữ cái và 1 chữ số, không chứa khoảng trắng.
                     </div>
                   </div>
 

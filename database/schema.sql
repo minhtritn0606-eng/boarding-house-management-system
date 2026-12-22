@@ -59,7 +59,7 @@ CREATE TABLE users (
     avatar VARCHAR(255) DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=100001 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2.2. BẢNG HỒ SƠ CHỦ TRỌ (landlords)
 CREATE TABLE landlords (
@@ -71,7 +71,7 @@ CREATE TABLE landlords (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_landlords_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=200001 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2.3. BẢNG DÃY TRỌ / CƠ SỞ NHÀ TRỌ (boarding_houses)
 CREATE TABLE boarding_houses (
@@ -89,7 +89,7 @@ CREATE TABLE boarding_houses (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_boarding_houses_landlord FOREIGN KEY (landlord_id) REFERENCES landlords(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=300001 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2.4. BẢNG PHÒNG TRỌ NỘI BỘ (rooms)
 CREATE TABLE rooms (
@@ -145,15 +145,17 @@ CREATE TABLE posts (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_posts_landlord FOREIGN KEY (landlord_id) REFERENCES landlords(id) ON DELETE CASCADE,
     CONSTRAINT fk_posts_house FOREIGN KEY (boarding_house_id) REFERENCES boarding_houses(id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=400001 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2.6. BẢNG HÌNH ẢNH BÀI ĐĂNG (post_images)
 CREATE TABLE post_images (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     post_id BIGINT NOT NULL,
     image_url LONGTEXT NOT NULL,
+    image_hash VARCHAR(64) DEFAULT NULL,
     is_primary BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_post_images_hash (image_hash),
     CONSTRAINT fk_post_images_post FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -363,6 +365,7 @@ CREATE TABLE house_utility_settings (
     house_id BIGINT NOT NULL UNIQUE,
     electric_rate DECIMAL(10, 2) DEFAULT 3500.00,
     water_rate DECIMAL(10, 2) DEFAULT 15000.00,
+    water_unit VARCHAR(16) DEFAULT 'm3',
     internet_fee DECIMAL(10, 2) DEFAULT 100000.00,
     trash_fee DECIMAL(10, 2) DEFAULT 30000.00,
     internet_unit VARCHAR(16) DEFAULT 'room',
@@ -406,6 +409,7 @@ CREATE TABLE payment_transactions (
 -- ------------------------------------------------------------------------------
 -- 3. CHỈ MỤC TỐI ƯU TỐC ĐỘ TRUY VẤN (INDEXES)
 -- ------------------------------------------------------------------------------
+CREATE INDEX idx_users_approval_status ON users(approval_status);
 CREATE INDEX idx_rooms_status ON rooms(status);
 CREATE INDEX idx_rooms_price ON rooms(price);
 CREATE INDEX idx_boarding_houses_city ON boarding_houses(city);
@@ -421,8 +425,30 @@ CREATE INDEX idx_notifications_user_unread ON notifications(user_id, is_read);
 CREATE INDEX idx_posts_views ON posts(view_count);
 
 -- ------------------------------------------------------------------------------
--- 4. DỮ LIỆU MẪU ĐÀ NẴNG HOÀN CHỈNH (SEED DATA)
+-- 4. DỮ LIỆU DANH MỤC TIỆN ÍCH CHUẨN (24 TIỆN ÍCH CƠ BẢN)
 -- ------------------------------------------------------------------------------
-
--- 4.1. USERS (Mật khẩu mặc định: password123)
--- Hash bcrypt tương ứng: $2b$10$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQmG6FeE6J6oXoX5sWf6e
+INSERT IGNORE INTO amenities (id, name, code, icon) VALUES
+(1, 'Wifi tốc độ cao', 'wifi', 'wifi'),
+(2, 'Điều hòa', 'ac', 'wind'),
+(3, 'Máy giặt', 'washing_machine', 'disc'),
+(4, 'Bình nóng lạnh', 'water_heater', 'droplet'),
+(5, 'Nhà vệ sinh riêng', 'private_wc', 'check-circle'),
+(6, 'Tủ lạnh', 'fridge', 'box'),
+(7, 'Gác lửng', 'mezzanine', 'layers'),
+(8, 'Chỗ để xe', 'parking', 'shield'),
+(9, 'Ban công', 'balcony', 'sun'),
+(10, 'Thang máy', 'elevator', 'arrow-up'),
+(11, 'Giờ giấc tự do', 'free_hours', 'clock'),
+(12, 'Bếp nấu ăn', 'kitchen', 'coffee'),
+(13, 'Camera an ninh', 'cctv', 'video'),
+(14, 'Bảo vệ 24/7', 'security_247', 'shield'),
+(15, 'Khóa vân tay', 'fingerprint_lock', 'key'),
+(16, 'Không chung chủ', 'independent', 'home'),
+(17, 'Tủ quần áo', 'wardrobe', 'box'),
+(18, 'Giường nệm', 'bed', 'moon'),
+(19, 'Bàn làm việc', 'desk', 'layout'),
+(20, 'Cửa sổ', 'window', 'sun'),
+(21, 'Nuôi thú cưng', 'pet_allowed', 'heart'),
+(22, 'Sân phơi', 'drying_yard', 'sun'),
+(23, 'Tủ bếp', 'kitchen_cabinet', 'box'),
+(24, 'Tivi', 'tv', 'tv');

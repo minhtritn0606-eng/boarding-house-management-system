@@ -85,8 +85,16 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!user?.email) return
-    if (newPassword.length < 6) {
-      onNotify('Mật khẩu mới phải có ít nhất 6 ký tự', 'error')
+    if (newPassword.length < 8) {
+      onNotify('Mật khẩu mới phải có ít nhất 8 ký tự', 'error')
+      return
+    }
+    if (/\s/.test(newPassword)) {
+      onNotify('Mật khẩu mới không được chứa khoảng trắng', 'error')
+      return
+    }
+    if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      onNotify('Mật khẩu mới phải bao gồm ít nhất 1 chữ cái và 1 chữ số', 'error')
       return
     }
     if (newPassword !== confirmPassword) {
@@ -161,12 +169,12 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
               <input type="password" required value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Mật khẩu mới (tối thiểu 6 ký tự)</label>
-              <input type="password" required minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Mật khẩu mới (tối thiểu 8 ký tự, gồm chữ và số)</label>
+              <input type="password" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
             </div>
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Xác nhận mật khẩu mới</label>
-              <input type="password" required minLength={6} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
+              <input type="password" required minLength={8} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
             </div>
             <button
               type="submit"

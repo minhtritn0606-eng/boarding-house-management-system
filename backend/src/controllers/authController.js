@@ -19,6 +19,20 @@ function pruneExpiredOtps() {
   }
 }
 
+function validatePasswordPolicy(rawPassword, label = 'Mật khẩu') {
+  const pwd = String(rawPassword || '');
+  if (pwd.length < 8) {
+    return `${label} phải có ít nhất 8 ký tự`;
+  }
+  if (/\s/.test(pwd)) {
+    return `${label} không được chứa khoảng trắng`;
+  }
+  if (!/[A-Za-z]/.test(pwd) || !/\d/.test(pwd)) {
+    return `${label} phải bao gồm ít nhất 1 chữ cái và 1 chữ số`;
+  }
+  return null;
+}
+
 function signToken(user) {
   return jwt.sign(
     {
@@ -39,6 +53,7 @@ async function register(req, res) {
       fullName, 
       email, 
       password, 
+      confirmPassword,
       role = 'landlord', 
       phone,
       propertyName,
@@ -50,6 +65,15 @@ async function register(req, res) {
 
     if (!fullName || !email || !password) {
       return res.status(400).json({ message: 'Vui lòng cung cấp đầy đủ họ tên, email và mật khẩu' });
+    }
+
+    const passwordError = validatePasswordPolicy(password, 'Mật khẩu');
+    if (passwordError) {
+      return res.status(400).json({ message: passwordError });
+    }
+
+    if (confirmPassword !== undefined && String(confirmPassword) !== String(password)) {
+      return res.status(400).json({ message: 'Mật khẩu nhập lại không khớp' });
     }
 
     // Nếu đăng ký chủ trọ, khuyến khích hoặc yêu cầu tên và địa chỉ trọ
@@ -197,8 +221,9 @@ async function changePassword(req, res) {
       return res.status(400).json({ message: 'Vui lòng điền đầy đủ mật khẩu cũ và mật khẩu mới' });
     }
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ message: 'Mật khẩu mới phải có ít nhất 6 ký tự' });
+    const newPasswordError = validatePasswordPolicy(newPassword, 'Mật khẩu mới');
+    if (newPasswordError) {
+      return res.status(400).json({ message: newPasswordError });
     }
 
     const user = await findUserByEmail(targetEmail);
@@ -302,8 +327,9 @@ async function resetPassword(req, res) {
       return res.status(400).json({ message: 'Mã OTP phải gồm đúng 6 chữ số' });
     }
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ message: 'Mật khẩu mới phải có ít nhất 6 ký tự' });
+    const newPasswordError = validatePasswordPolicy(newPassword, 'Mật khẩu mới');
+    if (newPasswordError) {
+      return res.status(400).json({ message: newPasswordError });
     }
 
     const user = await findUserByEmail(rawEmail);

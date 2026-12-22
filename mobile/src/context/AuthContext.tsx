@@ -101,9 +101,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: 'Vui lòng nhập tên nhà trọ và địa chỉ nhà trọ' }
     }
 
-    if (cleanPass.length < 6) {
+    if (cleanPass.length < 8) {
       setIsLoading(false)
-      return { success: false, error: 'Mật khẩu phải có ít nhất 6 ký tự' }
+      return { success: false, error: 'Mật khẩu phải có ít nhất 8 ký tự' }
+    }
+    if (/\s/.test(data.password)) {
+      setIsLoading(false)
+      return { success: false, error: 'Mật khẩu không được chứa khoảng trắng' }
+    }
+    if (!/[A-Za-z]/.test(cleanPass) || !/\d/.test(cleanPass)) {
+      setIsLoading(false)
+      return { success: false, error: 'Mật khẩu phải bao gồm ít nhất 1 chữ cái và 1 chữ số' }
     }
 
     try {

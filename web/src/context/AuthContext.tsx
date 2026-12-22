@@ -156,8 +156,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { success: false, error: 'Chủ trọ vui lòng nhập tên nhà trọ và địa chỉ nhà trọ' }
     }
 
-    if (data.password.length < 6) {
-      return { success: false, error: 'Mật khẩu phải có ít nhất 6 ký tự' }
+    if (data.password.length < 8) {
+      return { success: false, error: 'Mật khẩu phải có ít nhất 8 ký tự' }
+    }
+    if (/\s/.test(data.password)) {
+      return { success: false, error: 'Mật khẩu không được chứa khoảng trắng' }
+    }
+    if (!/[A-Za-z]/.test(data.password) || !/\d/.test(data.password)) {
+      return { success: false, error: 'Mật khẩu phải bao gồm ít nhất 1 chữ cái và 1 chữ số' }
     }
 
     const selectedRole = data.role || 'landlord'

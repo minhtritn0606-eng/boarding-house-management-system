@@ -300,8 +300,16 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       showToast('Vui lòng nhập đầy đủ các trường mật khẩu!')
       return
     }
-    if (newPassword.length < 6) {
-      showToast('Mật khẩu mới phải có ít nhất 6 ký tự!')
+    if (newPassword.length < 8) {
+      showToast('Mật khẩu mới phải có ít nhất 8 ký tự!')
+      return
+    }
+    if (/\s/.test(newPassword)) {
+      showToast('Mật khẩu mới không được chứa khoảng trắng!')
+      return
+    }
+    if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      showToast('Mật khẩu mới phải gồm ít nhất 1 chữ cái và 1 chữ số!')
       return
     }
     if (newPassword !== confirmPassword) {
@@ -967,7 +975,7 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
               <TextInput
                 style={styles.formInput}
                 secureTextEntry
-                placeholder="Tối thiểu 6 ký tự"
+                placeholder="Tối thiểu 8 ký tự, gồm chữ và số"
                 value={newPassword}
                 onChangeText={setNewPassword}
               />

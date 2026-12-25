@@ -5,8 +5,10 @@ Chạy độc lập 100% cục bộ (không phụ thuộc Gemini/OpenAI API):
 - POST /api/ai/chat-analyze      : Phân loại ý định tiếng Việt (CalibratedLinearSVC) + Xếp hạng phòng (TF-IDF Cosine)
 - POST /api/ai/batch-read-meters : Đọc chỉ số điện & mã phòng hàng loạt (YOLOv8n-Region + Adaptive Hybrid YOLOv8n-Digit / PaddleOCR)
 """
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import time
 import unicodedata
 from typing import Any, Dict, List
 
@@ -19,6 +21,16 @@ from meter_ocr import BatchMeterOcrPipeline, match_batch_to_rooms
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
+
+
+def _resolve_batch_workers() -> int:
+    raw = os.environ.get("METER_OCR_WORKERS", "").strip()
+    if raw.isdigit() and int(raw) >= 1:
+        return min(8, int(raw))
+    return max(2, min(4, os.cpu_count() or 2))
+
+
+BATCH_OCR_WORKERS = _resolve_batch_workers()
 
 app = FastAPI(title="Boarding House Self-Trained AI Service", version="1.0.0")
 
@@ -78,6 +90,8 @@ def health():
             "region_ready": meter_ocr_pipeline.region_session is not None,
             "digit_ready": meter_ocr_pipeline.digit_session is not None,
             "paddle_ready": meter_ocr_pipeline.ocr_engine is not None,
+            "paddle_mode": meter_ocr_pipeline.ocr_mode,
+            "batch_workers": BATCH_OCR_WORKERS,
         },
         "metrics": model_metrics,
     }
@@ -135,24 +149,45 @@ class BatchMeterReadRequest(BaseModel):
     rooms: List[BatchMeterRoomItem] = []
 
 
+def _read_single_image_safe(image_b64: str) -> Dict[str, Any]:
+    try:
+        return meter_ocr_pipeline.read_single_image(image_b64)
+    except Exception as err:
+        return meter_ocr_pipeline._error_result(f"Lỗi xử lý ảnh công tơ: {err}")
+
+
 @app.post("/api/ai/batch-read-meters")
 def batch_read_meters(req: BatchMeterReadRequest):
-    raw_results = [meter_ocr_pipeline.read_single_image(img) for img in req.images[:30]]
+    t0 = time.perf_counter()
+    images = req.images[:30]
+    if len(images) <= 1:
+        raw_results = [_read_single_image_safe(img) for img in images]
+    else:
+        max_workers = min(BATCH_OCR_WORKERS, len(images))
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            raw_results = list(executor.map(_read_single_image_safe, images))
+
     rooms_payload = [
         {"id": r.id, "roomNumber": r.roomNumber, "oldElectric": r.oldElectric}
         for r in req.rooms
     ]
     matched = match_batch_to_rooms(raw_results, rooms_payload)
+    paddle_tag = (
+        "PaddleOCR-TextRecognition"
+        if meter_ocr_pipeline.ocr_mode == "text_recognition"
+        else "PaddleOCR"
+    )
     model_version = (
-        "SelfTrained-YOLOv8n-Region + Adaptive Hybrid (YOLOv8n-Digit / PaddleOCR) v3.1"
+        f"SelfTrained-YOLOv8n-Region + Adaptive Hybrid (YOLOv8n-Digit / {paddle_tag}) v3.2"
         if meter_ocr_pipeline.digit_session is not None
-        else "SelfTrained-YOLOv8n + OpenCV-CLAHE + PaddleOCR v2.0"
+        else f"SelfTrained-YOLOv8n + OpenCV-CLAHE + {paddle_tag} v2.1"
     )
     return {
         "modelsReady": meter_ocr_pipeline.is_ready,
         "aiOffline": False,
         "total": len(matched),
         "matchedCount": sum(1 for m in matched if m["status"] == "matched"),
+        "processingMs": round((time.perf_counter() - t0) * 1000.0, 1),
         "results": matched,
         "modelVersion": model_version,
     }

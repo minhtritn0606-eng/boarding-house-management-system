@@ -13,10 +13,12 @@ Pipeline 3 giai đoạn tự chủ (Self-hosted Computer Vision) đọc Số ph�
     -> Kiểm tra tính hợp lệ (Sanity Check) so với chỉ số tháng trước.
 """
 import base64
+from collections.abc import Mapping
 import io
 import json
 import os
 import re
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 # Tắt OneDNN/MKLDNN của PaddlePaddle trên Windows để tránh lỗi PIR ConvertPirAttribute2RuntimeAttribute
@@ -45,6 +47,11 @@ try:
     from paddleocr import PaddleOCR
 except ImportError:
     PaddleOCR = None
+
+try:
+    from paddleocr import TextRecognition
+except ImportError:
+    TextRecognition = None
 
 
 OCR_DIGIT_CONFUSION = str.maketrans(
@@ -239,13 +246,22 @@ def _crop_box(pil_img, box: List[int], pad_ratio: float = 0.06):
     )
 
 
-def _pad_and_upscale(img_bgr: np.ndarray, target_h: int = 96, pad: int = 28) -> np.ndarray:
+def _pad_and_upscale(
+    img_bgr: np.ndarray,
+    target_h: int = 96,
+    pad: int = 28,
+    pad_y: Optional[int] = None,
+    replicate_border: bool = False,
+) -> np.ndarray:
     h, w = img_bgr.shape[:2]
     if h > 0 and h < target_h:
         scale = target_h / float(h)
         img_bgr = cv2.resize(img_bgr, (max(1, int(w * scale)), target_h), interpolation=cv2.INTER_CUBIC)
+    py = pad if pad_y is None else pad_y
+    if replicate_border:
+        return cv2.copyMakeBorder(img_bgr, py, py, pad, pad, cv2.BORDER_REPLICATE)
     border_val = [245, 245, 245] if img_bgr.ndim == 3 else 245
-    return cv2.copyMakeBorder(img_bgr, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=border_val)
+    return cv2.copyMakeBorder(img_bgr, py, py, pad, pad, cv2.BORDER_CONSTANT, value=border_val)
 
 
 def deskew_roi(pil_crop):
@@ -372,6 +388,8 @@ def preprocess_roi_clahe(
     sharpen: bool = False,
     connect_segments: bool = False,
     binary: bool = False,
+    pad_x: int = 28,
+    pad_y: int = 28,
 ) -> np.ndarray:
     """
     Giai đoạn 2a: Tiền xử lý ROI bằng OpenCV
@@ -379,7 +397,7 @@ def preprocess_roi_clahe(
     - CLAHE giảm bóng lóa mặt kính
     - invert=True: đảo màu công tơ cơ nền đen chữ trắng -> chữ đen nền trắng
     - connect_segments=True: làm liền khe hở nhỏ giữa các thanh chữ số LCD 7-đoạn (EVN, GELEX)
-    - Thêm viền trắng rộng (28px) để PaddleOCR không cắt mất chữ số đầu/cuối
+    - Thêm viền trắng (gọn cho TextRecognition rec-only hoặc rộng 28px cho detector) để không cắt mất số đầu/cuối
     """
     rgb = np.asarray(pil_crop)
     if cv2 is None:
@@ -414,16 +432,15 @@ def preprocess_roi_clahe(
         kernel = np.ones((3, 3), np.uint8)
         enhanced = cv2.erode(enhanced, kernel, iterations=1)
 
-    pad = 28
     border_val = int(np.percentile(enhanced, 92)) if enhanced.size else 245
     enhanced = cv2.copyMakeBorder(
-        enhanced, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=max(210, border_val)
+        enhanced, pad_y, pad_y, pad_x, pad_x, cv2.BORDER_CONSTANT, value=max(210, border_val)
     )
 
     return cv2.cvtColor(enhanced, cv2.COLOR_GRAY2BGR)
 
 
-def build_ocr_variants(pil_crop, is_meter_reading: bool = False) -> List[np.ndarray]:
+def build_ocr_variants(pil_crop, is_meter_reading: bool = False, rec_only: bool = False) -> List[np.ndarray]:
     """Sinh các biến thể tiền xử lý OpenCV tối ưu cho LCD 7-đoạn, công tơ cơ nền đen và chữ viết tay."""
     rgb = np.asarray(pil_crop)
     if cv2 is None:
@@ -431,23 +448,33 @@ def build_ocr_variants(pil_crop, is_meter_reading: bool = False) -> List[np.ndar
 
     mean_luma = float(np.mean(rgb)) if rgb.size else 128.0
     is_dark_bg = mean_luma < 122.0
-    raw_bgr_padded = _pad_and_upscale(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), target_h=96, pad=28)
+    pad_x = 12 if rec_only else 28
+    pad_y = 6 if rec_only else 28
+    raw_bgr_padded = _pad_and_upscale(
+        cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR),
+        target_h=96,
+        pad=pad_x,
+        pad_y=pad_y,
+        replicate_border=rec_only,
+    )
 
     variants: List[np.ndarray] = []
     if is_meter_reading and is_dark_bg:
         # Công tơ cơ nền đen chữ trắng (EMIC CV140)
-        variants.append(preprocess_roi_clahe(pil_crop, invert=True, sharpen=True))
-        variants.append(preprocess_roi_clahe(pil_crop, invert=True, binary=True, connect_segments=True))
+        variants.append(preprocess_roi_clahe(pil_crop, invert=True, sharpen=True, pad_x=pad_x, pad_y=pad_y))
+        variants.append(
+            preprocess_roi_clahe(pil_crop, invert=True, binary=True, connect_segments=True, pad_x=pad_x, pad_y=pad_y)
+        )
         variants.append(raw_bgr_padded)
     elif is_meter_reading:
         # Công tơ điện tử LCD 7-đoạn (EVN DTZ15D, GELEX CE-38)
-        variants.append(preprocess_roi_clahe(pil_crop, connect_segments=True, sharpen=True))
-        variants.append(preprocess_roi_clahe(pil_crop, binary=True, connect_segments=True))
+        variants.append(preprocess_roi_clahe(pil_crop, connect_segments=True, sharpen=True, pad_x=pad_x, pad_y=pad_y))
+        variants.append(preprocess_roi_clahe(pil_crop, binary=True, connect_segments=True, pad_x=pad_x, pad_y=pad_y))
         variants.append(raw_bgr_padded)
     else:
         # Nhãn số phòng viết tay
         variants.append(raw_bgr_padded)
-        variants.append(preprocess_roi_clahe(pil_crop, sharpen=True))
+        variants.append(preprocess_roi_clahe(pil_crop, sharpen=True, pad_x=pad_x, pad_y=pad_y))
 
     return variants
 
@@ -481,15 +508,105 @@ def classify_meter_type(pil_crop, red_stripped: bool = False) -> Tuple[str, floa
     return "electronic_lcd", round(mean_luma, 1)
 
 
+def _create_ort_session(model_path: str):
+    if ort is None or not os.path.exists(model_path):
+        return None
+    sess_opts = None
+    if hasattr(ort, "SessionOptions"):
+        try:
+            sess_opts = ort.SessionOptions()
+            raw_threads = os.environ.get("ONNX_INTRA_THREADS", "").strip()
+            if raw_threads.isdigit() and int(raw_threads) >= 1:
+                intra = int(raw_threads)
+            else:
+                intra = max(1, min(4, (os.cpu_count() or 4) // 2))
+            sess_opts.intra_op_num_threads = intra
+            sess_opts.inter_op_num_threads = 1
+        except Exception:
+            sess_opts = None
+    if sess_opts is not None:
+        return ort.InferenceSession(model_path, sess_options=sess_opts, providers=["CPUExecutionProvider"])
+    return ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
+
+
+def _extract_paddle_texts_scores(res: Any) -> Tuple[List[str], List[float]]:
+    """Trích xuất (texts, scores) thống nhất cho TextRecognition (v3), PaddleOCR.predict (v3) và PaddleOCR.ocr (v2)."""
+    texts: List[str] = []
+    scores: List[float] = []
+
+    def _visit(node: Any):
+        if node is None:
+            return
+        if isinstance(node, Mapping):
+            if "rec_text" in node:
+                ts = str(node.get("rec_text") or "").strip()
+                if ts:
+                    texts.append(ts)
+                    scores.append(float(node.get("rec_score") or 0.0))
+                return
+            if "rec_texts" in node:
+                rec_texts = node.get("rec_texts") or []
+                rec_scores = node.get("rec_scores") or []
+                for idx, t in enumerate(rec_texts):
+                    ts = str(t or "").strip()
+                    if ts:
+                        texts.append(ts)
+                        sc = float(rec_scores[idx]) if idx < len(rec_scores) else 0.0
+                        scores.append(sc)
+                return
+            nested = node.get("res")
+            if isinstance(nested, Mapping):
+                _visit(nested)
+            return
+
+        if hasattr(node, "json"):
+            jdata = getattr(node, "json", None)
+            if isinstance(jdata, Mapping):
+                _visit(jdata)
+                return
+
+        if isinstance(node, (list, tuple)):
+            # PaddleOCR v2 (det=False): (text, score)
+            if len(node) == 2 and isinstance(node[0], str) and isinstance(node[1], (int, float)):
+                ts = node[0].strip()
+                if ts:
+                    texts.append(ts)
+                    scores.append(float(node[1]))
+                return
+            # PaddleOCR v2 (det=True): [box, (text, score)]
+            if (
+                len(node) >= 2
+                and isinstance(node[1], (list, tuple))
+                and len(node[1]) == 2
+                and isinstance(node[1][0], str)
+                and isinstance(node[1][1], (int, float))
+            ):
+                ts = node[1][0].strip()
+                if ts:
+                    texts.append(ts)
+                    scores.append(float(node[1][1]))
+                return
+            for child in node:
+                _visit(child)
+            return
+
+        if hasattr(node, "__iter__") and not isinstance(node, (str, bytes)):
+            for child in node:
+                _visit(child)
+
+    _visit(res)
+    return texts, scores
+
+
 class BatchMeterOcrPipeline:
     """
     Pipeline Computer Vision tự chủ với Định tuyến Lai Thích nghi (Adaptive Dual-Engine Routing):
     - Stage 1: YOLOv8n ONNX (meter_region.onnx) khoanh vùng meter_reading & room_label
     - Stage 2 (Đọc số điện thích nghi):
         + Công tơ ĐIỆN TỬ LCD 7-đoạn (nền sáng): Ưu tiên YOLOv8n-Digit ONNX (+ padding viền 25%, ~17ms/ảnh)
-        + Công tơ CƠ CON LĂN (nền đen/ô đỏ)    : Ưu tiên OpenCV (Deskew + HSV + Invert + CLAHE) + PaddleOCR
+        + Công tơ CƠ CON LĂN (nền đen/ô đỏ)    : Ưu tiên OpenCV (Deskew + HSV + Invert + CLAHE) + PaddleOCR TextRecognition (rec-only)
         + Luôn kết hợp ứng viên chéo giữa 2 động cơ để bầu chọn với chỉ số điện tháng cũ (oldElectric)
-    - Stage 2 (Nhãn số phòng viết tay): OpenCV Deskew + PaddleOCR
+    - Stage 2 (Nhãn số phòng viết tay): OpenCV Deskew + PaddleOCR TextRecognition (rec-only)
     """
 
     def __init__(self, models_dir: str):
@@ -501,22 +618,21 @@ class BatchMeterOcrPipeline:
         self.digit_session = None
         self.digit_classes: List[str] = [str(i) for i in range(10)]
         self.ocr_engine = None
+        self.ocr_mode: str = "none"
+        # PaddlePaddle predictor không an toàn đa luồng trên cùng instance; khóa lại khi chạy ThreadPoolExecutor
+        self._paddle_lock = threading.Lock()
         self._load_models()
 
     def _load_models(self):
         if ort is not None and os.path.exists(self.region_model_path):
             try:
-                self.region_session = ort.InferenceSession(
-                    self.region_model_path, providers=["CPUExecutionProvider"]
-                )
+                self.region_session = _create_ort_session(self.region_model_path)
             except Exception as err:
                 print(f"[MeterOCR] Lỗi tải meter_region.onnx: {err}")
 
         if ort is not None and os.path.exists(self.digit_model_path):
             try:
-                self.digit_session = ort.InferenceSession(
-                    self.digit_model_path, providers=["CPUExecutionProvider"]
-                )
+                self.digit_session = _create_ort_session(self.digit_model_path)
                 if os.path.exists(self.digit_classes_path):
                     with open(self.digit_classes_path, "r", encoding="utf-8") as f:
                         loaded = json.load(f)
@@ -526,15 +642,74 @@ class BatchMeterOcrPipeline:
             except Exception as err:
                 print(f"[MeterOCR] Lỗi tải meter_digits.onnx: {err}")
 
-        if PaddleOCR is not None:
-            for kwargs in (
-                {"lang": "en", "enable_mkldnn": False, "device": "cpu"},
-                {"lang": "en", "enable_mkldnn": False},
-                {"use_angle_cls": False, "lang": "en", "enable_mkldnn": False, "show_log": False},
-                {"lang": "en"},
-            ):
+        paddle_mode = os.environ.get("PADDLE_OCR_MODE", "rec_only").strip().lower()
+        rec_model_name = os.environ.get("PADDLE_REC_MODEL_NAME", "").strip()
+        raw_paddle_threads = os.environ.get("PADDLE_CPU_THREADS", "").strip()
+        if raw_paddle_threads.isdigit() and int(raw_paddle_threads) >= 1:
+            paddle_cpu_threads = int(raw_paddle_threads)
+        else:
+            paddle_cpu_threads = max(2, min(4, os.cpu_count() or 4))
+
+        # Ưu tiên nạp trực tiếp TextRecognition (chỉ chạy đúng model nhận dạng chữ vì Stage 1 YOLO đã cắt sẵn ROI)
+        if TextRecognition is not None and paddle_mode != "pipeline":
+            base_rec_kwargs: List[Dict[str, Any]] = [
+                {"device": "cpu", "enable_mkldnn": False, "cpu_threads": paddle_cpu_threads},
+                {"device": "cpu", "enable_mkldnn": False},
+                {"enable_mkldnn": False},
+                {},
+            ]
+            rec_kwargs_list = (
+                [{"model_name": rec_model_name, **kw} for kw in base_rec_kwargs] + base_rec_kwargs
+                if rec_model_name
+                else base_rec_kwargs
+            )
+            for kwargs in rec_kwargs_list:
+                try:
+                    self.ocr_engine = TextRecognition(**kwargs)
+                    self.ocr_mode = "text_recognition"
+                    print(f"[MeterOCR] Đã nạp PaddleOCR TextRecognition (rec-only, kwargs={kwargs}).")
+                    break
+                except Exception as err:
+                    print(f"[MeterOCR] Thử khởi tạo TextRecognition({kwargs}) thất bại: {err}")
+
+        # Fallback sang PaddleOCR pipeline nhưng tắt hẳn 3 model tiền xử lý thừa (doc_ori, UVDoc, textline_ori)
+        if self.ocr_engine is None and PaddleOCR is not None:
+            v3_fast_base: Dict[str, Any] = {
+                "lang": "en",
+                "use_doc_orientation_classify": False,
+                "use_doc_unwarping": False,
+                "use_textline_orientation": False,
+                "enable_mkldnn": False,
+            }
+            v3_with_rec = (
+                {**v3_fast_base, "text_recognition_model_name": rec_model_name}
+                if rec_model_name
+                else v3_fast_base
+            )
+            paddle_kwargs_list: List[Dict[str, Any]] = []
+            if rec_model_name:
+                paddle_kwargs_list.extend(
+                    [
+                        {**v3_with_rec, "device": "cpu", "cpu_threads": paddle_cpu_threads},
+                        {**v3_with_rec, "device": "cpu"},
+                    ]
+                )
+            paddle_kwargs_list.extend(
+                [
+                    {**v3_fast_base, "device": "cpu", "cpu_threads": paddle_cpu_threads},
+                    {**v3_fast_base, "device": "cpu"},
+                    v3_fast_base,
+                    # Tương thích ngược PaddleOCR v2.x
+                    {"use_angle_cls": False, "lang": "en", "enable_mkldnn": False, "show_log": False},
+                    {"lang": "en", "enable_mkldnn": False},
+                    {"lang": "en"},
+                ]
+            )
+            for kwargs in paddle_kwargs_list:
                 try:
                     self.ocr_engine = PaddleOCR(**kwargs)
+                    self.ocr_mode = "paddle_ocr"
+                    print(f"[MeterOCR] Đã nạp PaddleOCR pipeline rút gọn (kwargs={kwargs}).")
                     break
                 except Exception as err:
                     print(f"[MeterOCR] Thử khởi tạo PaddleOCR({kwargs}) thất bại: {err}")
@@ -672,52 +847,69 @@ class BatchMeterOcrPipeline:
     def _run_paddle_on_bgr(self, bgr_img: np.ndarray) -> Tuple[str, float]:
         if self.ocr_engine is None:
             return "", 0.0
-        try:
-            res = self.ocr_engine.ocr(bgr_img, det=False, rec=True, cls=False)
-            texts, scores = [], []
-            if isinstance(res, list):
-                for line in res:
-                    if not line:
-                        continue
-                    items = line if isinstance(line, list) else [line]
-                    for item in items:
-                        if isinstance(item, (list, tuple)) and len(item) == 2 and isinstance(item[0], str):
-                            texts.append(item[0])
-                            scores.append(float(item[1]))
-            if texts:
-                return "".join(texts), round(sum(scores) / len(scores), 3)
-        except Exception:
-            pass
 
-        try:
-            res = self.ocr_engine.ocr(bgr_img)
-            texts, scores = [], []
-            if isinstance(res, list):
-                for entry in res:
-                    if isinstance(entry, dict):
-                        for t, s in zip(entry.get("rec_texts", []), entry.get("rec_scores", [])):
-                            texts.append(str(t))
-                            scores.append(float(s))
-                    elif isinstance(entry, list):
-                        for item in entry:
-                            if isinstance(item, (list, tuple)) and len(item) >= 2 and isinstance(item[1], (list, tuple)):
-                                texts.append(str(item[1][0]))
-                                scores.append(float(item[1][1]))
-            if texts:
-                return "".join(texts), round(sum(scores) / len(scores), 3)
-        except Exception as err:
-            print(f"[PaddleOCR] Lỗi suy luận ROI: {err}")
+        img = np.ascontiguousarray(bgr_img)
+        with self._paddle_lock:
+            # Nhánh ưu tiên: TextRecognition (rec-only, bỏ hoàn toàn bước detection & 3 model tiền xử lý thừa)
+            if self.ocr_mode == "text_recognition" or (
+                hasattr(self.ocr_engine, "predict") and not hasattr(self.ocr_engine, "ocr")
+            ):
+                try:
+                    try:
+                        res = self.ocr_engine.predict(input=img, batch_size=1)
+                    except TypeError:
+                        res = self.ocr_engine.predict(img)
+                    texts, scores = _extract_paddle_texts_scores(res)
+                    if texts:
+                        return "".join(texts), round(sum(scores) / len(scores), 3)
+                    return "", 0.0
+                except Exception as err:
+                    print(f"[PaddleOCR-TextRecognition] Lỗi suy luận ROI: {err}")
+                    return "", 0.0
+
+            # Nhánh fallback PaddleOCR v3.x: gọi trực tiếp predict() thay vì ocr(..., det=False) bị lỗi chữ ký
+            if hasattr(self.ocr_engine, "predict"):
+                try:
+                    res = self.ocr_engine.predict(img)
+                    texts, scores = _extract_paddle_texts_scores(res)
+                    if texts:
+                        return "".join(texts), round(sum(scores) / len(scores), 3)
+                    return "", 0.0
+                except Exception as err:
+                    print(f"[PaddleOCR-v3] Lỗi predict ROI, thử fallback ocr(): {err}")
+
+            # Nhánh tương thích ngược PaddleOCR v2.x: ưu tiên rec-only (det=False) trước
+            if hasattr(self.ocr_engine, "ocr"):
+                try:
+                    res = self.ocr_engine.ocr(img, det=False, rec=True, cls=False)
+                    texts, scores = _extract_paddle_texts_scores(res)
+                    if texts:
+                        return "".join(texts), round(sum(scores) / len(scores), 3)
+                except Exception:
+                    pass
+
+                try:
+                    res = self.ocr_engine.ocr(img)
+                    texts, scores = _extract_paddle_texts_scores(res)
+                    if texts:
+                        return "".join(texts), round(sum(scores) / len(scores), 3)
+                except Exception as err:
+                    print(f"[PaddleOCR] Lỗi suy luận ROI: {err}")
         return "", 0.0
 
-    def _recognize_meter_candidates(self, pil_crop) -> Tuple[Optional[int], str, float, List[Dict[str, Any]]]:
+    def _recognize_meter_candidates(
+        self, pil_crop, early_stop_conf: float = 0.92
+    ) -> Tuple[Optional[int], str, float, List[Dict[str, Any]]]:
         """
-        Cải tiến Nhóm A (3): Chạy PaddleOCR trên toàn bộ các biến thể tiền xử lý (sau khi Deskew + HSV cắt ô đỏ)
-        để bầu chọn đa biến thể (Multi-Variant Voting) và giữ lại danh sách ứng viên cho bước đối chiếu chỉ số cũ.
+        Cải tiến Nhóm A (3): Chạy PaddleOCR trên các biến thể tiền xử lý (sau khi Deskew + HSV cắt ô đỏ)
+        để bầu chọn đa biến thể (Multi-Variant Voting), kết hợp Early-Stopping khi biến thể đọc đủ 4–5 chữ số
+        với độ tin cậy >= 0.92 để tránh chạy dư các biến thể còn lại.
         """
         if self.ocr_engine is None:
             return None, "", 0.0, []
 
-        variants = build_ocr_variants(pil_crop, is_meter_reading=True)
+        rec_only = self.ocr_mode == "text_recognition"
+        variants = build_ocr_variants(pil_crop, is_meter_reading=True, rec_only=rec_only)
         bucket: Dict[int, Dict[str, Any]] = {}
 
         for bgr_img in variants:
@@ -746,6 +938,10 @@ class BatchMeterOcrPipeline:
                     entry["raw"] = raw_text
                     if len(digits) > len(entry["digits"]):
                         entry["digits"] = digits
+
+            # Early-stopping: nếu đọc đủ 4–5 chữ số với độ tin cậy >= 0.92 thì dừng ngay
+            if 4 <= len(digits) <= 5 and float(conf) >= early_stop_conf:
+                break
 
         if not bucket:
             return None, "", 0.0, []
@@ -778,7 +974,8 @@ class BatchMeterOcrPipeline:
         if self.ocr_engine is None:
             return "", 0.0
 
-        variants = build_ocr_variants(pil_crop, is_meter_reading=is_meter_reading)
+        rec_only = self.ocr_mode == "text_recognition"
+        variants = build_ocr_variants(pil_crop, is_meter_reading=is_meter_reading, rec_only=rec_only)
         best_text, best_score, best_digits_len = "", 0.0, -1
 
         for bgr_img in variants:
@@ -790,6 +987,8 @@ class BatchMeterOcrPipeline:
                 if val is not None:
                     if len(digits) > best_digits_len or (len(digits) == best_digits_len and conf > best_score):
                         best_text, best_score, best_digits_len = raw_text, conf, len(digits)
+                    if 4 <= len(digits) <= 5 and conf >= 0.92:
+                        break
             else:
                 norm = normalize_room_code(raw_text)
                 if norm:

@@ -1,5 +1,5 @@
 {
-  "trained_at": "2026-12-17T11:51:54.930435",
+  "trained_at": "2026-12-26T10:20:21.084077",
   "intent_model": {
     "algorithm": "Char-ngram TF-IDF (2-5) + CalibratedLinearSVC",
     "selected_model": "CalibratedLinearSVC",

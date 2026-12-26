@@ -53,6 +53,11 @@ try:
 except ImportError:
     TextRecognition = None
 
+try:
+    from scipy.optimize import linear_sum_assignment
+except ImportError:
+    linear_sum_assignment = None
+
 
 OCR_DIGIT_CONFUSION = str.maketrans(
     {
@@ -216,6 +221,19 @@ def _run_yolov8_onnx(
     xywh = xywh[mask]
     confs = confs[mask]
     class_ids = class_ids[mask]
+    masked_scores = class_scores[mask]
+
+    # Lưu thêm lớp xác suất cao thứ 2 (Top-2) phục vụ sửa nhầm nét ở Stage 2/3 (VD: 1<->7, 5<->6, 8<->9)
+    if masked_scores.shape[1] >= 2:
+        top2_idx = np.argpartition(masked_scores, -2, axis=1)[:, -2:]
+        row_idx = np.arange(len(masked_scores))
+        s0 = masked_scores[row_idx, top2_idx[:, 0]]
+        s1 = masked_scores[row_idx, top2_idx[:, 1]]
+        alt_class_ids = np.where(s0 >= s1, top2_idx[:, 1], top2_idx[:, 0])
+        alt_confs = np.where(s0 >= s1, s1, s0)
+    else:
+        alt_class_ids = None
+        alt_confs = None
 
     cx, cy, bw, bh = xywh[:, 0], xywh[:, 1], xywh[:, 2], xywh[:, 3]
     x1 = np.clip((cx - bw / 2 - pad_x) / scale, 0, orig_w)
@@ -225,15 +243,19 @@ def _run_yolov8_onnx(
     boxes = np.stack([x1, y1, x2, y2], axis=1)
 
     keep = _nms(boxes, confs, iou_thresh)
-    return [
-        {
+    results: List[Dict[str, Any]] = []
+    for idx in keep:
+        item: Dict[str, Any] = {
             "class_id": int(class_ids[idx]),
             "confidence": float(confs[idx]),
             "box": [int(v) for v in boxes[idx].tolist()],
             "x_center": float((boxes[idx][0] + boxes[idx][2]) / 2.0),
         }
-        for idx in keep
-    ]
+        if alt_class_ids is not None and alt_confs is not None:
+            item["alt_class_id"] = int(alt_class_ids[idx])
+            item["alt_confidence"] = float(alt_confs[idx])
+        results.append(item)
+    return results
 
 
 def _crop_box(pil_img, box: List[int], pad_ratio: float = 0.06):
@@ -479,6 +501,144 @@ def build_ocr_variants(pil_crop, is_meter_reading: bool = False, rec_only: bool 
     return variants
 
 
+def _filter_x_overlap_dets(
+    dets: List[Dict[str, Any]],
+    digit_classes: List[str],
+    dot_labels: set,
+    overlap_thresh: float = 0.55,
+) -> List[Dict[str, Any]]:
+    """
+    Lọc trùng hình học theo trục ngang (x-overlap > 55%):
+    Loại bỏ các box chữ số đè chồng lên cùng một vị trí chữ số mà 2D NMS chưa loại hết,
+    ưu tiên giữ box có confidence cao hơn. Không loại dấu chấm thập phân.
+    """
+    if len(dets) <= 1:
+        return list(dets)
+
+    def _is_dot(d: Dict[str, Any]) -> bool:
+        cid = d["class_id"]
+        lbl = (digit_classes[cid] if 0 <= cid < len(digit_classes) else str(cid)).lower()
+        return lbl in dot_labels
+
+    # Sắp xếp giảm dần theo độ tin cậy để luôn giữ box chắc chắn nhất
+    ordered = sorted(dets, key=lambda d: float(d.get("confidence", 0.0)), reverse=True)
+    kept: List[Dict[str, Any]] = []
+    for cand in ordered:
+        c_is_dot = _is_dot(cand)
+        cx1, _, cx2, _ = cand["box"]
+        cw = max(1.0, float(cx2 - cx1))
+        duplicate = False
+        for prev in kept:
+            if c_is_dot != _is_dot(prev):
+                continue
+            px1, _, px2, _ = prev["box"]
+            pw = max(1.0, float(px2 - px1))
+            inter_x = max(0.0, min(float(cx2), float(px2)) - max(float(cx1), float(px1)))
+            if inter_x / min(cw, pw) > overlap_thresh:
+                duplicate = True
+                break
+        if not duplicate:
+            kept.append(cand)
+    return kept
+
+
+def _detect_digit_x_gap(digit_dets: List[Dict[str, Any]], gap_ratio: float = 1.7) -> bool:
+    """
+    Phát hiện khoảng trống bất thường giữa các chữ số liền kề (dx > 1.7 * median_dx),
+    dấu hiệu cho thấy YOLOv8n-Digit bị sót chữ số ở giữa cần gọi engine dự phòng.
+    """
+    if len(digit_dets) < 2:
+        return False
+
+    dxs = [
+        float(digit_dets[i + 1]["x_center"]) - float(digit_dets[i]["x_center"])
+        for i in range(len(digit_dets) - 1)
+    ]
+    if len(dxs) >= 2:
+        med_dx = float(np.median(dxs))
+        if med_dx > 1.0 and any(dx > gap_ratio * med_dx for dx in dxs):
+            return True
+        return False
+
+    # Trường hợp chỉ đọc được đúng 2 chữ số: so sánh khoảng cách tâm với độ rộng trung bình của chữ số
+    widths = [max(1.0, float(d["box"][2] - d["box"][0])) for d in digit_dets]
+    med_w = float(np.median(widths))
+    return med_w > 1.0 and dxs[0] > 2.4 * med_w
+
+
+def _build_top2_digit_candidates(
+    char_entries: List[Tuple[str, float, Optional[str], float]],
+    base_digits_str: str,
+    max_alternatives: int = 3,
+) -> List[Dict[str, Any]]:
+    """
+    Sinh các ứng viên thay thế từ Top-2 xác suất chữ số ở những vị trí mơ hồ
+    (conf < 0.85, alt_conf >= 0.08 và >= 12% conf chính — hiệu chuẩn theo đầu ra sigmoid YOLOv8)
+    để Stage 3 đối chiếu với chỉ số tháng trước (oldElectric).
+    """
+    if not char_entries or not base_digits_str:
+        return []
+
+    ambiguous_positions: List[Tuple[float, int, str, float]] = []
+    for idx, (dig, conf, alt_dig, alt_conf) in enumerate(char_entries):
+        if (
+            alt_dig
+            and alt_dig != dig
+            and conf < 0.85
+            and alt_conf >= 0.08
+            and alt_conf >= conf * 0.12
+        ):
+            margin = max(0.0, conf - alt_conf)
+            ambiguous_positions.append((margin, idx, alt_dig, alt_conf))
+
+    if not ambiguous_positions:
+        return []
+
+    # Ưu tiên vị trí có hiệu xác suất (Top1 - Top2) nhỏ nhất (mơ hồ nhất)
+    ambiguous_positions.sort(key=lambda item: item[0])
+
+    base_val = int(base_digits_str)
+    seen_vals = {base_val}
+    alt_candidates: List[Dict[str, Any]] = []
+
+    def _emit_variant(replacements: List[Tuple[int, str, float]]):
+        chars = [e[0] for e in char_entries]
+        confs = [e[1] for e in char_entries]
+        for pos, new_dig, new_conf in replacements:
+            chars[pos] = new_dig
+            confs[pos] = new_conf
+        alt_str = "".join(chars)
+        alt_val = int(alt_str)
+        if alt_val in seen_vals:
+            return
+        seen_vals.add(alt_val)
+        avg_c = round(sum(confs) / float(len(confs)), 3)
+        alt_candidates.append(
+            {
+                "value": alt_val,
+                "digits": alt_str,
+                "raw": alt_str,
+                "votes": 1,
+                "confidence": avg_c,
+                "avgConfidence": avg_c,
+                "engine": "yolov8_digit_top2",
+            }
+        )
+
+    # 1. Thay thế đơn lẻ ở các vị trí mơ hồ nhất
+    for _, pos, alt_dig, alt_conf in ambiguous_positions[:max_alternatives]:
+        _emit_variant([(pos, alt_dig, alt_conf)])
+
+    # 2. Nếu có 2 vị trí rất sát nút (margin <= 0.25) và còn slot, sinh thêm tổ hợp đôi
+    if len(ambiguous_positions) >= 2 and len(alt_candidates) < max_alternatives:
+        m0, p0, d0, c0 = ambiguous_positions[0]
+        m1, p1, d1, c1 = ambiguous_positions[1]
+        if m0 <= 0.25 and m1 <= 0.25:
+            _emit_variant([(p0, d0, c0), (p1, d1, c1)])
+
+    return alt_candidates[:max_alternatives]
+
+
 def pad_roi_for_digits(pil_crop, pad_ratio: float = 0.25):
     """Đệm viền nhẹ xung quanh ảnh ROI bằng BORDER_REPLICATE giúp YOLOv8n-Digit không bị mất chữ số sát mép."""
     if pil_crop is None or pad_ratio <= 0 or cv2 is None or Image is None:
@@ -722,7 +882,8 @@ class BatchMeterOcrPipeline:
 
     def _run_yolo_digits_once(
         self, pil_crop, conf_thresh: float = 0.25, iou_thresh: float = 0.42
-    ) -> Tuple[Optional[int], str, float]:
+    ) -> Tuple[Optional[int], str, float, Dict[str, Any]]:
+        empty_meta: Dict[str, Any] = {"has_gap": False, "alt_candidates": []}
         dets = _run_yolov8_onnx(
             self.digit_session,
             pil_crop,
@@ -731,7 +892,7 @@ class BatchMeterOcrPipeline:
             iou_thresh=iou_thresh,
         )
         if not dets:
-            return None, "", 0.0
+            return None, "", 0.0, empty_meta
 
         # Lọc các box quá nhỏ hoặc lệch hẳn hàng ngang chính (giữ lại dấu chấm thập phân nếu dataset có)
         # Lưu ý: Một số dataset Roboflow đặt tên lớp dấu chấm thập phân là '-'
@@ -763,28 +924,49 @@ class BatchMeterOcrPipeline:
         if not row_dets:
             row_dets = dets
 
+        # Cải tiến 1a: Lọc trùng hình học x-overlap (> 55%) để tránh đọc đúp chữ số
+        row_dets = _filter_x_overlap_dets(row_dets, self.digit_classes, dot_labels, overlap_thresh=0.55)
         row_dets.sort(key=lambda d: d["x_center"])
 
-        chars: List[str] = []
-        confs: List[float] = []
+        char_entries: List[Tuple[str, float, Optional[str], float]] = []
+        kept_digit_dets: List[Dict[str, Any]] = []
         for d in row_dets:
             cid = d["class_id"]
             label = self.digit_classes[cid] if 0 <= cid < len(self.digit_classes) else str(cid)
             if label.lower() in dot_labels:
                 # Dừng trước phần thập phân (khi đã đọc được ít nhất 2 chữ số phần nguyên)
-                if len(chars) >= 2:
+                if len(char_entries) >= 2:
                     break
                 continue
             digit_only = re.sub(r"[^0-9]", "", label)
             if len(digit_only) == 1:
-                chars.append(digit_only)
-                confs.append(float(d["confidence"]))
+                alt_digit: Optional[str] = None
+                alt_conf = 0.0
+                alt_cid = d.get("alt_class_id")
+                if alt_cid is not None:
+                    alt_label = (
+                        self.digit_classes[int(alt_cid)]
+                        if 0 <= int(alt_cid) < len(self.digit_classes)
+                        else str(alt_cid)
+                    )
+                    if alt_label.lower() not in dot_labels:
+                        alt_only = re.sub(r"[^0-9]", "", alt_label)
+                        if len(alt_only) == 1:
+                            alt_digit = alt_only
+                            alt_conf = float(d.get("alt_confidence", 0.0))
+                char_entries.append((digit_only, float(d["confidence"]), alt_digit, alt_conf))
+                kept_digit_dets.append(d)
 
-        if not chars:
-            return None, "", 0.0
+        if not char_entries:
+            return None, "", 0.0, empty_meta
 
-        digits_str = "".join(chars)
-        return int(digits_str), digits_str, round(sum(confs) / float(len(confs)), 3)
+        digits_str = "".join(e[0] for e in char_entries)
+        avg_conf = round(sum(e[1] for e in char_entries) / float(len(char_entries)), 3)
+        # Cải tiến 1b: Phát hiện khoảng trống x-gap bất thường (sót chữ số ở giữa)
+        has_gap = _detect_digit_x_gap(kept_digit_dets, gap_ratio=1.7)
+        # Cải tiến 2: Sinh ứng viên thay thế từ Top-2 xác suất chữ số
+        alt_candidates = _build_top2_digit_candidates(char_entries, digits_str)
+        return int(digits_str), digits_str, avg_conf, {"has_gap": has_gap, "alt_candidates": alt_candidates}
 
     def _recognize_meter_with_yolo_digits(
         self,
@@ -795,17 +977,19 @@ class BatchMeterOcrPipeline:
     ) -> Tuple[Optional[int], str, float, List[Dict[str, Any]]]:
         """
         Stage 2 chuyên biệt cho LCD 7-đoạn: Đọc từng chữ số 0..9 trên ROI meter_reading bằng YOLOv8n-Digit ONNX.
-        Mặc định thêm đệm viền 25% (pad_roi_for_digits) để chống mất số sát mép cắt từ Stage 1,
-        và thử thêm 1 lượt không đệm (~17ms) nếu lượt đầu chưa đủ chắc chắn.
+        Tích hợp lọc x-overlap (>55%), phát hiện khoảng trống x-gap (>1.7x median_dx) và sinh ứng viên Top-2 xác suất.
         """
         if self.digit_session is None or pil_crop is None:
             return None, "", 0.0, []
 
         padded_crop = pad_roi_for_digits(pil_crop, pad_ratio=pad_ratio) if pad_ratio > 0 else pil_crop
-        val, digits_str, avg_conf = self._run_yolo_digits_once(padded_crop, conf_thresh=conf_thresh)
+        val, digits_str, avg_conf, meta = self._run_yolo_digits_once(padded_crop, conf_thresh=conf_thresh)
+        has_gap = bool(meta.get("has_gap", False))
 
         candidates: List[Dict[str, Any]] = []
+        seen_vals = set()
         if val is not None:
+            seen_vals.add(val)
             candidates.append(
                 {
                     "value": val,
@@ -815,14 +999,21 @@ class BatchMeterOcrPipeline:
                     "confidence": avg_conf,
                     "avgConfidence": avg_conf,
                     "engine": "yolov8_digit",
+                    "hasGap": has_gap,
                 }
             )
+            for alt_c in meta.get("alt_candidates", []):
+                if alt_c["value"] not in seen_vals:
+                    seen_vals.add(alt_c["value"])
+                    candidates.append(alt_c)
 
-        # Nếu lượt có đệm đọc chưa đủ 4–5 chữ số hoặc độ tin cậy < 0.72, thử thêm lượt ảnh gốc không đệm (~17ms)
-        if pad_ratio > 0 and (val is None or not (4 <= len(digits_str) <= 5) or avg_conf < 0.72):
-            v2, d2, c2 = self._run_yolo_digits_once(pil_crop, conf_thresh=max(0.30, conf_thresh))
+        # Nếu lượt có đệm đọc chưa đủ 4–5 chữ số, độ tin cậy < 0.72, hoặc có khoảng trống x-gap -> thử thêm lượt không đệm (~17ms)
+        if pad_ratio > 0 and (val is None or not (4 <= len(digits_str) <= 5) or avg_conf < 0.72 or has_gap):
+            v2, d2, c2, meta2 = self._run_yolo_digits_once(pil_crop, conf_thresh=max(0.30, conf_thresh))
+            has_gap2 = bool(meta2.get("has_gap", False))
             if v2 is not None:
-                if all(c["value"] != v2 for c in candidates):
+                if v2 not in seen_vals:
+                    seen_vals.add(v2)
                     candidates.append(
                         {
                             "value": v2,
@@ -832,15 +1023,38 @@ class BatchMeterOcrPipeline:
                             "confidence": c2,
                             "avgConfidence": c2,
                             "engine": "yolov8_digit_raw",
+                            "hasGap": has_gap2,
                         }
                     )
-                # Ưu tiên bản có 4–5 chữ số (chuẩn công tơ 1 pha) và độ tin cậy cao hơn
-                def _score(d_s: str, cf: float) -> Tuple[int, float]:
-                    in_range = 2 if (4 <= len(d_s) <= 5) else (1 if len(d_s) == 6 else 0)
-                    return (in_range, cf)
+                else:
+                    for existing in candidates:
+                        if existing["value"] == v2:
+                            existing["votes"] += 1
+                            if c2 > existing["confidence"]:
+                                existing["confidence"] = c2
+                                existing["avgConfidence"] = c2
+                            if not has_gap2:
+                                existing["hasGap"] = False
+                            break
+                for alt_c in meta2.get("alt_candidates", []):
+                    if alt_c["value"] not in seen_vals:
+                        seen_vals.add(alt_c["value"])
+                        candidates.append(alt_c)
 
-                if val is None or _score(d2, c2) > _score(digits_str, avg_conf):
-                    val, digits_str, avg_conf = v2, d2, c2
+                # Ưu tiên bản không bị x-gap, có 4–5 chữ số (chuẩn công tơ 1 pha) và độ tin cậy cao hơn
+                def _score(d_s: str, cf: float, gap_flag: bool) -> Tuple[int, int, float]:
+                    no_gap = 0 if gap_flag else 1
+                    in_range = 2 if (4 <= len(d_s) <= 5) else (1 if len(d_s) == 6 else 0)
+                    return (no_gap, in_range, cf)
+
+                if val is None or _score(d2, c2, has_gap2) > _score(digits_str, avg_conf, has_gap):
+                    val, digits_str, avg_conf, has_gap = v2, d2, c2, has_gap2
+
+        # Đồng bộ cờ hasGap của lựa chọn chính lên đầu danh sách để read_single_image quyết định gọi PaddleOCR
+        for c in candidates:
+            if c.get("value") == val:
+                c["selectedHasGap"] = has_gap
+                break
 
         return val, digits_str, avg_conf, candidates
 
@@ -1093,13 +1307,15 @@ class BatchMeterOcrPipeline:
                     reading_candidates.extend(y_cands)
                     reading_engine = "yolov8_digit"
 
-                # Chỉ gọi thêm PaddleOCR nếu YOLOv8n-Digit chưa đủ 4–5 chữ số hoặc độ tin cậy < 0.72
+                # Chỉ gọi thêm PaddleOCR nếu YOLOv8n-Digit chưa đủ 4–5 chữ số, độ tin cậy < 0.72, hoặc phát hiện khe trống x-gap
+                selected_has_gap = any(c.get("selectedHasGap") for c in y_cands)
                 need_paddle_check = (
                     self.ocr_engine is not None
                     and (
                         detected_reading is None
                         or not (4 <= len(reading_raw) <= 5)
                         or reading_conf < 0.72
+                        or selected_has_gap
                     )
                 )
                 if need_paddle_check:
@@ -1110,9 +1326,10 @@ class BatchMeterOcrPipeline:
                         detected_reading, reading_raw, reading_conf = p_val, p_raw, p_conf
                         reading_engine = "paddleocr"
                     elif detected_reading is not None and p_val is not None:
-                        # Ưu tiên PaddleOCR nếu nó đọc đủ 4–5 chữ số với độ tin cậy vượt trội rõ rệt
+                        # Ưu tiên PaddleOCR nếu YOLO bị x-gap (sót chữ số) hoặc Paddle đọc đầy đủ hơn với độ tin cậy vượt trội
                         if (
-                            (len(reading_raw) < 4 and len(p_raw) >= 4)
+                            (selected_has_gap and 4 <= len(p_raw) <= 5 and len(p_raw) > len(reading_raw) and p_conf >= 0.75)
+                            or (len(reading_raw) < 4 and len(p_raw) >= 4)
                             or (4 <= len(p_raw) <= 5 and p_conf >= reading_conf + 0.12)
                         ):
                             detected_reading, reading_raw, reading_conf = p_val, p_raw, p_conf
@@ -1161,6 +1378,31 @@ class BatchMeterOcrPipeline:
         }
 
 
+def compute_meter_delta(old_electric: float, new_reading: int) -> Tuple[float, bool]:
+    """
+    Tính lượng điện tiêu thụ (kWh) giữa chỉ số mới và chỉ số tháng trước,
+    hỗ trợ phát hiện công tơ quay vòng (rollover):
+    - Công tơ 5 chữ số: 98500..99999 -> 00000..01500 (modulus 100000)
+    - Công tơ 4 chữ số:  9500..9999  -> 0000..01000  (modulus 10000)
+    Trả về (delta_kwh, is_rollover).
+    """
+    delta = float(new_reading) - float(old_electric)
+    if delta >= 0:
+        return delta, False
+
+    if 98500.0 <= old_electric <= 99999.0 and 0 <= new_reading <= 1500:
+        rollover_delta = (100000.0 - float(old_electric)) + float(new_reading)
+        if 0.0 < rollover_delta <= 1500.0:
+            return rollover_delta, True
+
+    if 9500.0 <= old_electric <= 9999.0 and 0 <= new_reading <= 1000:
+        rollover_delta = (10000.0 - float(old_electric)) + float(new_reading)
+        if 0.0 < rollover_delta <= 1000.0:
+            return rollover_delta, True
+
+    return delta, False
+
+
 def select_reading_with_previous_meter(
     default_reading: Optional[int],
     default_conf: float,
@@ -1168,24 +1410,37 @@ def select_reading_with_previous_meter(
     old_electric: float,
 ) -> Tuple[Optional[int], float, Optional[str]]:
     """
-    Cải tiến Nhóm A (3): Bầu chọn ứng viên OCR kết hợp ràng buộc chỉ số điện tháng trước (old_electric).
-    Ưu tiên ứng viên hợp lý trong khoảng [old_electric, old_electric + 1500] cùng số phiếu đồng thuận đa biến thể.
+    Giai đoạn 3: Bầu chọn ứng viên OCR (bao gồm đa biến thể PaddleOCR + Top-2 xác suất chữ số YOLOv8n-Digit)
+    kết hợp ràng buộc chỉ số điện tháng trước (old_electric) và hỗ trợ công tơ quay vòng (999xx -> 000xx).
     """
     if old_electric <= 0:
         return default_reading, default_conf, None
 
     expanded: List[Dict[str, Any]] = []
-    seen_vals = set()
+    seen_vals: Dict[int, int] = {}
 
-    def _add(val: int, votes: int, conf: float, trimmed_from: Optional[int] = None):
+    def _add(
+        val: int,
+        votes: int,
+        conf: float,
+        engine: str = "",
+        trimmed_from: Optional[int] = None,
+    ):
         if val in seen_vals:
+            # Gộp thêm độ tin cậy/phiếu nếu trùng giá trị từ nguồn khác (trừ trường hợp đã cộng)
+            existing = expanded[seen_vals[val]]
+            if conf > existing["confidence"]:
+                existing["confidence"] = conf
+            if votes > existing["votes"]:
+                existing["votes"] = votes
             return
-        seen_vals.add(val)
+        seen_vals[val] = len(expanded)
         expanded.append(
             {
                 "value": val,
                 "votes": votes,
                 "confidence": conf,
+                "engine": engine,
                 "trimmedFrom": trimmed_from,
             }
         )
@@ -1194,25 +1449,38 @@ def select_reading_with_previous_meter(
         v = c.get("value")
         if v is None:
             continue
-        _add(int(v), int(c.get("votes", 1)), float(c.get("confidence", default_conf)))
+        eng = str(c.get("engine") or "")
+        _add(int(v), int(c.get("votes", 1)), float(c.get("confidence", default_conf)), engine=eng)
         if int(v) - old_electric > 1000 and int(v) >= 100:
-            _add(int(v) // 10, int(c.get("votes", 1)), float(c.get("confidence", default_conf)), trimmed_from=int(v))
+            _add(
+                int(v) // 10,
+                int(c.get("votes", 1)),
+                float(c.get("confidence", default_conf)),
+                engine=eng,
+                trimmed_from=int(v),
+            )
 
     if default_reading is not None:
-        _add(int(default_reading), 1, float(default_conf))
+        _add(int(default_reading), 1, float(default_conf), engine="default")
         if int(default_reading) - old_electric > 1000 and int(default_reading) >= 100:
-            _add(int(default_reading) // 10, 1, float(default_conf), trimmed_from=int(default_reading))
+            _add(
+                int(default_reading) // 10,
+                1,
+                float(default_conf),
+                engine="default",
+                trimmed_from=int(default_reading),
+            )
 
     if not expanded:
         return default_reading, default_conf, None
 
     def _score_candidate(cand: Dict[str, Any]) -> float:
-        delta = cand["value"] - old_electric
+        delta, is_rollover = compute_meter_delta(old_electric, cand["value"])
         score = cand["votes"] * 1.2 + cand["confidence"]
         if 0 <= delta <= 600:
-            score += 12.0
+            score += 11.5 if is_rollover else 12.0
         elif 600 < delta <= 1500:
-            score += 9.5
+            score += 9.0 if is_rollover else 9.5
         elif delta < 0:
             score -= 6.0
         else:
@@ -1223,14 +1491,43 @@ def select_reading_with_previous_meter(
 
     best = max(expanded, key=_score_candidate)
     best_val = best["value"]
+    best_score = _score_candidate(best)
+    best_delta, best_rollover = compute_meter_delta(old_electric, best_val)
+    best_is_plausible = 0.0 <= best_delta <= 1500.0
 
-    # Chỉ thay đổi default_reading khi ứng viên tốt hơn nằm trong khoảng hợp lý [old, old + 1500]
-    default_is_plausible = default_reading is not None and 0 <= (default_reading - old_electric) <= 1000
-    best_is_plausible = 0 <= (best_val - old_electric) <= 1500
+    if default_reading is not None:
+        default_delta, default_rollover = compute_meter_delta(old_electric, int(default_reading))
+        default_is_plausible = 0.0 <= default_delta <= 1000.0
+        default_cand = expanded[seen_vals[int(default_reading)]]
+        default_score = _score_candidate(default_cand)
+    else:
+        default_delta, default_rollover = -1.0, False
+        default_is_plausible = False
+        default_score = -999.0
 
-    if best_val != default_reading and best_is_plausible and not default_is_plausible:
+    # Đổi sang ứng viên tốt hơn khi:
+    # (1) Giá trị mặc định bất hợp lý (âm không quay vòng hoặc > +1000 kWh) còn ứng viên tốt nhất hợp lý; HOẶC
+    # (2) Giá trị mặc định tăng cao bất thường (600..1000 kWh) còn ứng viên thay thế nằm mức sinh hoạt (0..400 kWh) & thắng điểm rõ rệt
+    should_replace = False
+    if best_val != default_reading and best_is_plausible:
+        if not default_is_plausible:
+            should_replace = True
+        elif (
+            not default_rollover
+            and 600.0 < default_delta <= 1000.0
+            and 0.0 <= best_delta <= 400.0
+            and best["confidence"] >= 0.50
+            and best_score >= default_score + 1.0
+        ):
+            should_replace = True
+
+    if should_replace:
         if best["trimmedFrom"] is not None:
             note = f"Đã tự lược chữ số thập phân cuối ({best['trimmedFrom']} -> {best_val}) theo chỉ số cũ."
+        elif best_rollover:
+            note = f"Đã chọn ứng viên quay vòng công tơ ({default_reading} -> {best_val}, +{int(best_delta)} kWh) theo chỉ số cũ."
+        elif best["engine"] == "yolov8_digit_top2":
+            note = f"Đã sửa chữ số mơ hồ theo Top-2 xác suất & chỉ số cũ ({default_reading} -> {best_val})."
         else:
             note = f"Đã chọn ứng viên OCR khớp chỉ số cũ ({default_reading} -> {best_val}) từ bầu chọn đa biến thể."
         return best_val, round(best["confidence"], 3), note
@@ -1238,12 +1535,130 @@ def select_reading_with_previous_meter(
     return default_reading, default_conf, None
 
 
+def _reading_plausibility_for_room(item: Dict[str, Any], old_electric: float) -> str:
+    if old_electric <= 0:
+        return "none"
+    vals: List[int] = []
+    if item.get("detectedReading") is not None:
+        vals.append(int(item["detectedReading"]))
+    for c in item.get("readingCandidates") or []:
+        if c.get("value") is not None:
+            vals.append(int(c["value"]))
+    if not vals:
+        return "none"
+    for v in vals:
+        delta, _ = compute_meter_delta(old_electric, v)
+        if 0.0 <= delta <= 1500.0:
+            return "plausible"
+        if v - old_electric > 1000.0 and v >= 100:
+            d_trim, _ = compute_meter_delta(old_electric, v // 10)
+            if 0.0 <= d_trim <= 1500.0:
+                return "plausible"
+    return "implausible"
+
+
+def _solve_optimal_room_assignment(
+    ocr_results: List[Dict[str, Any]],
+    normalized_rooms: List[Dict[str, Any]],
+) -> Dict[int, Tuple[int, str]]:
+    """
+    Giải bài toán gán tối ưu toàn cục ảnh <-> phòng bằng thuật toán Hungarian (scipy.optimize.linear_sum_assignment).
+    Trả về dict: image_idx -> (room_idx, match_type).
+    """
+    n_imgs = len(ocr_results)
+    n_rooms = len(normalized_rooms)
+    if n_imgs == 0 or n_rooms == 0:
+        return {}
+
+    INF_COST = 10000.0
+    UNMATCHED_COST = 100.0
+
+    # Ma trận chi phí kích thước N x (M + N): M cột phòng thật + N cột giả cho phép ảnh không khớp phòng nào
+    cost_matrix = np.full((n_imgs, n_rooms + n_imgs), INF_COST, dtype=np.float64)
+    match_types: Dict[Tuple[int, int], str] = {}
+
+    # Lập chỉ mục phòng theo normCode để phân biệt trùng mã phòng thật với nhãn OCR đọc nhầm
+    exact_rooms_by_code: Dict[str, List[int]] = {}
+    for j, r in enumerate(normalized_rooms):
+        r_code = r["normCode"]
+        if r_code:
+            exact_rooms_by_code.setdefault(r_code, []).append(j)
+
+    for i, item in enumerate(ocr_results):
+        cost_matrix[i, n_rooms + i] = UNMATCHED_COST
+        detected_code = normalize_room_code(item.get("detectedRoomCode") or "")
+        if not detected_code:
+            continue
+        room_conf = min(1.0, max(0.0, float(item.get("roomConfidence") or 0.0)))
+        exact_indices = exact_rooms_by_code.get(detected_code, [])
+        has_exact_in_db = len(exact_indices) > 0
+        exact_all_implausible = has_exact_in_db and all(
+            _reading_plausibility_for_room(item, normalized_rooms[ej]["oldElectric"]) == "implausible"
+            for ej in exact_indices
+        )
+
+        for j, r in enumerate(normalized_rooms):
+            r_code = r["normCode"]
+            if not r_code:
+                continue
+
+            if detected_code == r_code:
+                plaus = _reading_plausibility_for_room(item, r["oldElectric"])
+                cost = 0.0 - room_conf * 2.0
+                if plaus == "plausible":
+                    cost -= 1.5
+                elif plaus == "implausible":
+                    cost += 1.0
+                cost_matrix[i, j] = cost
+                match_types[(i, j)] = "exact"
+            elif len(detected_code) >= 2 and levenshtein_distance(detected_code, r_code) == 1:
+                plaus = _reading_plausibility_for_room(item, r["oldElectric"])
+                # Nếu detected_code khớp chính xác một phòng trong CSDL, chỉ cho phép chuyển sang khớp mờ
+                # phòng lân cận khi chỉ số điện khớp hợp lý với phòng lân cận VÀ (chỉ số bất hợp lý với phòng gốc
+                # hoặc nhãn phòng đọc kém tin cậy < 0.85) — tránh gán nhầm ảnh chụp trùng sang phòng khác.
+                if has_exact_in_db and not (
+                    plaus == "plausible" and (exact_all_implausible or room_conf < 0.85)
+                ):
+                    continue
+                cost = 10.0 - room_conf * 1.0
+                if plaus == "plausible":
+                    cost -= 2.0
+                elif plaus == "implausible":
+                    cost += 1.5
+                cost_matrix[i, j] = cost
+                match_types[(i, j)] = "fuzzy"
+
+    assignments: Dict[int, Tuple[int, str]] = {}
+    if linear_sum_assignment is not None:
+        row_ind, col_ind = linear_sum_assignment(cost_matrix)
+        for i, j in zip(row_ind.tolist(), col_ind.tolist()):
+            if j < n_rooms and cost_matrix[i, j] < UNMATCHED_COST and (i, j) in match_types:
+                assignments[i] = (j, match_types[(i, j)])
+        return assignments
+
+    # Fallback khi môi trường không có scipy: chọn theo cặp chi phí tăng dần (global best-first)
+    pairs = sorted(
+        [(float(cost_matrix[i, j]), i, j) for (i, j) in match_types.keys()],
+        key=lambda x: x[0],
+    )
+    used_imgs = set()
+    used_rooms = set()
+    for cost, i, j in pairs:
+        if cost >= UNMATCHED_COST or i in used_imgs or j in used_rooms:
+            continue
+        assignments[i] = (j, match_types[(i, j)])
+        used_imgs.add(i)
+        used_rooms.add(j)
+    return assignments
+
+
 def match_batch_to_rooms(
     ocr_results: List[Dict[str, Any]],
     rooms: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
     """
-    Giai đoạn 3: Khớp mờ (Fuzzy Matching - Levenshtein <= 1) & Kiểm tra nghiệp vụ (Sanity Check)
+    Giai đoạn 3: Khớp phòng tối ưu toàn cục (Hungarian Algorithm + Levenshtein <= 1)
+    & Kiểm tra nghiệp vụ (Sanity Check, Top-2 sửa số, hỗ trợ công tơ quay vòng).
     """
     normalized_rooms = [
         {
@@ -1255,7 +1670,11 @@ def match_batch_to_rooms(
         for r in (rooms or [])
     ]
 
-    used_room_ids = set()
+    optimal_assignments = _solve_optimal_room_assignment(ocr_results, normalized_rooms)
+    assigned_room_codes = {
+        normalized_rooms[room_idx]["normCode"]: normalized_rooms[room_idx]["roomNumber"]
+        for _, (room_idx, _) in optimal_assignments.items()
+    }
     matched_output = []
 
     for idx, item in enumerate(ocr_results):
@@ -1267,35 +1686,15 @@ def match_batch_to_rooms(
 
         matched_room = None
         match_type = "none"
-
-        if detected_code:
-            for r in normalized_rooms:
-                if r["normCode"] == detected_code:
-                    matched_room = r
-                    match_type = "exact"
-                    break
-
-            if matched_room is None and len(detected_code) >= 2:
-                candidates = []
-                for r in normalized_rooms:
-                    if not r["normCode"] or r["id"] in used_room_ids:
-                        continue
-                    dist = levenshtein_distance(detected_code, r["normCode"])
-                    if dist <= 1:
-                        candidates.append((dist, r))
-                if candidates:
-                    candidates.sort(key=lambda x: x[0])
-                    matched_room = candidates[0][1]
-                    match_type = "fuzzy"
-                    warnings.append(
-                        f"Khớp mờ từ '{detected_code}' sang phòng {matched_room['roomNumber']} — vui lòng kiểm tra lại."
-                    )
+        if idx in optimal_assignments:
+            room_idx, match_type = optimal_assignments[idx]
+            matched_room = normalized_rooms[room_idx]
+            if match_type == "fuzzy":
+                warnings.append(
+                    f"Khớp mờ từ '{detected_code}' sang phòng {matched_room['roomNumber']} — vui lòng kiểm tra lại."
+                )
 
         if matched_room:
-            if matched_room["id"] in used_room_ids:
-                warnings.append(f"Phòng {matched_room['roomNumber']} bị trùng trong đợt quét.")
-            used_room_ids.add(matched_room["id"])
-
             old_e = matched_room["oldElectric"]
             reading_conf = item.get("readingConfidence", 0.0)
             reading, reading_conf, guided_note = select_reading_with_previous_meter(
@@ -1308,15 +1707,23 @@ def match_batch_to_rooms(
                 warnings.append(guided_note)
 
             if reading is not None:
-                if reading < old_e:
+                delta, is_rollover = compute_meter_delta(old_e, int(reading))
+                if is_rollover:
+                    if not guided_note or "quay vòng" not in guided_note:
+                        warnings.append(
+                            f"Phát hiện công tơ quay vòng (từ {int(old_e)} sang {reading}, ước tính +{int(delta)} kWh) — vui lòng xác nhận lại."
+                        )
+                elif delta < 0:
                     warnings.append(f"Chỉ số mới ({reading}) nhỏ hơn chỉ số cũ ({int(old_e)}).")
-                elif (reading - old_e) > 1000:
-                    warnings.append(f"Tiêu thụ tăng cao bất thường (+{int(reading - old_e)} kWh).")
+                elif delta > 1000:
+                    warnings.append(f"Tiêu thụ tăng cao bất thường (+{int(delta)} kWh).")
             else:
                 warnings.append("Chưa đọc được chỉ số công tơ điện.")
         else:
             reading_conf = item.get("readingConfidence", 0.0)
-            if not warnings:
+            if detected_code and detected_code in assigned_room_codes:
+                warnings.append(f"Phòng {assigned_room_codes[detected_code]} bị trùng trong đợt quét.")
+            elif not warnings:
                 warnings.append("Chưa nhận diện được số phòng khớp với danh sách nhà trọ.")
 
         if reading_conf > 0 and reading_conf < 0.7:

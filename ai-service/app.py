@@ -178,7 +178,7 @@ def batch_read_meters(req: BatchMeterReadRequest):
         else "PaddleOCR"
     )
     model_version = (
-        f"SelfTrained-YOLOv8n-Region + Adaptive Hybrid (YOLOv8n-Digit / {paddle_tag}) v3.2"
+        f"SelfTrained-YOLOv8n-Region + Adaptive Hybrid (YOLOv8n-Digit / {paddle_tag}) v3.3"
         if meter_ocr_pipeline.digit_session is not None
         else f"SelfTrained-YOLOv8n + OpenCV-CLAHE + {paddle_tag} v2.1"
     )

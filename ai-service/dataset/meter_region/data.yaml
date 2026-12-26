@@ -1,7 +1,6 @@
-path: C:/Users/ASUS/boarding-house-management-system/ai-service/dataset/meter_region
-train: train/images
-val: valid/images
-test: test/images
+train: ../train/images
+val: ../valid/images
+test: ../test/images
 
 nc: 2
 names: ['meter_reading', 'room_label']
@@ -9,6 +8,6 @@ names: ['meter_reading', 'room_label']
 roboflow:
   workspace: minh-tri-63_pham
   project: electric-meter-jhrqe-mha2p
-  version: 1
+  version: 3
   license: CC BY 4.0
-  url: https://app.roboflow.com/minh-tri-63_pham/electric-meter-jhrqe-mha2p/1
+  url: https://app.roboflow.com/minh-tri-63_pham/electric-meter-jhrqe-mha2p/3

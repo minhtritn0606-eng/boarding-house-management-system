@@ -19,15 +19,14 @@ import { useRooms } from '../context/RoomContext'
 import { useBills } from '../context/BillContext'
 import { useAuth } from '../context/AuthContext'
 import { mobileCatalogApi } from '../services/api'
+import {
+  getCachedRoomTypeOptions,
+  loadRoomTypeOptions,
+  resolveRoomTypeLabel,
+  type RoomTypeOption,
+} from '../utils/roomTypes'
 import type { MobileRoom, RoomType } from '../types/room'
 import type { TabType } from '../components/BottomTabBar'
-
-const DEFAULT_ROOM_TYPES = [
-  { key: 'private', label: 'Phòng đơn' },
-  { key: 'shared', label: 'Ở ghép' },
-  { key: 'studio', label: 'Studio' },
-  { key: 'house', label: 'Nguyên căn' },
-]
 
 const ALL_AMENITIES = [
   'Wifi tốc độ cao',
@@ -71,6 +70,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
     getRoomsByOwner,
     vacateRoom,
     refreshRooms,
+    activeHouseId,
   } = useRooms()
 
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -78,8 +78,12 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   const handleRefresh = async () => {
     setIsRefreshing(true)
     try {
-      if (refreshRooms) {
-        await refreshRooms()
+      const [, freshTypes] = await Promise.all([
+        refreshRooms ? refreshRooms() : Promise.resolve(),
+        loadRoomTypeOptions(true),
+      ])
+      if (freshTypes && freshTypes.length > 0) {
+        setRoomTypeOptions(freshTypes)
       }
     } catch { }
     setIsRefreshing(false)
@@ -92,29 +96,30 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   const [filterFloor, setFilterFloor] = useState<'all' | number>('all')
   const [isFloorModalOpen, setIsFloorModalOpen] = useState(false)
   const [expandedRoomIds, setExpandedRoomIds] = useState<Record<string, boolean>>({})
-  const [roomTypeOptions, setRoomTypeOptions] = useState(DEFAULT_ROOM_TYPES)
+  const [roomTypeOptions, setRoomTypeOptions] = useState<RoomTypeOption[]>(getCachedRoomTypeOptions)
   const [availableAmenities, setAvailableAmenities] = useState<string[]>(ALL_AMENITIES)
 
   useEffect(() => {
-    mobileCatalogApi
-      .getRoomTypes()
-      .then((res) => {
-        const list = (res?.roomTypes || []).filter((rt) => rt.code && rt.name)
-        if (list.length > 0) {
-          setRoomTypeOptions(list.map((rt) => ({ key: rt.code, label: rt.name })))
-        }
-      })
-      .catch(() => {})
+    let mounted = true
+    loadRoomTypeOptions().then((list) => {
+      if (mounted && list.length > 0) {
+        setRoomTypeOptions(list)
+      }
+    })
 
     mobileCatalogApi
       .getAmenities()
       .then((res) => {
         const names = (res?.amenities || []).map((a) => String(a?.name || '').trim()).filter(Boolean)
-        if (names.length > 0) {
+        if (mounted && names.length > 0) {
           setAvailableAmenities(names)
         }
       })
       .catch(() => {})
+
+    return () => {
+      mounted = false
+    }
   }, [])
 
   // Phân trang 15 card mỗi trang
@@ -124,6 +129,15 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   useEffect(() => {
     setCurrentPage(1)
   }, [filterStatus, searchQuery, filterFloor])
+
+  // Đặt lại bộ lọc cục bộ khi chuyển sang dãy trọ khác
+  useEffect(() => {
+    setFilterStatus('all')
+    setFilterFloor('all')
+    setSearchQuery('')
+    setExpandedRoomIds({})
+    setCurrentPage(1)
+  }, [activeHouseId])
 
   const toggleExpandRoom = (id: string) => {
     setExpandedRoomIds((prev) => ({
@@ -246,7 +260,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
     setFormPrice('')
     setFormArea('')
     setFormFloor('1')
-    setFormRoomType('private')
+    setFormRoomType((roomTypeOptions[0]?.key || 'private') as RoomType)
     setFormAmenities([])
     setFormNote('')
     setFormElectricRate(String(utilitySettings.electricRate))
@@ -288,13 +302,20 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
       return
     }
 
+    const parseNonNegativeNumber = (raw: string, fallback: number) => {
+      const cleaned = raw.replace(/[^\d.]/g, '')
+      if (cleaned === '') return fallback
+      const parsed = parseFloat(cleaned)
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
+    }
+
     const priceNum = parseInt(formPrice.replace(/\D/g, ''), 10) || 2000000
     const areaNum = parseFloat(formArea) || 20
     const floorNum = parseInt(formFloor, 10) || 1
-    const electricRateNum = parseFloat(formElectricRate.replace(/\D/g, '')) || utilitySettings.electricRate
-    const waterRateNum = parseFloat(formWaterRate.replace(/\D/g, '')) || utilitySettings.waterRate
-    const internetFeeNum = parseFloat(formInternetFee.replace(/\D/g, '')) || utilitySettings.internetFee
-    const trashFeeNum = parseFloat(formTrashFee.replace(/\D/g, '')) || utilitySettings.trashFee
+    const electricRateNum = parseNonNegativeNumber(formElectricRate, utilitySettings.electricRate)
+    const waterRateNum = parseNonNegativeNumber(formWaterRate, utilitySettings.waterRate)
+    const internetFeeNum = parseNonNegativeNumber(formInternetFee, utilitySettings.internetFee)
+    const trashFeeNum = parseNonNegativeNumber(formTrashFee, utilitySettings.trashFee)
 
     if (editingRoom) {
       updateRoom(editingRoom.id, {
@@ -477,17 +498,10 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
           <View style={styles.roomList}>
             {paginatedRooms.map((room, idx) => {
               const isAvailable = room.status === 'available'
+              const isMaintenance = room.status === 'maintenance'
+              const isRented = room.status === 'rented'
               const isExpanded = !!expandedRoomIds[room.id]
-              const matchedType = roomTypeOptions.find((t) => t.key === room.roomType)
-              const roomTypeLabel =
-                matchedType?.label ||
-                (room.roomType === 'studio'
-                  ? 'Studio'
-                  : room.roomType === 'shared'
-                    ? 'Ở ghép'
-                    : room.roomType === 'house'
-                      ? 'Nguyên căn'
-                      : 'Phòng đơn')
+              const roomTypeLabel = resolveRoomTypeLabel(room.roomType, roomTypeOptions)
 
               return (
                 <View
@@ -537,10 +551,10 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                           <Text
                             style={[
                               styles.statusBadgeText,
-                              { color: isAvailable ? '#92400e' : '#166534' },
+                              { color: isAvailable ? '#92400e' : isMaintenance ? '#475569' : '#166534' },
                             ]}
                           >
-                            {isAvailable ? 'Còn trống' : 'Đang thuê'}
+                            {isAvailable ? 'Còn trống' : isMaintenance ? 'Bảo trì' : 'Đang thuê'}
                           </Text>
                         </View>
                       </View>
@@ -551,13 +565,13 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                   {isExpanded && (
                     <View style={styles.expandedContent}>
                       {/* Thông tin khách thuê nếu phòng đang cho thuê */}
-                      {!isAvailable && room.tenantName && (
+                      {isRented && Boolean(room.tenantName) && (
                         <View style={styles.tenantBox}>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.tenantName}>
                               Khách thuê: {room.tenantName}
                             </Text>
-                            {room.tenantPhone && (
+                            {Boolean(room.tenantPhone) && (
                               <Text style={styles.tenantPhone}>{room.tenantPhone}</Text>
                             )}
                           </View>
@@ -589,7 +603,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
 
                       {/* Cụm thao tác nghiệp vụ (Đã bỏ icon bút chì và thùng rác) */}
                       <View style={styles.cardActionsContainer}>
-                        {!isAvailable ? (
+                        {isRented ? (
                           <>
                             {/* Hàng 1: Lập hóa đơn & Hồ sơ khách thuê */}
                             <View style={styles.actionsRow}>

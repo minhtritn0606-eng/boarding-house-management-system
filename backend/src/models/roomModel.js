@@ -216,9 +216,9 @@ async function updateRoom(id, updates) {
     fields.push('title = ?');
     values.push(updates.title);
   }
-  if (updates.description !== undefined) {
+  if (updates.description !== undefined || updates.note !== undefined) {
     fields.push('description = ?');
-    values.push(updates.description);
+    values.push(updates.description !== undefined ? updates.description : updates.note);
   }
   if (updates.price !== undefined) {
     fields.push('price = ?');

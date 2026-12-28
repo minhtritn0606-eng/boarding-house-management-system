@@ -12,7 +12,8 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
-import { mobileHouseApi, mobilePaymentApi } from '../services/api'
+import { mobilePaymentApi } from '../services/api'
+import { useRooms } from '../context/RoomContext'
 import type { BillItem } from '../types/bill'
 import type { Tenant } from '../types/tenant'
 
@@ -39,6 +40,7 @@ export default function BatchSendBillsModal({
   onOpenReceiptImage,
   onShowToast,
 }: BatchSendBillsModalProps) {
+  const { activeHouseId, branches } = useRooms()
   const [scope, setScope] = useState<'unpaid' | 'all'>('unpaid')
   const [sentIds, setSentIds] = useState<Set<string>>(new Set())
   const [bankingInfo, setBankingInfo] = useState<{
@@ -47,31 +49,45 @@ export default function BatchSendBillsModal({
     bankHolderName?: string
   } | null>(null)
 
-  // Reset sent tracking & load real banking info from DB when modal opens
+  const resolvedHouseId = Number(activeHouseId || branches[0]?.id) || null
+
+  // Reset trạng thái gửi chỉ khi mở mới modal (không bị reset nếu branches cập nhật nền)
   useEffect(() => {
     if (visible) {
       setSentIds(new Set())
       setScope('unpaid')
-      mobileHouseApi
-        .getHouses()
-        .then((housesRes) => {
-          const houseId = Number(housesRes?.houses?.[0]?.id) || 1
-          return mobilePaymentApi.getHouseBanking(houseId)
-        })
-        .then((res) => {
-          if (res?.settings?.bankAccount) {
-            setBankingInfo({
-              bankBin: res.settings.bankBin || '970422',
-              bankAccount: res.settings.bankAccount,
-              bankHolderName: res.settings.bankHolderName || '',
-            })
-          } else {
-            setBankingInfo(null)
-          }
-        })
-        .catch(() => setBankingInfo(null))
     }
   }, [visible])
+
+  // Tải thông tin ngân hàng thực tế theo dãy trọ đang mở
+  useEffect(() => {
+    if (!visible) return
+    if (!resolvedHouseId) {
+      setBankingInfo(null)
+      return
+    }
+    let cancelled = false
+    mobilePaymentApi
+      .getHouseBanking(resolvedHouseId)
+      .then((res) => {
+        if (cancelled) return
+        if (res?.settings?.bankAccount) {
+          setBankingInfo({
+            bankBin: res.settings.bankBin || '970422',
+            bankAccount: res.settings.bankAccount,
+            bankHolderName: res.settings.bankHolderName || '',
+          })
+        } else {
+          setBankingInfo(null)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setBankingInfo(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [visible, resolvedHouseId])
 
   // Resolve contract holder name & phone for every bill
   const enrichedBills = useMemo(() => {
@@ -128,7 +144,7 @@ export default function BatchSendBillsModal({
 
   const buildBillMessage = (bill: BillItem, contractName: string) => {
     const roomClean = bill.roomNumber.replace(/[^\d]/g, '') || '101'
-    const paymentCode = `HD${roomClean}T${bill.month}`
+    const paymentCode = `HD${roomClean}T${bill.month}B${bill.id}`
 
     const waterText =
       waterUnit === 'person' && bill.oldWaterMeter === 0
@@ -186,7 +202,7 @@ Hạn nộp: ${bill.dueDate}${buildQrLine(bill, paymentCode)}`
     const body = targets
       .map((item, idx) => {
         const roomClean = item.bill.roomNumber.replace(/[^\d]/g, '') || '101'
-        const paymentCode = `HD${roomClean}T${item.bill.month}`
+        const paymentCode = `HD${roomClean}T${item.bill.month}B${item.bill.id}`
         const qrSection = bankingInfo?.bankAccount
           ? `\nQR thanh toán: https://img.vietqr.io/image/${bankingInfo.bankBin || '970422'}-${bankingInfo.bankAccount}-compact2.png?amount=${item.bill.totalAmount}&addInfo=${paymentCode}${bankingInfo.bankHolderName ? `&accountName=${encodeURIComponent(bankingInfo.bankHolderName)}` : ''} (CK: ${paymentCode})`
           : ''
@@ -368,7 +384,7 @@ ${waterLine}${
                             isSent && styles.zaloBtnTextSent,
                           ]}
                         >
-                          Mở
+                          Mở Zalo
                         </Text>
                       </TouchableOpacity>
 

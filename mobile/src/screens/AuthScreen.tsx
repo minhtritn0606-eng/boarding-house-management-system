@@ -127,13 +127,12 @@ export default function AuthScreen() {
     }
   }
 
-  // Register form state
+  // Register form state (Ứng dụng Mobile dành riêng cho Chủ nhà trọ)
   const [regName, setRegName] = useState('')
   const [regEmail, setRegEmail] = useState('')
   const [regPhone, setRegPhone] = useState('')
   const [regPassword, setRegPassword] = useState('')
   const [regConfirmPassword, setRegConfirmPassword] = useState('')
-  const [regRole, setRegRole] = useState<'landlord' | 'poster'>('landlord')
   const [regPropertyName, setRegPropertyName] = useState('')
   const [regPropertyAddress, setRegPropertyAddress] = useState('')
   const [regPropertyImage, setRegPropertyImage] = useState('')
@@ -149,6 +148,10 @@ export default function AuthScreen() {
 
   const handleRegister = async () => {
     setErrorMessage('')
+    if (!regName.trim() || !regPhone.trim() || !regEmail.trim()) {
+      setErrorMessage('Vui lòng nhập đầy đủ Họ tên, Số điện thoại và Email')
+      return
+    }
     if (regPassword.length < 8) {
       setErrorMessage('Mật khẩu phải có ít nhất 8 ký tự')
       return
@@ -166,15 +169,13 @@ export default function AuthScreen() {
       return
     }
 
-    if (regRole === 'landlord') {
-      if (!regPropertyName.trim()) {
-        setErrorMessage('Vui lòng nhập tên nhà trọ của bạn')
-        return
-      }
-      if (!regPropertyAddress.trim()) {
-        setErrorMessage('Vui lòng nhập địa chỉ nhà trọ của bạn')
-        return
-      }
+    if (!regPropertyName.trim()) {
+      setErrorMessage('Vui lòng nhập tên nhà trọ của bạn')
+      return
+    }
+    if (!regPropertyAddress.trim()) {
+      setErrorMessage('Vui lòng nhập địa chỉ nhà trọ của bạn')
+      return
     }
 
     const result = await register({
@@ -182,16 +183,17 @@ export default function AuthScreen() {
       email: regEmail,
       phone: regPhone,
       password: regPassword,
-      role: regRole,
-      propertyName: regRole === 'landlord' ? regPropertyName.trim() : undefined,
-      propertyAddress: regRole === 'landlord' ? regPropertyAddress.trim() : undefined,
-      propertyImage: regRole === 'landlord' ? regPropertyImage.trim() : undefined,
+      confirmPassword: regConfirmPassword,
+      role: 'landlord',
+      propertyName: regPropertyName.trim(),
+      propertyAddress: regPropertyAddress.trim(),
+      propertyImage: regPropertyImage.trim() || undefined,
     })
     if (result.success) {
       if (result.requiresApproval) {
         setPendingNotice({
           email: regEmail,
-          role: regRole === 'landlord' ? 'Chủ trọ' : 'Người đăng bài',
+          role: 'Chủ trọ',
           message: result.message || 'Hồ sơ đang chờ Quản trị viên xét duyệt.',
         })
       }
@@ -331,34 +333,12 @@ export default function AuthScreen() {
                 </TouchableOpacity>
               </View>
             ) : (
-              /* Register Form */
+              /* Register Form (Dành riêng cho Chủ nhà trọ) */
               <View style={styles.form}>
-                {/* Lựa chọn vai trò */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Chọn vai trò tài khoản: *</Text>
-                  <View style={styles.roleRow}>
-                    <TouchableOpacity
-                      style={[styles.roleCard, regRole === 'landlord' && styles.roleCardActive]}
-                      onPress={() => setRegRole('landlord')}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[styles.roleTitle, regRole === 'landlord' && styles.roleTitleActive]}>
-                        Chủ trọ
-                      </Text>
-                      <Text style={styles.roleSub}>Quản lý cơ sở trọ, phòng, khách thuê và hóa đơn</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[styles.roleCard, regRole === 'poster' && styles.roleCardActive]}
-                      onPress={() => setRegRole('poster')}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[styles.roleTitle, regRole === 'poster' && styles.roleTitleActive]}>
-                        Người đăng bài
-                      </Text>
-                      <Text style={styles.roleSub}>Đăng tin tìm khách, nhận lịch hẹn xem phòng</Text>
-                    </TouchableOpacity>
-                  </View>
+                <View style={styles.securityNotice}>
+                  <Text style={styles.securityNoticeText}>
+                    Ứng dụng di động dành cho tài khoản Chủ nhà trọ. Nếu bạn muốn đăng ký tài khoản Người đăng bài, vui lòng đăng ký trên Website.
+                  </Text>
                 </View>
 
                 <View style={styles.inputGroup}>
@@ -412,41 +392,39 @@ export default function AuthScreen() {
                 </View>
 
                 {/* Thông tin nhà trọ dành cho Chủ trọ */}
-                {regRole === 'landlord' && (
-                  <View style={{ backgroundColor: '#f1f5f9', padding: 12, borderRadius: 8, marginBottom: 16 }}>
-                    <Text style={{ fontWeight: '700', color: '#0f172a', marginBottom: 10, fontSize: 13 }}>
-                      Thông tin cơ sở nhà trọ
-                    </Text>
+                <View style={{ backgroundColor: '#f1f5f9', padding: 12, borderRadius: 8, marginBottom: 16 }}>
+                  <Text style={{ fontWeight: '700', color: '#0f172a', marginBottom: 10, fontSize: 13 }}>
+                    Thông tin cơ sở nhà trọ
+                  </Text>
 
-                    <View style={styles.inputGroup}>
-                      <Text style={styles.label}>Tên nhà trọ *</Text>
-                      <TextInput
-                        style={styles.input}
-                        value={regPropertyName}
-                        onChangeText={setRegPropertyName}
-                      />
-                    </View>
-
-                    <View style={styles.inputGroup}>
-                      <Text style={styles.label}>Địa chỉ nhà trọ *</Text>
-                      <TextInput
-                        style={styles.input}
-                        value={regPropertyAddress}
-                        onChangeText={setRegPropertyAddress}
-                      />
-                    </View>
-
-                    <View style={[styles.inputGroup, { marginBottom: 0 }]}>
-                      <Text style={styles.label}>Đường dẫn ảnh nhà trọ (URL)</Text>
-                      <TextInput
-                        style={styles.input}
-                        value={regPropertyImage}
-                        onChangeText={setRegPropertyImage}
-                        autoCapitalize="none"
-                      />
-                    </View>
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.label}>Tên nhà trọ *</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={regPropertyName}
+                      onChangeText={setRegPropertyName}
+                    />
                   </View>
-                )}
+
+                  <View style={styles.inputGroup}>
+                    <Text style={styles.label}>Địa chỉ nhà trọ *</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={regPropertyAddress}
+                      onChangeText={setRegPropertyAddress}
+                    />
+                  </View>
+
+                  <View style={[styles.inputGroup, { marginBottom: 0 }]}>
+                    <Text style={styles.label}>Đường dẫn ảnh nhà trọ (URL)</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={regPropertyImage}
+                      onChangeText={setRegPropertyImage}
+                      autoCapitalize="none"
+                    />
+                  </View>
+                </View>
 
                 <View style={styles.securityNotice}>
                   <Text style={styles.securityNoticeText}>

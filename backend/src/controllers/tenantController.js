@@ -7,6 +7,7 @@ const {
 
 const { getPool } = require('../config/database');
 const { isAdmin, checkTenantOwnership } = require('../utils/ownershipHelper');
+const { ensureLandlordRecord } = require('../utils/userResolver');
 
 async function createTenantHandler(req, res) {
   try {
@@ -15,17 +16,11 @@ async function createTenantHandler(req, res) {
       return res.status(401).json({ message: 'Vui lòng đăng nhập để thêm khách thuê' });
     }
     const pool = await getPool();
-    const [landlords] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
-    let landlordId;
-    if (landlords.length > 0) {
-      landlordId = landlords[0].id;
-    } else {
-      const [lRes] = await pool.query(
-        'INSERT INTO landlords (user_id, company_name, address) VALUES (?, ?, ?)',
-        [userId, 'Chủ trọ', 'Đà Nẵng']
-      );
-      landlordId = lRes.insertId;
-    }
+    const landlordId = await ensureLandlordRecord(pool, {
+      userId,
+      companyName: req.user?.fullName || 'Chủ trọ',
+      address: 'Đà Nẵng',
+    });
 
     const {
       fullName,
@@ -41,6 +36,7 @@ async function createTenantHandler(req, res) {
       notes,
       roomId,
       roomNumber,
+      boardingHouseId,
       rentStartDate,
       rentEndDate,
       deposit,
@@ -66,6 +62,7 @@ async function createTenantHandler(req, res) {
       note: note || notes,
       roomId,
       roomNumber,
+      boardingHouseId,
       rentStartDate,
       rentEndDate,
       deposit,

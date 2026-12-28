@@ -1,7 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const { testConnection, ensureProfessionalIdSequences } = require('./config/database');
+const { testConnection, ensureProfessionalIdSequences, ensureLandlordsUniqueConstraint } = require('./config/database');
 const authRoutes = require('./routes/authRoutes');
 const houseRoutes = require('./routes/houseRoutes');
 const roomRoutes = require('./routes/roomRoutes');
@@ -80,6 +80,7 @@ if (require.main === module) {
     if (dbStatus.connected) {
       console.log('MySQL connection successful');
       await ensureProfessionalIdSequences();
+      await ensureLandlordsUniqueConstraint();
     } else {
       console.log(`MySQL connection failed: ${dbStatus.error}`);
     }

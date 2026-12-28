@@ -5,6 +5,7 @@ import { useRooms } from '../context/RoomContext'
 import { useToast } from '../context/ToastContext'
 import type { Room } from '../types/room'
 import { appointmentApi, postApi, type ViewingAppointment } from '../services/api'
+import { resolveRoomTypeLabel, useRoomTypes } from '../utils/roomTypes'
 import AppointmentsWorkspace from '../components/AppointmentsWorkspace'
 import ConfirmDialog from '../components/ConfirmDialog'
 
@@ -17,20 +18,11 @@ function formatDisplayDate(dateStr?: string) {
   return dateStr
 }
 
-const DEFAULT_ROOM_TYPE_LABELS: Record<string, string> = {
-  private: 'Phòng đơn',
-  single: 'Phòng đơn',
-  double: 'Phòng đôi',
-  shared: 'Ở ghép',
-  studio: 'Studio / Căn hộ mini',
-  mini_apartment: 'Căn hộ mini',
-  whole_house: 'Nguyên căn',
-}
-
 export default function MyRoomsPage() {
   const { user, isAuthenticated } = useAuth()
   const { deleteRoom, refreshRooms } = useRooms()
   const { showToast } = useToast()
+  const roomTypes = useRoomTypes()
   const location = useLocation()
   const [activeTab, setActiveTab] = useState<'rooms' | 'appointments'>(() => {
     return (location.state as any)?.tab === 'appointments' ? 'appointments' : 'rooms'
@@ -38,7 +30,6 @@ export default function MyRoomsPage() {
   const [myRooms, setMyRooms] = useState<Room[]>([])
   const [loadingRooms, setLoadingRooms] = useState(false)
   const [togglingRoomId, setTogglingRoomId] = useState<number | null>(null)
-  const [roomTypeMap, setRoomTypeMap] = useState<Record<string, string>>(DEFAULT_ROOM_TYPE_LABELS)
   const [appointments, setAppointments] = useState<ViewingAppointment[]>([])
   const [loadingAppointments, setLoadingAppointments] = useState(false)
   const [updatingId, setUpdatingId] = useState<number | null>(null)
@@ -55,10 +46,7 @@ export default function MyRoomsPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'available' | 'pending' | 'rented'>('all')
 
-  const getRoomTypeLabel = (code?: string) => {
-    if (!code) return 'Phòng trọ'
-    return roomTypeMap[code.toLowerCase()] || roomTypeMap[code] || code
-  }
+  const getRoomTypeLabel = (code?: string) => resolveRoomTypeLabel(code, roomTypes)
 
   const loadMyRooms = async () => {
     if (!user) return
@@ -73,23 +61,6 @@ export default function MyRoomsPage() {
       setLoadingRooms(false)
     }
   }
-
-  useEffect(() => {
-    postApi
-      .getRoomTypes()
-      .then((res) => {
-        if (Array.isArray(res?.roomTypes) && res.roomTypes.length > 0) {
-          const map: Record<string, string> = { ...DEFAULT_ROOM_TYPE_LABELS }
-          res.roomTypes.forEach((rt) => {
-            if (rt.code && rt.name) {
-              map[rt.code.toLowerCase()] = rt.name
-            }
-          })
-          setRoomTypeMap(map)
-        }
-      })
-      .catch(() => { })
-  }, [])
 
   const isRoomPending = (r: Room) =>
     r.status === 'pending' ||

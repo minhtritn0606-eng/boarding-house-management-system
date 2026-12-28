@@ -211,6 +211,11 @@ async function askLandlordAssistantHandler(req, res) {
     const userId = req.user?.id;
     const rawQuestion = String(req.body?.question || '').trim();
     const prevContext = req.body?.context && typeof req.body.context === 'object' ? req.body.context : {};
+    const rawHouseId = req.body?.boardingHouseId ?? req.body?.houseId;
+    const targetHouseId =
+      rawHouseId != null && rawHouseId !== '' && !isNaN(Number(rawHouseId))
+        ? String(Number(rawHouseId))
+        : null;
 
     if (!rawQuestion) {
       return res.status(400).json({ message: 'Vui lòng nhập câu hỏi cần tra cứu.' });
@@ -263,12 +268,32 @@ async function askLandlordAssistantHandler(req, res) {
     }
 
     // Fetch live data in parallel from MySQL
-    const [bills, rooms, tenants, appointments] = await Promise.all([
+    const [rawBills, rawRooms, rawTenants, appointments] = await Promise.all([
       listBills({ userId }).catch(() => []),
       listPublishedRooms({ userId, isPublic: false }).catch(() => []),
       listTenants({ userId }).catch(() => []),
       listAppointments({ userId }).catch(() => []),
     ]);
+
+    // Nếu Mobile truyền boardingHouseId (dãy đang mở), chỉ truy vấn dữ liệu thuộc đúng dãy trọ đó
+    const rooms = targetHouseId
+      ? rawRooms.filter((r) => String(r.boardingHouseId ?? '') === targetHouseId)
+      : rawRooms;
+    const houseRoomIds = new Set(rooms.map((r) => String(r.id)));
+    const bills = targetHouseId
+      ? rawBills.filter((b) =>
+          b.boardingHouseId != null
+            ? String(b.boardingHouseId) === targetHouseId
+            : houseRoomIds.has(String(b.roomId))
+        )
+      : rawBills;
+    const tenants = targetHouseId
+      ? rawTenants.filter((t) =>
+          t.boardingHouseId != null
+            ? String(t.boardingHouseId) === targetHouseId
+            : houseRoomIds.has(String(t.roomId))
+        )
+      : rawTenants;
 
     const todayStart = new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate());
     const periodLabel = ctx.isWholeYear ? `năm ${ctx.year}` : `tháng ${ctx.month}/${ctx.year}`;

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useRooms } from '../context/RoomContext'
 import { useSavedRooms } from '../context/SavedRoomsContext'
 import { postApi } from '../services/api'
+import { DEFAULT_ROOM_TYPES, resolveRoomTypeLabel } from '../utils/roomTypes'
 import Pagination from '../components/Pagination'
 import RoomCard from '../components/RoomCard'
 import InteractiveRoomMap from '../components/InteractiveRoomMap'
@@ -60,11 +61,9 @@ export default function ListingPage() {
   const [viewMode, setViewMode] = useState<ViewMode>(initialView)
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null)
   const [availableAmenities, setAvailableAmenities] = useState<string[]>(FALLBACK_AMENITIES)
-  const [availableRoomTypes, setAvailableRoomTypes] = useState<Array<{ code: string; name: string }>>([
-    { code: 'private', name: 'Phòng đơn' },
-    { code: 'shared', name: 'Phòng đôi / Ở ghép' },
-    { code: 'studio', name: 'Căn hộ / Studio' },
-  ])
+  const [availableRoomTypes, setAvailableRoomTypes] = useState<Array<{ code: string; name: string }>>(
+    DEFAULT_ROOM_TYPES.map((rt) => ({ code: rt.code, name: rt.name }))
+  )
   const [amenitiesOpen, setAmenitiesOpen] = useState(false)
   const amenitiesDropdownRef = useRef<HTMLDivElement>(null)
 
@@ -672,13 +671,10 @@ export default function ListingPage() {
                     const img =
                       (room.images && room.images.length > 0 && room.images[0]) ||
                       'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=500&auto=format&fit=crop&q=80'
-                    const fullRoomTypeLabel =
-                      availableRoomTypes.find((rt) => rt.code === room.roomType)?.name ||
-                      (room.roomType === 'private'
-                        ? 'Phòng đơn'
-                        : room.roomType === 'shared'
-                        ? 'Phòng đôi / Ở ghép'
-                        : 'Căn hộ / Studio')
+                    const fullRoomTypeLabel = resolveRoomTypeLabel(
+                      room.roomType,
+                      availableRoomTypes.map((rt) => ({ ...rt, description: '' }))
+                    )
 
                     return (
                       <div

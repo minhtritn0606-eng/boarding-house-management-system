@@ -1,12 +1,12 @@
 import React from 'react'
 import {
   Modal,
-  SafeAreaView,
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
 } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 
 export interface ConfirmModalProps {
   visible: boolean

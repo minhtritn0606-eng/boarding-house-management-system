@@ -19,6 +19,7 @@ export interface Tenant {
   roomId: string
   roomNumber: string
   roomTitle?: string
+  boardingHouseId?: string
   houseName: string
   rentStartDate: string
   rentEndDate: string

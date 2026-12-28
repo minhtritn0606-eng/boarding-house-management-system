@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import {
   View,
   Text,
@@ -16,12 +16,13 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
 import {
   mobileLandlordAiApi,
-  mobileAppointmentApi,
   type LandlordAiHighlight,
   type LandlordAiContext,
   type LandlordAiQuickAction,
 } from '../services/api'
 import { useBills } from '../context/BillContext'
+import { useRooms } from '../context/RoomContext'
+import { useAppointments } from '../context/AppointmentContext'
 import InAppToast from './InAppToast'
 import type { TabType } from './BottomTabBar'
 
@@ -66,6 +67,8 @@ export default function LandlordAiModal({
   onNavigateTab,
 }: LandlordAiModalProps) {
   const { markAsPaid } = useBills()
+  const { activeHouseId, activeHouse } = useRooms()
+  const { updateAppointmentStatus } = useAppointments()
   const scrollRef = useRef<any>(null)
   const [input, setInput] = useState('')
   const [isSending, setIsSending] = useState(false)
@@ -74,14 +77,21 @@ export default function LandlordAiModal({
   const [completedActions, setCompletedActions] = useState<Record<string, string>>({})
   const [paidBillIds, setPaidBillIds] = useState<Record<string, boolean>>({})
   const [toastMessage, setToastMessage] = useState<string | null>(null)
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      text: 'Bạn cần kiểm tra hoặc thao tác gì? Chọn nhanh bên trên hoặc gõ câu hỏi (VD: "Phòng 101 vừa đóng tiền", "Soạn tin nhắc nợ phòng 102", "Lịch hẹn chờ duyệt").',
-      time: getTimeLabel(),
-    },
-  ])
+  const buildWelcomeMessage = (houseName?: string | null): ChatMessage => ({
+    id: `welcome-${houseName || 'default'}-${Date.now()}`,
+    role: 'assistant',
+    text: houseName
+      ? `Đang tra cứu dữ liệu của "${houseName}". Chọn gợi ý bên trên hoặc gõ câu hỏi (VD: "Phòng 101 vừa đóng tiền", "Tháng này còn phòng nào chưa đóng tiền?", "Lịch hẹn chờ duyệt").`
+      : 'Bạn cần kiểm tra hoặc thao tác gì? Chọn nhanh bên trên hoặc gõ câu hỏi (VD: "Phòng 101 vừa đóng tiền", "Soạn tin nhắc nợ phòng 102", "Lịch hẹn chờ duyệt").',
+    time: getTimeLabel(),
+  })
+  const [messages, setMessages] = useState<ChatMessage[]>([buildWelcomeMessage(activeHouse?.name)])
+
+  // Khi chuyển sang dãy trọ khác, làm mới ngữ cảnh hội thoại để không trộn dữ liệu giữa 2 dãy
+  useEffect(() => {
+    setChatContext({})
+    setMessages([buildWelcomeMessage(activeHouse?.name)])
+  }, [activeHouseId])
 
   const showToast = (msg: string) => {
     setToastMessage(msg)
@@ -163,7 +173,7 @@ export default function LandlordAiModal({
       if (completedActions[action.id]) return
       setRunningActionId(action.id)
       try {
-        await mobileAppointmentApi.updateAppointmentStatus(action.appointmentId, 'confirmed')
+        await updateAppointmentStatus(Number(action.appointmentId), 'confirmed')
         setCompletedActions((prev) => ({ ...prev, [action.id]: 'Đã xác nhận ✓' }))
         showToast('Đã xác nhận lịch hẹn xem phòng!')
         setMessages((prev) => [
@@ -207,7 +217,7 @@ export default function LandlordAiModal({
     scrollToBottom()
 
     try {
-      const res = await mobileLandlordAiApi.ask(q, chatContext)
+      const res = await mobileLandlordAiApi.ask(q, chatContext, activeHouseId)
       if (res.context) {
         setChatContext(res.context)
       }
@@ -244,14 +254,7 @@ export default function LandlordAiModal({
 
   const handleClearChat = () => {
     setChatContext({})
-    setMessages([
-      {
-        id: `welcome-${Date.now()}`,
-        role: 'assistant',
-        text: 'Bạn cần kiểm tra thông tin gì về dãy trọ?',
-        time: getTimeLabel(),
-      },
-    ])
+    setMessages([buildWelcomeMessage(activeHouse?.name)])
   }
 
   return (
@@ -272,7 +275,11 @@ export default function LandlordAiModal({
             <View style={styles.header}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.title}>Tra cứu nhanh</Text>
-                <Text style={styles.subtitle}>Phòng trọ, hóa đơn, doanh thu & lịch hẹn</Text>
+                <Text style={styles.subtitle} numberOfLines={1}>
+                  {activeHouse?.name
+                    ? `${activeHouse.name} · Phòng, hóa đơn & lịch hẹn`
+                    : 'Phòng trọ, hóa đơn, doanh thu & lịch hẹn'}
+                </Text>
               </View>
               <View style={styles.headerRight}>
                 <TouchableOpacity
@@ -404,7 +411,7 @@ export default function LandlordAiModal({
                       )}
 
                       {/* Direct Navigation Action */}
-                      {!isUser && msg.actionTab && msg.actionLabel && onNavigateTab && (
+                      {!isUser && Boolean(msg.actionTab) && Boolean(msg.actionLabel) && onNavigateTab && (
                         <TouchableOpacity
                           style={styles.actionLinkBtn}
                           onPress={() => {

@@ -39,7 +39,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
     addRoommate,
     removeRoommate,
   } = useTenants()
-  const { rooms, getRoomsByOwner } = useRooms()
+  const { rooms, getRoomsByOwner, activeHouseId } = useRooms()
 
   const [isRefreshing, setIsRefreshing] = useState(false)
 
@@ -64,6 +64,14 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
   useEffect(() => {
     setCurrentPage(1)
   }, [filterStatus, searchQuery])
+
+  // Reset bộ lọc cục bộ khi chuyển dãy trọ
+  useEffect(() => {
+    setFilterStatus('all')
+    setSearchQuery('')
+    setExpandedIds({})
+    setCurrentPage(1)
+  }, [activeHouseId])
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({
@@ -143,6 +151,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
         }
 
         setEditingTenant(null)
+        setIsReRenting(false)
         setFormName('')
         setFormPhone('')
         setFormIdCard('')
@@ -157,6 +166,7 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
         setFormNotes('')
         setIsModalOpen(true)
       } else if (initialAction.searchQuery) {
+        setFilterStatus('all')
         setSearchQuery(initialAction.searchQuery)
       }
     }
@@ -379,9 +389,14 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
       confirmText: 'Xóa vĩnh viễn',
       variant: 'danger',
       onConfirm: async () => {
-        await deleteTenant(tenant.id)
-        setConfirmConfig(null)
-        showToast(`Đã xóa hồ sơ của khách ${tenant.name} thành công.`)
+        try {
+          await deleteTenant(tenant.id)
+          showToast(`Đã xóa hồ sơ của khách ${tenant.name} thành công.`)
+        } catch (err: any) {
+          showToast(err?.message || 'Không thể xóa hồ sơ khách thuê. Vui lòng thử lại!')
+        } finally {
+          setConfirmConfig(null)
+        }
       },
     })
   }
@@ -425,9 +440,14 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
       confirmText: 'Xác nhận xóa',
       variant: 'danger',
       onConfirm: async () => {
-        await removeRoommate(tenant.id, roommate.id)
-        setConfirmConfig(null)
-        showToast(`Đã xóa người ở cùng "${roommate.name}" thành công!`)
+        try {
+          await removeRoommate(tenant.id, roommate.id)
+          showToast(`Đã xóa người ở cùng "${roommate.name}" thành công!`)
+        } catch (err: any) {
+          showToast(err?.message || 'Không thể xóa người ở cùng. Vui lòng thử lại!')
+        } finally {
+          setConfirmConfig(null)
+        }
       },
     })
   }
@@ -833,7 +853,16 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
       </ScrollView>
 
       {/* Add / Edit Tenant Modal */}
-      <Modal visible={isModalOpen} animationType="none" transparent statusBarTranslucent onRequestClose={() => setIsModalOpen(false)}>
+      <Modal
+        visible={isModalOpen}
+        animationType="none"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => {
+          setIsModalOpen(false)
+          setIsReRenting(false)
+        }}
+      >
         <SafeAreaView style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
@@ -844,7 +873,12 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
                     ? 'Chỉnh sửa thông tin khách thuê'
                     : 'Thêm khách thuê & Hợp đồng mới'}
               </Text>
-              <TouchableOpacity onPress={() => setIsModalOpen(false)}>
+              <TouchableOpacity
+                onPress={() => {
+                  setIsModalOpen(false)
+                  setIsReRenting(false)
+                }}
+              >
                 <Text style={styles.modalCloseText}>✕</Text>
               </TouchableOpacity>
             </View>
@@ -1018,7 +1052,10 @@ export default function TenantsScreen({ onNavigateTab, initialAction }: TenantsS
             <View style={styles.modalFooter}>
               <TouchableOpacity
                 style={styles.modalCancelBtn}
-                onPress={() => setIsModalOpen(false)}
+                onPress={() => {
+                  setIsModalOpen(false)
+                  setIsReRenting(false)
+                }}
                 activeOpacity={0.8}
               >
                 <Text style={styles.modalCancelText}>Hủy bỏ</Text>

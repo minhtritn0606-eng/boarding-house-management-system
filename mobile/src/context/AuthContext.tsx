@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react'
 import { Alert } from 'react-native'
 import type { LandlordUser } from '../types'
 import { mobileAuthApi, setMobileAuthToken, setMobileAuthRevokedListener } from '../services/api'
+import { unregisterExpoPushNotifications } from '../services/pushNotifications'
 
 interface AuthContextType {
   user: LandlordUser | null
@@ -13,6 +14,7 @@ interface AuthContextType {
     email: string
     phone: string
     password: string
+    confirmPassword?: string
     role?: 'landlord' | 'poster'
     propertyName?: string
     propertyAddress?: string
@@ -54,6 +56,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await mobileAuthApi.login(cleanEmail, cleanPass)
       if (res && res.user) {
+        if (res.user.role && res.user.role !== 'landlord') {
+          setMobileAuthToken(null)
+          setIsLoading(false)
+          if (res.user.role === 'poster') {
+            return {
+              success: false,
+              error:
+                'Tài khoản Người đăng bài chỉ sử dụng trên Website để đăng tin và quản lý lịch hẹn. Ứng dụng di động dành riêng cho Chủ nhà trọ.',
+            }
+          }
+          if (res.user.role === 'admin') {
+            return {
+              success: false,
+              error: 'Tài khoản Quản trị viên vui lòng đăng nhập trên trang quản trị Website.',
+            }
+          }
+          return {
+            success: false,
+            error: 'Vai trò tài khoản này không hỗ trợ đăng nhập trên ứng dụng Chủ trọ.',
+          }
+        }
         setUser({
           id: String(res.user.id),
           name: res.user.fullName || res.user.name || cleanEmail.split('@')[0],
@@ -79,6 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     email: string
     phone: string
     password: string
+    confirmPassword?: string
     role?: 'landlord' | 'poster'
     propertyName?: string
     propertyAddress?: string
@@ -120,6 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email: cleanEmail,
         phone: cleanPhone,
         password: cleanPass,
+        confirmPassword: data.confirmPassword ?? cleanPass,
         role: selectedRole,
         propertyName: data.propertyName?.trim(),
         propertyAddress: data.propertyAddress?.trim(),
@@ -180,7 +205,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const logout = () => {
-    setMobileAuthToken(null)
+    // Gửi lệnh gỡ Expo Push Token trước khi xóa JWT (tránh lỗi 401 khi hủy đăng ký push)
+    unregisterExpoPushNotifications()
+      .catch(() => {})
+      .finally(() => {
+        setMobileAuthToken(null)
+      })
     setUser(null)
   }
 

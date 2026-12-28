@@ -2,7 +2,9 @@ export type BillStatus = 'paid' | 'unpaid' | 'overdue'
 
 export interface BillItem {
   id: string
+  roomId?: string
   roomNumber: string
+  boardingHouseId?: string
   houseName: string
   tenantName: string
   tenantPhone: string

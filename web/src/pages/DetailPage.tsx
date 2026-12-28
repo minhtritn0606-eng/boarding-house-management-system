@@ -5,6 +5,7 @@ import { useRooms } from '../context/RoomContext'
 import { useSavedRooms } from '../context/SavedRoomsContext'
 import { useToast } from '../context/ToastContext'
 import { roomApi, postApi } from '../services/api'
+import { resolveRoomTypeLabel, useRoomTypes } from '../utils/roomTypes'
 import type { Room } from '../types/room'
 import Carousel from '../components/Carousel'
 import AppointmentBookingForm from '../components/AppointmentBookingForm'
@@ -17,6 +18,7 @@ export default function DetailPage() {
   const { rooms, isLoading: isContextLoading } = useRooms()
   const { isSaved, toggleSave, isCompared, toggleCompare } = useSavedRooms()
   const { showToast } = useToast()
+  const roomTypes = useRoomTypes()
 
   const [directRoom, setDirectRoom] = useState<Room | null>(null)
   const [isDirectLoading, setIsDirectLoading] = useState(false)
@@ -159,18 +161,7 @@ export default function DetailPage() {
 
   const isAvailable = room.status !== 'rented'
 
-  const getRoomTypeLabel = (type: string) => {
-    switch (type) {
-      case 'private':
-        return 'Phòng đơn'
-      case 'shared':
-        return 'Phòng đôi'
-      case 'studio':
-        return 'Studio / Căn hộ mini'
-      default:
-        return type
-    }
-  }
+  const getRoomTypeLabel = (type: string) => resolveRoomTypeLabel(type, roomTypes)
 
   // Handle GPS location to get directions
   const handleGetDirectionsFromMyLocation = () => {

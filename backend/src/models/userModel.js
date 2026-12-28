@@ -1,5 +1,7 @@
 const bcrypt = require('bcrypt');
 const { getPool } = require('../config/database');
+const { ensureLandlordRecord } = require('../utils/userResolver');
+const { extractDaNangDistrict } = require('../utils/districtHelper');
 
 const inMemoryUsers = [];
 
@@ -14,22 +16,22 @@ async function ensureUsersTable() {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS users (
         id BIGINT AUTO_INCREMENT PRIMARY KEY,
-        full_name VARCHAR(255) NOT NULL,
-        email VARCHAR(255) NOT NULL UNIQUE,
-        password_hash VARCHAR(255) NULL,
-        password VARCHAR(255) NULL,
-        phone VARCHAR(50) NULL,
-        role VARCHAR(50) NOT NULL DEFAULT 'visitor',
-        approval_status VARCHAR(50) NOT NULL DEFAULT 'pending',
+        full_name VARCHAR(100) NOT NULL,
+        email VARCHAR(100) NOT NULL UNIQUE,
+        password_hash VARCHAR(255) NOT NULL,
+        phone VARCHAR(20) DEFAULT NULL,
+        role ENUM('admin', 'landlord', 'poster') NOT NULL DEFAULT 'poster',
+        approval_status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
         approved_at TIMESTAMP NULL DEFAULT NULL,
-        rejection_reason VARCHAR(255) NULL DEFAULT NULL,
-        avatar VARCHAR(255) NULL,
+        rejection_reason VARCHAR(255) DEFAULT NULL,
+        is_locked TINYINT(1) NOT NULL DEFAULT 0,
+        avatar VARCHAR(255) DEFAULT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-      )
+      ) ENGINE=InnoDB AUTO_INCREMENT=100001 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
-    // Tự động kiểm tra và bổ sung cột approval_status nếu bảng users đã tồn tại từ trước
+    // Tự động kiểm tra và bổ sung cột nếu bảng users đã tồn tại từ bản cũ
     try {
       await pool.query(`
         ALTER TABLE users 
@@ -53,13 +55,20 @@ async function ensureUsersTable() {
       `);
     } catch (colErr) {}
 
+    try {
+      await pool.query(`
+        ALTER TABLE users
+        ADD COLUMN is_locked TINYINT(1) NOT NULL DEFAULT 0 AFTER rejection_reason
+      `);
+    } catch (colErr) {}
+
     return true;
   } catch (error) {
     return false;
   }
 }
 
-async function createUser({ fullName, email, password, phone, role = 'visitor', approvalStatus = null, propertyName = null, propertyAddress = null, propertyImage = null }) {
+async function createUser({ fullName, email, password, phone, role = 'poster', approvalStatus = null, propertyName = null, propertyAddress = null, propertyImage = null }) {
   const normalizedEmail = email.toLowerCase();
   const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -69,31 +78,45 @@ async function createUser({ fullName, email, password, phone, role = 'visitor', 
 
   const dbReady = await ensureUsersTable();
   if (dbReady) {
+    const pool = await getPool();
+    const supportsTransaction = typeof pool.getConnection === 'function';
+    const conn = supportsTransaction ? await pool.getConnection() : pool;
+    let txStarted = false;
+
     try {
-      const pool = await getPool();
-      const [result] = await pool.query(
+      if (supportsTransaction) {
+        await conn.beginTransaction();
+        txStarted = true;
+      }
+
+      const [result] = await conn.query(
         'INSERT INTO users (full_name, email, password_hash, phone, role, approval_status, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [fullName, normalizedEmail, hashedPassword, phone || null, role, status, approvedAt]
       );
 
       const userId = result.insertId;
 
-      // Chuẩn hóa CSDL: Lưu thông tin cơ sở trọ vào đúng bảng landlords và boarding_houses thay vì để dư thừa trong users
-      if (role === 'landlord' && (propertyName || propertyAddress)) {
-        try {
-          const houseName = propertyName || `Nhà trọ ${fullName}`;
-          const houseAddress = propertyAddress || 'TP. Đà Nẵng';
-          const [lRes] = await pool.query(
-            'INSERT INTO landlords (user_id, company_name, address) VALUES (?, ?, ?)',
-            [userId, houseName, houseAddress]
-          );
-          await pool.query(
+      // Chuẩn hóa CSDL: Tạo đồng bộ users -> landlords -> boarding_houses trong cùng 1 transaction cho vai trò landlord
+      if (role === 'landlord') {
+        const houseName = propertyName || `Nhà trọ ${fullName}`;
+        const houseAddress = propertyAddress || 'TP. Đà Nẵng';
+        const houseDistrict = extractDaNangDistrict(houseAddress);
+        const landlordId = await ensureLandlordRecord(conn, {
+          userId,
+          companyName: houseName,
+          address: houseAddress,
+        });
+
+        if (propertyName || propertyAddress) {
+          await conn.query(
             'INSERT INTO boarding_houses (landlord_id, name, address, image_url, city, district) VALUES (?, ?, ?, ?, ?, ?)',
-            [lRes.insertId, houseName, houseAddress, propertyImage || null, 'Đà Nẵng', 'Liên Chiểu']
+            [landlordId, houseName, houseAddress, propertyImage || null, 'Đà Nẵng', houseDistrict]
           );
-        } catch (hErr) {
-          console.warn('Lưu thông tin boarding_house:', hErr.message);
         }
+      }
+
+      if (txStarted) {
+        await conn.commit();
       }
 
       return {
@@ -111,7 +134,16 @@ async function createUser({ fullName, email, password, phone, role = 'visitor', 
         password_hash: hashedPassword,
       };
     } catch (error) {
-      console.warn('Database insert user failed, using in-memory store:', error.message);
+      if (txStarted) {
+        try {
+          await conn.rollback();
+        } catch {}
+      }
+      throw error;
+    } finally {
+      if (supportsTransaction && typeof conn.release === 'function') {
+        conn.release();
+      }
     }
   }
 
@@ -150,7 +182,9 @@ async function findUserByEmail(email) {
          FROM users u
          LEFT JOIN landlords l ON u.id = l.user_id
          LEFT JOIN boarding_houses bh ON l.id = bh.landlord_id
-         WHERE LOWER(u.email) = ?`,
+         WHERE LOWER(u.email) = ?
+         ORDER BY bh.id ASC
+         LIMIT 1`,
         [normalizedEmail]
       );
       if (rows.length > 0) {
@@ -194,7 +228,9 @@ async function findUserById(id) {
          FROM users u
          LEFT JOIN landlords l ON u.id = l.user_id
          LEFT JOIN boarding_houses bh ON l.id = bh.landlord_id
-         WHERE u.id = ?`,
+         WHERE u.id = ?
+         ORDER BY bh.id ASC
+         LIMIT 1`,
         [id]
       );
       if (rows.length > 0) {
@@ -254,13 +290,11 @@ async function getPendingUsers() {
       const pool = await getPool();
       const [rows] = await pool.query(
         `SELECT u.id, u.full_name, u.email, u.phone, u.role, 
-                bh.name AS property_name, 
-                bh.address AS property_address, 
-                bh.image_url AS property_image, 
+                (SELECT bh.name FROM boarding_houses bh JOIN landlords l ON bh.landlord_id = l.id WHERE l.user_id = u.id ORDER BY bh.id ASC LIMIT 1) AS property_name, 
+                (SELECT bh.address FROM boarding_houses bh JOIN landlords l ON bh.landlord_id = l.id WHERE l.user_id = u.id ORDER BY bh.id ASC LIMIT 1) AS property_address, 
+                (SELECT bh.image_url FROM boarding_houses bh JOIN landlords l ON bh.landlord_id = l.id WHERE l.user_id = u.id ORDER BY bh.id ASC LIMIT 1) AS property_image, 
                 u.approval_status, u.created_at 
          FROM users u
-         LEFT JOIN landlords l ON u.id = l.user_id
-         LEFT JOIN boarding_houses bh ON l.id = bh.landlord_id
          WHERE u.approval_status = 'pending' 
          ORDER BY u.id DESC`
       );

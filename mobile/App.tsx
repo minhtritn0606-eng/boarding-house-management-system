@@ -1,5 +1,5 @@
-import React, { useState } from 'react'
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'
+import React, { useEffect, useState } from 'react'
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { AuthProvider, useAuth } from './src/context/AuthContext'
@@ -10,6 +10,7 @@ import { AppointmentProvider, useAppointments } from './src/context/AppointmentC
 import { NotificationProvider, useNotifications } from './src/context/NotificationContext'
 
 import AuthScreen from './src/screens/AuthScreen'
+import HouseSelectScreen from './src/screens/HouseSelectScreen'
 import HomeScreen from './src/screens/HomeScreen'
 import RoomsScreen from './src/screens/RoomsScreen'
 import AppointmentsScreen from './src/screens/AppointmentsScreen'
@@ -22,12 +23,21 @@ import LandlordAiModal from './src/components/LandlordAiModal'
 
 function MainApp() {
   const { user, isAuthenticated } = useAuth()
-  const { getRoomsByOwner } = useRooms()
+  const { getRoomsByOwner, branches, hasLoadedHouses, needsHouseSelection } = useRooms()
   const { pendingCount: pendingAppointmentsCount } = useAppointments()
   const { isModalOpen, closeNotifications } = useNotifications()
   const [activeTab, setActiveTab] = useState<TabType>('dashboard')
   const [tabPayload, setTabPayload] = useState<any>(null)
   const [isAiChatOpen, setIsAiChatOpen] = useState(false)
+
+  // Đặt lại toàn bộ trạng thái điều hướng & modal khi đăng xuất hoặc đổi tài khoản
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setActiveTab('dashboard')
+      setTabPayload(null)
+      setIsAiChatOpen(false)
+    }
+  }, [isAuthenticated, user?.id])
 
   const handleNavigate = (tab: TabType, payload?: any) => {
     setTabPayload(payload || null)
@@ -44,6 +54,28 @@ function MainApp() {
       <>
         <StatusBar style="light" />
         <AuthScreen />
+      </>
+    )
+  }
+
+  // Chờ tải xong danh sách dãy trọ sau khi đăng nhập (tránh nhấp nháy HomeScreen trước trang chọn dãy)
+  if (!hasLoadedHouses) {
+    return (
+      <SafeAreaView style={styles.bootContainer}>
+        <StatusBar style="light" />
+        <Text style={styles.bootBrand}>BoardingHouse</Text>
+        <ActivityIndicator size="small" color="#60a5fa" style={{ marginTop: 16 }} />
+        <Text style={styles.bootSubtitle}>Đang tải danh sách dãy trọ...</Text>
+      </SafeAreaView>
+    )
+  }
+
+  // Tài khoản có từ 2 dãy trọ trở lên -> hiển thị trang chọn dãy trọ trước khi vào màn hình chính
+  if (branches.length >= 2 && needsHouseSelection) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <HouseSelectScreen />
       </>
     )
   }
@@ -133,6 +165,24 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  bootContainer: {
+    flex: 1,
+    backgroundColor: '#0f172a',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  bootBrand: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#ffffff',
+    letterSpacing: -0.4,
+  },
+  bootSubtitle: {
+    fontSize: 13,
+    color: '#94a3b8',
+    marginTop: 10,
+  },
   mainContainer: {
     flex: 1,
     backgroundColor: '#0f172a',

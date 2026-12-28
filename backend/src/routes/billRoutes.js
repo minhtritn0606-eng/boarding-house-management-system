@@ -6,14 +6,15 @@ const {
   listBillsHandler,
   batchScanMetersHandler,
 } = require('../controllers/billController');
-const { authenticateToken } = require('../middlewares/authMiddleware');
+const { authenticateToken, authorizeRoles } = require('../middlewares/authMiddleware');
 
 const router = express.Router();
+const requireLandlordOrAdmin = authorizeRoles('landlord', 'admin');
 
-router.post('/batch-scan-meters', authenticateToken, batchScanMetersHandler);
-router.get('/', authenticateToken, listBillsHandler);
-router.post('/', authenticateToken, createBillHandler);
-router.put('/:id', authenticateToken, updateBillHandler);
-router.delete('/:id', authenticateToken, deleteBillHandler);
+router.post('/batch-scan-meters', authenticateToken, requireLandlordOrAdmin, batchScanMetersHandler);
+router.get('/', authenticateToken, requireLandlordOrAdmin, listBillsHandler);
+router.post('/', authenticateToken, requireLandlordOrAdmin, createBillHandler);
+router.put('/:id', authenticateToken, requireLandlordOrAdmin, updateBillHandler);
+router.delete('/:id', authenticateToken, requireLandlordOrAdmin, deleteBillHandler);
 
 module.exports = router;

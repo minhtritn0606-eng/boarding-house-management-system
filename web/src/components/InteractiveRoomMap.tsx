@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { Room } from '../types/room'
+import { resolveRoomTypeLabel, useRoomTypes } from '../utils/roomTypes'
 
 interface InteractiveRoomMapProps {
   rooms: Room[]
@@ -154,6 +155,7 @@ function InteractiveRoomMap({
   onSelectRoom,
 }: InteractiveRoomMapProps) {
   const navigate = useNavigate()
+  const roomTypes = useRoomTypes()
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
   const mapInstanceRef = useRef<L.Map | null>(null)
   const markersLayerRef = useRef<L.LayerGroup | null>(null)
@@ -260,8 +262,9 @@ function InteractiveRoomMap({
     const map = mapInstanceRef.current
     const markersGroup = markersLayerRef.current
 
-    // Signature based on IDs and prices
-    const currentSignature = rooms.map((r) => `${r.id}_${r.price}`).join('|')
+    // Signature based on IDs, prices and room type labels
+    const roomTypesSig = roomTypes.map((rt) => `${rt.code}:${rt.name}`).join(',')
+    const currentSignature = `${roomTypesSig}::${rooms.map((r) => `${r.id}_${r.price}_${r.roomType}`).join('|')}`
     const hasFilterChanged = currentSignature !== prevRoomIdsSignatureRef.current
 
     if (hasFilterChanged) {
@@ -289,12 +292,7 @@ function InteractiveRoomMap({
           (room.images && room.images.length > 0 && room.images[0]) ||
           'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600&auto=format&fit=crop&q=80'
 
-        const roomTypeLabel =
-          room.roomType === 'private'
-            ? 'Phòng đơn'
-            : room.roomType === 'shared'
-              ? 'Phòng đôi'
-              : 'Căn hộ mini'
+        const roomTypeLabel = resolveRoomTypeLabel(room.roomType, roomTypes)
 
         const popupHtml = `
           <div class="map-room-popup-card">
@@ -343,7 +341,7 @@ function InteractiveRoomMap({
         }
       }
     }
-  }, [mapReady, rooms, selectedRoomId])
+  }, [mapReady, rooms, selectedRoomId, roomTypes])
 
   // 3. Smooth room selection without resetting map or reloading tiles
   useEffect(() => {

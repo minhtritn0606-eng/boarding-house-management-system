@@ -6,12 +6,33 @@ const {
   listPublishedRooms,
 } = require('../models/roomModel');
 const { getPool } = require('../config/database');
-const { resolveValidUser } = require('../utils/userResolver');
+const { resolveValidUser, ensureLandlordRecord } = require('../utils/userResolver');
 const { checkRoomOwnership } = require('../utils/ownershipHelper');
+const { extractDaNangDistrict } = require('../utils/districtHelper');
 
 async function createRoomHandler(req, res) {
   try {
-    const { boardingHouseId, title, description, price, roomType, area, floor, amenities, images, address, city, district, latitude, longitude } = req.body;
+    const {
+      boardingHouseId,
+      title,
+      description,
+      note,
+      price,
+      roomType,
+      area,
+      floor,
+      amenities,
+      images,
+      address,
+      city,
+      district,
+      latitude,
+      longitude,
+      electricRate,
+      waterRate,
+      internetFee,
+      trashFee,
+    } = req.body;
 
     if (!title || price === undefined) {
       return res.status(400).json({ message: 'Tiêu đề và giá thuê là bắt buộc' });
@@ -19,20 +40,18 @@ async function createRoomHandler(req, res) {
 
     const pool = await getPool();
     const currentUser = await resolveValidUser(pool, req.user);
-    const userId = currentUser.id;
-
-    // 1. Find or create landlord record for this user
-    let landlordId;
-    const [landlords] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
-    if (landlords.length > 0) {
-      landlordId = landlords[0].id;
-    } else {
-      const [lRes] = await pool.query(
-        'INSERT INTO landlords (user_id, company_name, address) VALUES (?, ?, ?)',
-        [userId, 'Chủ trọ', address || 'TP. Đà Nẵng']
-      );
-      landlordId = lRes.insertId;
+    if (!currentUser) {
+      return res.status(401).json({ message: 'Tài khoản không tồn tại hoặc phiên đăng nhập đã hết hạn' });
     }
+    const userId = currentUser.id;
+    const resolvedDistrict = district || extractDaNangDistrict(address);
+
+    // 1. Find or create landlord record for this user (duplicate-safe)
+    const landlordId = await ensureLandlordRecord(pool, {
+      userId,
+      companyName: currentUser.full_name || 'Chủ trọ',
+      address: address || 'TP. Đà Nẵng',
+    });
 
     // 2. Validate or create a boarding house strictly belonging to this landlord
     let targetHouseId = null;
@@ -77,7 +96,7 @@ async function createRoomHandler(req, res) {
           const houseName = address.length > 35 ? address.substring(0, 35) + '...' : `Nhà trọ ${address}`;
           const [hRes] = await pool.query(
             'INSERT INTO boarding_houses (landlord_id, name, address, city, district, latitude, longitude) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [landlordId, houseName, address, city || 'Đà Nẵng', district || 'Liên Chiểu', latitude || null, longitude || null]
+            [landlordId, houseName, address, city || 'Đà Nẵng', resolvedDistrict, latitude || null, longitude || null]
           );
           targetHouseId = hRes.insertId;
         }
@@ -91,7 +110,7 @@ async function createRoomHandler(req, res) {
         } else {
           const [hRes] = await pool.query(
             'INSERT INTO boarding_houses (landlord_id, name, address, city, district, latitude, longitude) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [landlordId, 'Dãy trọ chính', 'TP. Đà Nẵng', 'Đà Nẵng', 'Liên Chiểu', latitude || null, longitude || null]
+            [landlordId, 'Dãy trọ chính', 'TP. Đà Nẵng', 'Đà Nẵng', resolvedDistrict, latitude || null, longitude || null]
           );
           targetHouseId = hRes.insertId;
         }
@@ -99,10 +118,13 @@ async function createRoomHandler(req, res) {
     }
 
     // 3. Create room in MySQL with the landlord's boarding house
+    const parseOptionalNum = (val) =>
+      val !== undefined && val !== null && val !== '' && !isNaN(Number(val)) ? Number(val) : null;
+
     const room = await createRoom({
       boardingHouseId: targetHouseId,
       title,
-      description,
+      description: description !== undefined ? description : note,
       price: Number(price),
       roomType: roomType || 'private',
       area: area ? Number(area) : 20,
@@ -110,6 +132,10 @@ async function createRoomHandler(req, res) {
       amenities,
       images: Array.isArray(images) ? images : [],
       isPublished: Boolean(req.body.isPublished),
+      electricRate: parseOptionalNum(electricRate),
+      waterRate: parseOptionalNum(waterRate),
+      internetFee: parseOptionalNum(internetFee),
+      trashFee: parseOptionalNum(trashFee),
     });
 
     return res.status(201).json({ message: 'Room created successfully', room });
@@ -205,6 +231,10 @@ async function listPublishedRoomsHandler(req, res) {
     // or public room browsing (Website portal for seekers)
     const isMine = mine === 'true' || mine === '1';
     const isExplicitPublic = isPublicQuery === 'true' || isPublicQuery === '1';
+
+    if (isMine && !req.user?.id) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập để xem danh sách phòng nội bộ của bạn' });
+    }
 
     let userId = req.query.userId ? Number(req.query.userId) : undefined;
     if (req.user?.id && (isMine || (!isExplicitPublic && !req.query.userId))) {

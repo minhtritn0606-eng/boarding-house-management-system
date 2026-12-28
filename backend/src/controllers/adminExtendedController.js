@@ -3,6 +3,7 @@ const { ensureAdminSystemTables, logAdminAction } = require('../models/adminSyst
 const { createNotification, getLandlordUserIdByPostId } = require('../models/notificationModel');
 const { emitToUser } = require('../services/realtimeService');
 const { computeImageHash } = require('../utils/imageHash');
+const { ensureLandlordRecord } = require('../utils/userResolver');
 
 const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
 
@@ -90,18 +91,25 @@ async function getAdminAnalytics(req, res) {
 
     const [postLocRows] = await pool.query('SELECT district, address FROM posts');
     const districtCounts = new Map(DA_NANG_DISTRICTS.map((d) => [d.label, 0]));
+    let otherDistrictCount = 0;
 
     for (const row of postLocRows) {
       const text = `${normalizeText(row.district)} ${normalizeText(row.address)}`;
       const matched = DA_NANG_DISTRICTS.find((d) => d.keywords.some((kw) => text.includes(kw)));
       if (matched) {
         districtCounts.set(matched.label, (districtCounts.get(matched.label) || 0) + 1);
+      } else {
+        otherDistrictCount += 1;
       }
     }
 
     const roomsByDistrict = Array.from(districtCounts.entries())
       .map(([district, count]) => ({ district, count }))
       .sort((a, b) => b.count - a.count);
+
+    if (otherDistrictCount > 0) {
+      roomsByDistrict.push({ district: 'Khu vực khác', count: otherDistrictCount });
+    }
 
     // 4. Phân bố giá thuê phòng
     const [priceDistRows] = await pool.query(`
@@ -120,11 +128,11 @@ async function getAdminAnalytics(req, res) {
       { label: 'Trên 5 triệu', count: Number(pd.over_5m) || 0 },
     ];
 
-    // 5. Tỷ lệ trạng thái kiểm duyệt bài đăng
+    // 5. Tỷ lệ trạng thái kiểm duyệt bài đăng (các nhóm loại trừ lẫn nhau, không đếm trùng)
     const [statusRows] = await pool.query(`
       SELECT
         SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS approved,
-        SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+        SUM(CASE WHEN status = 'pending' AND (ai_review_status IS NULL OR ai_review_status != 'pending_review') THEN 1 ELSE 0 END) AS pending,
         SUM(CASE WHEN status IN ('needs_review', 'needs_revision') OR (status = 'pending' AND ai_review_status = 'pending_review') THEN 1 ELSE 0 END) AS needs_review,
         SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected,
         SUM(CASE WHEN status = 'hidden' THEN 1 ELSE 0 END) AS hidden,
@@ -253,6 +261,14 @@ async function updateUserInfoAdmin(req, res) {
 
     params.push(userId);
     await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, params);
+
+    if (role === 'landlord') {
+      await ensureLandlordRecord(pool, {
+        userId,
+        companyName: String(fullName).trim() || 'Chủ trọ',
+        address: 'TP. Đà Nẵng',
+      });
+    }
 
     const actor = getAdminActor(req);
     await logAdminAction({

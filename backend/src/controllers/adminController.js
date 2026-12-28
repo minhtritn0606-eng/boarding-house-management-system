@@ -4,6 +4,8 @@ const { moderatePost } = require('../services/aiModeratorService');
 const { findPostById, updatePost } = require('../models/postModel');
 const { createNotification, getLandlordUserIdByPostId } = require('../models/notificationModel');
 const { ensureAdminSystemTables, logAdminAction } = require('../models/adminSystemModel');
+const { ensureLandlordRecord } = require('../utils/userResolver');
+const { extractDaNangDistrict } = require('../utils/districtHelper');
 
 /**
  * Lấy số liệu thống kê tổng quan toàn sàn cho Admin
@@ -49,7 +51,7 @@ async function getAdminStats(req, res) {
         SELECT
           COUNT(*) AS total_posts,
           SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_posts,
-          SUM(CASE WHEN status = 'pending' OR ai_review_status = 'pending_review' THEN 1 ELSE 0 END) AS pending_posts,
+          SUM(CASE WHEN status IN ('pending', 'needs_review', 'needs_revision') THEN 1 ELSE 0 END) AS pending_posts,
           SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected_posts,
           SUM(CASE WHEN COALESCE(ai_risk_score, 0) >= 35 THEN 1 ELSE 0 END) AS ai_flagged_posts
         FROM posts
@@ -205,7 +207,9 @@ async function updateUserApproval(req, res) {
        FROM users u
        LEFT JOIN landlords l ON u.id = l.user_id
        LEFT JOIN boarding_houses bh ON l.id = bh.landlord_id
-       WHERE u.id = ?`,
+       WHERE u.id = ?
+       ORDER BY bh.id ASC
+       LIMIT 1`,
       [userId]
     );
     if (userRows.length === 0) {
@@ -219,32 +223,36 @@ async function updateUserApproval(req, res) {
       [status, approvedAt, reason || null, userId]
     );
 
-    // Nếu phê duyệt chủ trọ, đảm bảo bản ghi landlords và default boarding_house tồn tại với thông tin nhà trọ
+    // Nếu phê duyệt chủ trọ, đảm bảo có 1 bản ghi landlords và ít nhất 1 boarding_house (không ghi đè các cơ sở hiện có)
     if (status === 'approved' && targetUser.role === 'landlord') {
       try {
         const houseName = targetUser.property_name || `Nhà trọ ${targetUser.full_name}`;
         const houseAddress = targetUser.property_address || 'TP. Đà Nẵng';
         const houseImage = targetUser.property_image || null;
 
-        const [existingLandlord] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
-        if (existingLandlord.length === 0) {
-          const [lResult] = await pool.query(
-            'INSERT INTO landlords (user_id, company_name, address) VALUES (?, ?, ?)',
-            [userId, houseName, houseAddress]
-          );
+        const landlordId = await ensureLandlordRecord(pool, {
+          userId,
+          companyName: houseName,
+          address: houseAddress,
+        });
+
+        await pool.query(
+          `UPDATE landlords
+           SET company_name = COALESCE(NULLIF(company_name, ''), ?),
+               address = COALESCE(NULLIF(address, ''), ?)
+           WHERE id = ?`,
+          [houseName, houseAddress, landlordId]
+        );
+
+        const [existingHouses] = await pool.query(
+          'SELECT id FROM boarding_houses WHERE landlord_id = ? ORDER BY id ASC LIMIT 1',
+          [landlordId]
+        );
+        if (existingHouses.length === 0) {
+          const houseDistrict = extractDaNangDistrict(houseAddress);
           await pool.query(
             'INSERT INTO boarding_houses (landlord_id, name, address, image_url, city, district) VALUES (?, ?, ?, ?, ?, ?)',
-            [lResult.insertId, houseName, houseAddress, houseImage, 'Đà Nẵng', 'Liên Chiểu']
-          );
-        } else {
-          // Cập nhật tên và địa chỉ nếu chủ trọ đã cung cấp thông tin
-          await pool.query(
-            'UPDATE landlords SET company_name = ?, address = ? WHERE id = ?',
-            [houseName, houseAddress, existingLandlord[0].id]
-          );
-          await pool.query(
-            'UPDATE boarding_houses SET name = ?, address = ?, image_url = COALESCE(?, image_url) WHERE landlord_id = ?',
-            [houseName, houseAddress, houseImage, existingLandlord[0].id]
+            [landlordId, houseName, houseAddress, houseImage, 'Đà Nẵng', houseDistrict]
           );
         }
       } catch (lErr) {
@@ -313,15 +321,13 @@ async function updateUserRole(req, res) {
 
     await pool.query('UPDATE users SET role = ? WHERE id = ?', [role, userId]);
 
-    // Nếu nâng cấp lên landlord, đảm bảo có bản ghi trong bảng landlords
+    // Nếu nâng cấp lên landlord, đảm bảo có duy nhất 1 bản ghi trong bảng landlords
     if (role === 'landlord') {
-      const [existingLandlord] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
-      if (existingLandlord.length === 0) {
-        await pool.query('INSERT INTO landlords (user_id, company_name) VALUES (?, ?)', [
-          userId,
-          'Chủ trọ mới',
-        ]);
-      }
+      await ensureLandlordRecord(pool, {
+        userId,
+        companyName: 'Chủ trọ mới',
+        address: 'TP. Đà Nẵng',
+      });
     }
 
     return res.status(200).json({ message: 'Cập nhật vai trò thành công', userId, role });

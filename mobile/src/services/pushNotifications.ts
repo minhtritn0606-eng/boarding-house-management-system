@@ -27,7 +27,6 @@ export function configureForegroundNotificationHandler() {
 
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
-      shouldShowAlert: true,
       shouldPlaySound: true,
       shouldSetBadge: true,
       shouldShowBanner: true,
@@ -41,6 +40,19 @@ export async function registerForExpoPushNotifications(): Promise<string | null>
 
   const Notifications = getNotificationsModule()
   if (!Notifications) return null
+
+  // Trên Expo Go (SDK 53+), Android không hỗ trợ remote push token; cần EAS projectId
+  const isExpoGo =
+    Constants?.appOwnership === 'expo' ||
+    (Constants as any)?.executionEnvironment === 'storeClient'
+  const projectId =
+    Constants?.expoConfig?.extra?.eas?.projectId ||
+    (Constants as any)?.easConfig?.projectId ||
+    undefined
+
+  if ((Platform.OS === 'android' && isExpoGo) || !projectId) {
+    return null
+  }
 
   try {
     if (Platform.OS === 'android' && Notifications.setNotificationChannelAsync) {
@@ -63,14 +75,7 @@ export async function registerForExpoPushNotifications(): Promise<string | null>
       return null
     }
 
-    const projectId =
-      Constants?.expoConfig?.extra?.eas?.projectId ||
-      (Constants as any)?.easConfig?.projectId ||
-      undefined
-
-    const tokenResponse = await Notifications.getExpoPushTokenAsync(
-      projectId ? { projectId } : undefined
-    )
+    const tokenResponse = await Notifications.getExpoPushTokenAsync({ projectId })
     const token = tokenResponse?.data || null
 
     if (token) {

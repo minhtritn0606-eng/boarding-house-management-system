@@ -5,25 +5,22 @@ const {
 const { findRoomById } = require('../models/roomModel');
 const { findTenantById } = require('../models/tenantModel');
 const { getPool } = require('../config/database');
-const { resolveValidUser } = require('../utils/userResolver');
+const { resolveValidUser, ensureLandlordRecord } = require('../utils/userResolver');
 const { isAdmin, checkContractOwnership } = require('../utils/ownershipHelper');
 
 async function createContractHandler(req, res) {
   try {
     const pool = await getPool();
     const currentUser = await resolveValidUser(pool, req.user);
-    const userId = currentUser.id;
-    const [landlords] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
-    let landlordId;
-    if (landlords.length > 0) {
-      landlordId = landlords[0].id;
-    } else {
-      const [lRes] = await pool.query(
-        'INSERT INTO landlords (user_id, company_name, address) VALUES (?, ?, ?)',
-        [userId, 'Chủ trọ', 'Đà Nẵng']
-      );
-      landlordId = lRes.insertId;
+    if (!currentUser) {
+      return res.status(401).json({ message: 'Tài khoản không tồn tại hoặc phiên đăng nhập đã hết hạn' });
     }
+    const userId = currentUser.id;
+    const landlordId = await ensureLandlordRecord(pool, {
+      userId,
+      companyName: currentUser.full_name || 'Chủ trọ',
+      address: 'Đà Nẵng',
+    });
 
     const { tenantId, roomId, startDate, endDate, rentAmount } = req.body;
 

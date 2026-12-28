@@ -24,10 +24,10 @@ async function ensureHouseBankingSettingsTable() {
     CREATE TABLE IF NOT EXISTS house_banking_settings (
       id INT AUTO_INCREMENT PRIMARY KEY,
       house_id INT NOT NULL UNIQUE,
-      bank_bin VARCHAR(20) DEFAULT '970422',
-      bank_name VARCHAR(100) DEFAULT 'MB Bank',
-      bank_account VARCHAR(50) DEFAULT '0905888999',
-      bank_holder_name VARCHAR(150) DEFAULT 'TRAN VAN NAM',
+      bank_bin VARCHAR(20) DEFAULT '',
+      bank_name VARCHAR(100) DEFAULT '',
+      bank_account VARCHAR(50) DEFAULT '',
+      bank_holder_name VARCHAR(150) DEFAULT '',
       webhook_secret VARCHAR(120) DEFAULT NULL,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
@@ -117,10 +117,10 @@ async function getHouseBankingSettings(houseId = 1) {
   if (rows.length === 0) {
     return {
       houseId: Number(houseId),
-      bankBin: '970422',
-      bankName: 'MB Bank',
-      bankAccount: '0905888999',
-      bankHolderName: 'TRAN VAN NAM',
+      bankBin: '',
+      bankName: '',
+      bankAccount: '',
+      bankHolderName: '',
       webhookSecret: '',
     };
   }
@@ -129,10 +129,10 @@ async function getHouseBankingSettings(houseId = 1) {
   return {
     id: r.id,
     houseId: r.house_id,
-    bankBin: r.bank_bin || '970422',
-    bankName: r.bank_name || 'MB Bank',
-    bankAccount: r.bank_account || '0905888999',
-    bankHolderName: r.bank_holder_name || 'TRAN VAN NAM',
+    bankBin: r.bank_bin || '',
+    bankName: r.bank_name || '',
+    bankAccount: r.bank_account || '',
+    bankHolderName: r.bank_holder_name || '',
     webhookSecret: r.webhook_secret || '',
     updatedAt: r.updated_at,
   };
@@ -143,10 +143,14 @@ async function saveHouseBankingSettings(houseId = 1, data = {}) {
   await ensureHouseBankingSettingsTable();
   const pool = await getPool();
 
-  const bankName = data.bankName ? data.bankName.trim() : 'MB Bank';
-  const bankBin = data.bankBin ? String(data.bankBin).trim() : resolveBankBin(bankName);
-  const bankAccount = data.bankAccount ? data.bankAccount.trim() : '0905888999';
-  const bankHolderName = data.bankHolderName ? data.bankHolderName.trim().toUpperCase() : 'TRAN VAN NAM';
+  const bankName = data.bankName ? String(data.bankName).trim() : '';
+  const bankBin = data.bankBin
+    ? String(data.bankBin).trim()
+    : bankName
+      ? resolveBankBin(bankName)
+      : '';
+  const bankAccount = data.bankAccount ? String(data.bankAccount).trim() : '';
+  const bankHolderName = data.bankHolderName ? String(data.bankHolderName).trim().toUpperCase() : '';
   const webhookSecret = data.webhookSecret !== undefined ? String(data.webhookSecret || '').trim() || null : null;
 
   await pool.query(
@@ -173,10 +177,12 @@ function generateBillPaymentCode(bill) {
   return `HD${roomClean}T${month}${billIdPart ? `B${billIdPart}` : ''}`;
 }
 
-// Sinh đường dẫn mã VietQR động chuẩn NAPAS
+// Sinh đường dẫn mã VietQR động chuẩn NAPAS (trả về chuỗi rỗng nếu chưa cấu hình số tài khoản)
 function buildVietQrUrl({ bankBin, bankAccount, bankHolderName, amount, paymentCode }) {
+  const cleanAccount = String(bankAccount || '').replace(/\s+/g, '');
+  if (!cleanAccount) return '';
   const bin = resolveBankBin(bankBin);
-  const acc = encodeURIComponent(String(bankAccount || '').replace(/\s+/g, ''));
+  const acc = encodeURIComponent(cleanAccount);
   const amt = Math.round(Number(amount) || 0);
   const cleanCode = String(paymentCode || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   const code = encodeURIComponent(cleanCode);
@@ -223,9 +229,10 @@ async function processCassoRecord(record, scopedHouseId = null) {
       ? [detectedCode, compactDetectedCode, baseDetectedCode, detectedCode, Number(scopedHouseId)]
       : [detectedCode, compactDetectedCode, baseDetectedCode, detectedCode];
     const [bills] = await pool.query(
-      `SELECT b.*, r.title AS room_title, r.boarding_house_id, l.user_id AS landlord_user_id
+      `SELECT b.*, r.title AS room_title, r.boarding_house_id, h.name AS house_name, l.user_id AS landlord_user_id
        FROM utility_bills b
        LEFT JOIN rooms r ON b.room_id = r.id
+       LEFT JOIN boarding_houses h ON r.boarding_house_id = h.id
        LEFT JOIN landlords l ON b.landlord_id = l.id
        WHERE (
          b.payment_code = ?
@@ -250,9 +257,10 @@ async function processCassoRecord(record, scopedHouseId = null) {
       const roomNum = roomMatch[1];
       const queryParams = scopedHouseId ? [`%${roomNum}%`, roomNum, Number(scopedHouseId)] : [`%${roomNum}%`, roomNum];
       const [bills] = await pool.query(
-        `SELECT b.*, r.title AS room_title, r.boarding_house_id, l.user_id AS landlord_user_id
+        `SELECT b.*, r.title AS room_title, r.boarding_house_id, h.name AS house_name, l.user_id AS landlord_user_id
          FROM utility_bills b
          LEFT JOIN rooms r ON b.room_id = r.id
+         LEFT JOIN boarding_houses h ON r.boarding_house_id = h.id
          LEFT JOIN landlords l ON b.landlord_id = l.id
          WHERE (LOWER(r.title) LIKE ? OR b.room_id = ?)
            AND b.status != 'paid'${houseClause}
@@ -281,14 +289,16 @@ async function processCassoRecord(record, scopedHouseId = null) {
     );
     billUpdated = true;
 
-    // Tự động gửi thông báo nhận tiền cho chủ trọ
+    // Tự động gửi thông báo nhận tiền cho chủ trọ (gắn đúng boarding_house_id)
     if (matchedBill.landlord_user_id) {
       try {
         const roomLabel = matchedBill.room_title || `Phòng #${matchedBill.room_id}`;
+        const housePrefix = matchedBill.house_name ? `[${matchedBill.house_name}] ` : '';
         await createNotification({
           userId: matchedBill.landlord_user_id,
+          boardingHouseId: matchedBill.boarding_house_id || scopedHouseId || null,
           title: 'Đã nhận thanh toán chuyển khoản',
-          message: `${roomLabel} vừa thanh toán ${amount.toLocaleString('vi-VN')}đ (mã ${detectedCode || matchedBill.payment_code || matchedBill.id}). Hệ thống đã tự động gạch nợ hóa đơn.`,
+          message: `${housePrefix}${roomLabel} vừa thanh toán ${amount.toLocaleString('vi-VN')}đ (mã ${detectedCode || matchedBill.payment_code || matchedBill.id}). Hệ thống đã tự động gạch nợ hóa đơn.`,
           type: 'payment',
           link: null,
         });

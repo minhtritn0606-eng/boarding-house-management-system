@@ -1,27 +1,34 @@
 const { getPool } = require('../config/database');
+const { extractDaNangDistrict } = require('../utils/districtHelper');
 
 async function ensureHousesTable() {
   const pool = await getPool();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS boarding_houses (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      landlord_id INT NOT NULL,
-      name VARCHAR(255) NOT NULL,
-      address VARCHAR(500) NOT NULL,
-      city VARCHAR(200) NOT NULL,
-      description TEXT,
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      landlord_id BIGINT NOT NULL,
+      name VARCHAR(150) NOT NULL,
+      address VARCHAR(255) NOT NULL,
+      image_url LONGTEXT DEFAULT NULL,
+      description TEXT DEFAULT NULL,
+      city VARCHAR(100) NOT NULL DEFAULT 'Đà Nẵng',
+      district VARCHAR(100) DEFAULT NULL,
+      ward VARCHAR(100) DEFAULT NULL,
+      latitude DECIMAL(10, 8) DEFAULT NULL,
+      longitude DECIMAL(11, 8) DEFAULT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )
+    ) ENGINE=InnoDB AUTO_INCREMENT=300001 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 }
 
-async function createHouse({ landlordId, name, address, city, description }) {
+async function createHouse({ landlordId, name, address, city, district, description }) {
   await ensureHousesTable();
   const pool = await getPool();
+  const resolvedDistrict = district || extractDaNangDistrict(address);
   const [result] = await pool.query(
-    'INSERT INTO boarding_houses (landlord_id, name, address, city, description) VALUES (?, ?, ?, ?, ?)',
-    [landlordId, name, address, city, description || null]
+    'INSERT INTO boarding_houses (landlord_id, name, address, city, district, description) VALUES (?, ?, ?, ?, ?, ?)',
+    [landlordId, name, address, city, resolvedDistrict, description || null]
   );
 
   return {
@@ -30,6 +37,7 @@ async function createHouse({ landlordId, name, address, city, description }) {
     name,
     address,
     city,
+    district: resolvedDistrict,
     description,
   };
 }
@@ -49,6 +57,7 @@ async function findHouseById(id) {
     name: row.name,
     address: row.address,
     city: row.city,
+    district: row.district || extractDaNangDistrict(row.address),
     description: row.description,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -65,6 +74,7 @@ async function findHousesByLandlord(landlordId) {
     name: row.name,
     address: row.address,
     city: row.city,
+    district: row.district || extractDaNangDistrict(row.address),
     description: row.description,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -84,10 +94,18 @@ async function updateHouse(id, updates) {
   if (updates.address) {
     fields.push('address = ?');
     values.push(updates.address);
+    if (!updates.district) {
+      fields.push('district = ?');
+      values.push(extractDaNangDistrict(updates.address));
+    }
   }
   if (updates.city) {
     fields.push('city = ?');
     values.push(updates.city);
+  }
+  if (updates.district) {
+    fields.push('district = ?');
+    values.push(updates.district);
   }
   if (updates.description !== undefined) {
     fields.push('description = ?');
@@ -117,7 +135,7 @@ async function ensureHouseUtilitySettingsTable() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS house_utility_settings (
       id BIGINT AUTO_INCREMENT PRIMARY KEY,
-      house_id INT NOT NULL UNIQUE,
+      house_id BIGINT NOT NULL UNIQUE,
       electric_rate DECIMAL(10,2) DEFAULT 3500.00,
       water_rate DECIMAL(10,2) DEFAULT 15000.00,
       water_unit VARCHAR(16) DEFAULT 'm3',
@@ -194,14 +212,14 @@ async function getHouseUtilitySettings(houseId) {
   return {
     id: r.id,
     houseId: r.house_id,
-    electricRate: Number(r.electric_rate) || 3500,
-    waterRate: Number(r.water_rate) || 15000,
+    electricRate: r.electric_rate != null ? Number(r.electric_rate) : 3500,
+    waterRate: r.water_rate != null ? Number(r.water_rate) : 15000,
     waterUnit: r.water_unit === 'person' ? 'person' : 'm3',
-    internetFee: Number(r.internet_fee) || 100000,
-    trashFee: Number(r.trash_fee) || 30000,
+    internetFee: r.internet_fee != null ? Number(r.internet_fee) : 100000,
+    trashFee: r.trash_fee != null ? Number(r.trash_fee) : 30000,
     internetUnit: r.internet_unit === 'person' ? 'person' : 'room',
     trashUnit: r.trash_unit === 'person' ? 'person' : 'room',
-    paymentDueDay: Number(r.payment_due_day) || 25,
+    paymentDueDay: r.payment_due_day != null ? Number(r.payment_due_day) : 25,
     notificationPrefs: parsedPrefs,
     updatedAt: r.updated_at,
   };
@@ -285,7 +303,7 @@ async function listAllHouses(filters = {}) {
     name: row.name,
     address: row.address,
     city: row.city,
-    district: row.district || 'Liên Chiểu',
+    district: row.district || extractDaNangDistrict(row.address),
     description: row.description || '',
     totalRooms: Number(row.total_rooms) || 0,
     ownerName: row.owner_name || 'Chủ trọ',

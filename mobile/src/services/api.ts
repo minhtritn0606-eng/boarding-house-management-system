@@ -153,6 +153,7 @@ export const mobileAuthApi = {
     fullName: string
     email: string
     password: string
+    confirmPassword?: string
     phone?: string
     role?: string
     propertyName?: string
@@ -208,10 +209,30 @@ export const mobileHouseApi = {
   getHouses: async () => {
     return await mobileRequest<{ houses: any[] }>('/houses')
   },
+  createHouse: async (data: {
+    name: string
+    address: string
+    city?: string
+    district?: string
+    description?: string
+  }) => {
+    return await mobileRequest<{ house: any; message?: string }>('/houses', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...data,
+        city: data.city?.trim() || 'Đà Nẵng',
+      }),
+    })
+  },
   updateHouse: async (id: number | string, data: any) => {
     return await mobileRequest<{ house: any; message?: string }>(`/houses/${id}`, {
       method: 'PUT',
       body: JSON.stringify(data),
+    })
+  },
+  deleteHouse: async (id: number | string) => {
+    return await mobileRequest<{ message?: string }>(`/houses/${id}`, {
+      method: 'DELETE',
     })
   },
   getHouseUtilities: async (id: number | string = 1) => {
@@ -428,6 +449,9 @@ export const mobileCatalogApi = {
 export interface AppNotification {
   id: number
   userId?: number
+  boarding_house_id?: number | string | null
+  house_name?: string | null
+  scope?: 'global' | 'house'
   title: string
   message: string
   type?: 'approved' | 'rejected' | 'pending' | 'system' | 'appointment' | 'payment' | 'bill' | 'contract'
@@ -512,10 +536,18 @@ export interface LandlordAiResponse {
 }
 
 export const mobileLandlordAiApi = {
-  ask: async (question: string, context?: LandlordAiContext) => {
+  ask: async (question: string, context?: LandlordAiContext, boardingHouseId?: number | string | null) => {
+    const parsedHouseId =
+      boardingHouseId != null && boardingHouseId !== '' && !isNaN(Number(boardingHouseId))
+        ? Number(boardingHouseId)
+        : undefined
     return await mobileRequest<LandlordAiResponse>('/landlord-ai/ask', {
       method: 'POST',
-      body: JSON.stringify({ question, context }),
+      body: JSON.stringify({
+        question,
+        context,
+        ...(parsedHouseId != null ? { boardingHouseId: parsedHouseId } : {}),
+      }),
     })
   },
 }

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import {
   View,
   Text,
@@ -14,6 +14,15 @@ import { useRooms } from '../context/RoomContext'
 import { useTenants } from '../context/TenantContext'
 import { useBills } from '../context/BillContext'
 import NotificationBellButton from '../components/NotificationBellButton'
+import HouseSwitcherModal from '../components/HouseSwitcherModal'
+import {
+  getCachedRoomTypeOptions,
+  loadRoomTypeOptions,
+  resolveCanonicalRoomTypeKey,
+  resolveRoomTypeLabel,
+  ROOM_TYPE_CHART_COLORS,
+  type RoomTypeOption,
+} from '../utils/roomTypes'
 import type { TabType } from '../components/BottomTabBar'
 
 interface HomeScreenProps {
@@ -22,15 +31,30 @@ interface HomeScreenProps {
 
 export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
   const { user } = useAuth()
-  const { getRoomsByOwner, refreshRooms } = useRooms()
-  const { tenants } = useTenants()
+  const { getRoomsByOwner, refreshRooms, branches, activeHouse } = useRooms()
+  const { tenants, refreshTenants } = useTenants()
   const { bills, refreshBills } = useBills()
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const [isHouseSwitcherOpen, setIsHouseSwitcherOpen] = useState(false)
+  const [roomTypeOptions, setRoomTypeOptions] = useState<RoomTypeOption[]>(getCachedRoomTypeOptions)
+
+  useEffect(() => {
+    let mounted = true
+    loadRoomTypeOptions().then((list) => {
+      if (mounted && list.length > 0) {
+        setRoomTypeOptions(list)
+      }
+    })
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   const myRooms = getRoomsByOwner(user?.email)
   const totalRooms = myRooms.length
   const rentedRooms = myRooms.filter((r) => r.status === 'rented').length
   const availableRooms = myRooms.filter((r) => r.status === 'available').length
+  const maintenanceRooms = myRooms.filter((r) => r.status === 'maintenance').length
   const activeTenants = tenants.filter((t) => t.status === 'active').length
   const totalOccupants = tenants
     .filter((t) => t.status === 'active')
@@ -75,33 +99,53 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
   const avgRoomPrice = totalRooms > 0 ? Math.round(potentialRevenue / totalRooms) : 0
 
   const roomTypeStats = useMemo(() => {
-    const privateRooms = myRooms.filter((r) => r.roomType === 'private').length
-    const sharedRooms = myRooms.filter((r) => r.roomType === 'shared').length
-    const studioRooms = myRooms.filter((r) => r.roomType === 'studio').length
-    return [
-      { key: 'private', label: 'Khép kín', count: privateRooms },
-      { key: 'shared', label: 'Ở ghép', count: sharedRooms },
-      { key: 'studio', label: 'Studio', count: studioRooms },
-    ]
-  }, [myRooms])
+    const counts = new Map<string, number>()
+
+    myRooms.forEach((room) => {
+      const canonicalKey = resolveCanonicalRoomTypeKey(room.roomType, roomTypeOptions)
+      counts.set(canonicalKey, (counts.get(canonicalKey) || 0) + 1)
+    })
+
+    const orderedKeys: Array<{ key: string; label: string }> = roomTypeOptions.map((opt) => ({
+      key: opt.key,
+      label: opt.label,
+    }))
+    const knownKeys = new Set(orderedKeys.map((item) => item.key.toLowerCase()))
+
+    // Giữ lại mọi loại phòng thực tế có trong dãy trọ dù danh mục đã thay đổi hoặc ẩn
+    counts.forEach((_cnt, key) => {
+      if (!knownKeys.has(key.toLowerCase())) {
+        orderedKeys.push({
+          key,
+          label: resolveRoomTypeLabel(key, roomTypeOptions),
+        })
+        knownKeys.add(key.toLowerCase())
+      }
+    })
+
+    return orderedKeys.map((item, idx) => ({
+      key: item.key,
+      label: item.label,
+      count: counts.get(item.key) || 0,
+      color: ROOM_TYPE_CHART_COLORS[idx % ROOM_TYPE_CHART_COLORS.length],
+    }))
+  }, [myRooms, roomTypeOptions])
 
   const donutSlices = useMemo(() => {
     if (totalRooms === 0) return []
     const R = 44
     const C = 2 * Math.PI * R
     let accumulatedAngle = 0
-    const colors = ['#2563eb', '#8b5cf6', '#f97316']
 
     return roomTypeStats
       .filter((item) => item.count > 0)
-      .map((item, idx) => {
+      .map((item) => {
         const pct = item.count / totalRooms
         const strokeDasharray = `${pct * C} ${C}`
         const strokeDashoffset = -accumulatedAngle * C
         accumulatedAngle += pct
         return {
           ...item,
-          color: colors[idx % colors.length],
           strokeDasharray,
           strokeDashoffset,
           percentage: Math.round(pct * 100),
@@ -110,12 +154,13 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
   }, [roomTypeStats, totalRooms])
 
   const floorStats = useMemo(() => {
-    const map = new Map<number, { total: number; rented: number; available: number }>()
+    const map = new Map<number, { total: number; rented: number; available: number; maintenance: number }>()
     myRooms.forEach((r) => {
       const f = Number(r.floor) || 1
-      const cur = map.get(f) || { total: 0, rented: 0, available: 0 }
+      const cur = map.get(f) || { total: 0, rented: 0, available: 0, maintenance: 0 }
       cur.total += 1
       if (r.status === 'rented') cur.rented += 1
+      else if (r.status === 'maintenance') cur.maintenance += 1
       else cur.available += 1
       map.set(f, cur)
     })
@@ -133,7 +178,7 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
     return `${Math.round(num / 1000)}k`
   }
 
-  // 6 tháng gần nhất cho biểu đồ cột doanh thu
+  // 6 tháng gần nhất cho biểu đồ cột doanh thu (đồng bộ 100% theo hóa đơn thực tế)
   const monthlyRevenueData = useMemo(() => {
     const now = new Date()
     const result = []
@@ -143,7 +188,9 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
       const y = d.getFullYear()
       const monthBills = bills.filter((b) => Number(b.month) === m && Number(b.year) === y)
       const paid = monthBills.filter((b) => b.status === 'paid').reduce((s, b) => s + (b.totalAmount || 0), 0)
-      const unpaid = monthBills.filter((b) => b.status !== 'paid').reduce((s, b) => s + (b.totalAmount || 0), 0)
+      const unpaid = monthBills
+        .filter((b) => b.status === 'unpaid' || b.status === 'overdue')
+        .reduce((s, b) => s + (b.totalAmount || 0), 0)
       const total = paid + unpaid
       result.push({
         label: `T${m}`,
@@ -152,12 +199,12 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
         year: y,
         paid,
         unpaid,
-        total: total > 0 ? total : (i === 0 ? currentRentalRevenue : 0),
+        total,
         isCurrent: i === 0,
       })
     }
     return result
-  }, [bills, currentRentalRevenue])
+  }, [bills])
 
   const maxMonthlyRevenue = useMemo(() => {
     const maxVal = Math.max(...monthlyRevenueData.map((d) => d.total), 1)
@@ -167,10 +214,15 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
   const handleRefresh = async () => {
     setIsRefreshing(true)
     try {
-      await Promise.all([
+      const [, , , freshTypes] = await Promise.all([
         refreshRooms ? refreshRooms() : Promise.resolve(),
         refreshBills ? refreshBills() : Promise.resolve(),
+        refreshTenants ? refreshTenants() : Promise.resolve(),
+        loadRoomTypeOptions(true),
       ])
+      if (freshTypes && freshTypes.length > 0) {
+        setRoomTypeOptions(freshTypes)
+      }
     } catch { }
     setIsRefreshing(false)
   }
@@ -188,7 +240,7 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
         <View style={styles.headerTextGroup}>
           <Text style={styles.headerTitle} numberOfLines={1}>Tổng quan</Text>
           <Text style={styles.headerSubtitle} numberOfLines={1}>
-            {user?.name || 'Chủ trọ'} • Chủ trọ
+            {activeHouse ? activeHouse.name : `${user?.name || 'Chủ trọ'} • Chủ trọ`}
           </Text>
         </View>
 
@@ -216,6 +268,30 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
           />
         }
       >
+        {/* Thanh chuyển nhanh dãy trọ (hiển thị ngay màn hình chính khi có từ 2 dãy trọ trở lên) */}
+        {branches.length >= 2 && activeHouse && (
+          <TouchableOpacity
+            style={styles.houseSwitchBar}
+            onPress={() => setIsHouseSwitcherOpen(true)}
+            activeOpacity={0.8}
+          >
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={styles.houseSwitchLabel}>
+                Đang quản lý ({branches.length} dãy trọ)
+              </Text>
+              <Text style={styles.houseSwitchName} numberOfLines={1}>
+                {activeHouse.name}
+              </Text>
+              <Text style={styles.houseSwitchAddr} numberOfLines={1}>
+                {activeHouse.address}
+              </Text>
+            </View>
+            <View style={styles.houseSwitchAction}>
+              <Text style={styles.houseSwitchActionText}>Đổi dãy</Text>
+            </View>
+          </TouchableOpacity>
+        )}
+
         {/* Stats Grid */}
         <View style={styles.statsSection}>
           <Text style={styles.sectionTitle}>Tổng quan hệ thống</Text>
@@ -419,8 +495,15 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
               <View style={styles.breakdownItem}>
                 <View style={[styles.dot, { backgroundColor: '#f59e0b' }]} />
                 <Text style={styles.breakdownLabel}>Còn trống:</Text>
-                <Text style={styles.breakdownValue}>{availableRooms} phòng </Text>
+                <Text style={styles.breakdownValue}>{availableRooms} phòng</Text>
               </View>
+              {maintenanceRooms > 0 && (
+                <View style={styles.breakdownItem}>
+                  <View style={[styles.dot, { backgroundColor: '#94a3b8' }]} />
+                  <Text style={styles.breakdownLabel}>Bảo trì:</Text>
+                  <Text style={styles.breakdownValue}>{maintenanceRooms} phòng</Text>
+                </View>
+              )}
             </View>
 
             {/* Biểu đồ xếp chồng theo tầng */}
@@ -434,15 +517,23 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
                       <Text style={styles.legendText}>Thuê</Text>
                     </View>
                     <View style={styles.legendItem}>
-                      <View style={[styles.legendDot, { backgroundColor: '#fcd34d' }]} />
+                      <View style={[styles.legendDot, { backgroundColor: '#f59e0b' }]} />
                       <Text style={styles.legendText}>Trống</Text>
                     </View>
+                    {maintenanceRooms > 0 && (
+                      <View style={styles.legendItem}>
+                        <View style={[styles.legendDot, { backgroundColor: '#94a3b8' }]} />
+                        <Text style={styles.legendText}>Bảo trì</Text>
+                      </View>
+                    )}
                   </View>
                 </View>
 
                 <View style={styles.floorBarsContainer}>
                   {floorStats.map((item) => {
                     const floorOccupancy = item.total > 0 ? Math.round((item.rented / item.total) * 100) : 0
+                    const floorMaintPct = item.total > 0 ? Math.round((item.maintenance / item.total) * 100) : 0
+                    const floorAvailPct = Math.max(0, 100 - floorOccupancy - floorMaintPct)
                     return (
                       <TouchableOpacity
                         key={item.floor}
@@ -459,18 +550,31 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
 
                         {/* Stacked Progress Bar */}
                         <View style={styles.floorStackedTrack}>
-                          <View
-                            style={[
-                              styles.floorStackedRented,
-                              { width: `${floorOccupancy}%` },
-                            ]}
-                          />
-                          <View
-                            style={[
-                              styles.floorStackedAvailable,
-                              { width: `${100 - floorOccupancy}%` },
-                            ]}
-                          />
+                          {floorOccupancy > 0 && (
+                            <View
+                              style={[
+                                styles.floorStackedRented,
+                                { width: `${floorOccupancy}%` },
+                              ]}
+                            />
+                          )}
+                          {floorAvailPct > 0 && (
+                            <View
+                              style={[
+                                styles.floorStackedAvailable,
+                                { width: `${floorAvailPct}%` },
+                              ]}
+                            />
+                          )}
+                          {floorMaintPct > 0 && (
+                            <View
+                              style={{
+                                height: '100%',
+                                backgroundColor: '#94a3b8',
+                                width: `${floorMaintPct}%`,
+                              }}
+                            />
+                          )}
                         </View>
                       </TouchableOpacity>
                     )
@@ -521,14 +625,13 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
 
               {/* Legend & Details Column */}
               <View style={styles.donutLegendCol}>
-                {roomTypeStats.map((item, idx) => {
-                  const colors = ['#2563eb', '#8b5cf6', '#f97316']
+                {roomTypeStats.map((item) => {
                   const pct = totalRooms > 0 ? Math.round((item.count / totalRooms) * 100) : 0
                   return (
                     <View key={item.key} style={styles.donutLegendRow}>
-                      <View style={[styles.donutLegendDot, { backgroundColor: colors[idx % colors.length] }]} />
+                      <View style={[styles.donutLegendDot, { backgroundColor: item.color }]} />
                       <View style={styles.donutLegendMeta}>
-                        <Text style={styles.donutLegendName}>{item.label}</Text>
+                        <Text style={styles.donutLegendName} numberOfLines={1}>{item.label}</Text>
                         <Text style={styles.donutLegendCount}>
                           {item.count} phòng <Text style={styles.donutLegendPct}>({pct}%)</Text>
                         </Text>
@@ -564,6 +667,12 @@ export default function HomeScreen({ onNavigateTab }: HomeScreenProps) {
           </View>
         </View>
       </ScrollView>
+
+      <HouseSwitcherModal
+        visible={isHouseSwitcherOpen}
+        mode="switch"
+        onClose={() => setIsHouseSwitcherOpen(false)}
+      />
     </View>
   )
 }
@@ -572,6 +681,50 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#0f172a',
+  },
+  houseSwitchBar: {
+    marginHorizontal: 16,
+    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  houseSwitchLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748b',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  houseSwitchName: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#0f172a',
+    marginTop: 2,
+  },
+  houseSwitchAddr: {
+    fontSize: 12,
+    color: '#475569',
+    marginTop: 1,
+  },
+  houseSwitchAction: {
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  houseSwitchActionText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1d4ed8',
   },
   header: {
     backgroundColor: '#0f172a',

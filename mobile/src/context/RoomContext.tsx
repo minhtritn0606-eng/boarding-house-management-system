@@ -1,12 +1,30 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react'
 import type { MobileRoom, HouseBranch, RoomStatus } from '../types/room'
 import { mobileRoomApi, mobileHouseApi } from '../services/api'
 import { useAuth } from './AuthContext'
 
+interface CreateHouseInput {
+  name: string
+  address: string
+  city?: string
+  district?: string
+  description?: string
+}
+
 interface RoomContextType {
   rooms: MobileRoom[]
+  allRooms: MobileRoom[]
   branches: HouseBranch[]
+  activeHouseId: string | null
+  activeHouse: HouseBranch | null
+  hasLoadedHouses: boolean
+  needsHouseSelection: boolean
   isLoading: boolean
+  selectHouse: (houseId: string) => void
+  dismissHouseSelection: () => void
+  addHouse: (data: CreateHouseInput) => Promise<{ success: boolean; house?: HouseBranch; error?: string }>
+  updateHouse: (id: string, data: Partial<CreateHouseInput>) => Promise<{ success: boolean; error?: string }>
+  deleteHouse: (id: string) => Promise<{ success: boolean; error?: string }>
   refreshRooms: () => Promise<void>
   getRoomsByOwner: (ownerEmail?: string) => MobileRoom[]
   addRoom: (room: Omit<MobileRoom, 'id'>) => Promise<void>
@@ -48,23 +66,55 @@ export const parseRoomNumber = (title: string | undefined, id: any): string => {
 
 export function RoomProvider({ children }: { children: React.ReactNode }) {
   const { user, isAuthenticated } = useAuth()
-  const [rooms, setRooms] = useState<MobileRoom[]>([])
+  const [allRooms, setAllRooms] = useState<MobileRoom[]>([])
   const [branches, setBranches] = useState<HouseBranch[]>([])
+  const [activeHouseId, setActiveHouseId] = useState<string | null>(null)
+  const [hasLoadedHouses, setHasLoadedHouses] = useState(false)
+  const [needsHouseSelection, setNeedsHouseSelection] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
+  const hasPromptedSessionRef = useRef(false)
+
+  const activeHouse = useMemo(() => {
+    if (branches.length === 0) return null
+    if (activeHouseId) {
+      const matched = branches.find((b) => String(b.id) === String(activeHouseId))
+      if (matched) return matched
+    }
+    return branches[0]
+  }, [branches, activeHouseId])
+
+  const effectiveHouseId = activeHouse?.id || null
+
+  const rooms = useMemo(() => {
+    if (!effectiveHouseId || !activeHouse) return allRooms
+    return allRooms.filter((r) => {
+      if (r.boardingHouseId) return String(r.boardingHouseId) === String(effectiveHouseId)
+      if (r.houseName && activeHouse.name) {
+        return r.houseName.trim().toLowerCase() === activeHouse.name.trim().toLowerCase()
+      }
+      return branches.length <= 1
+    })
+  }, [allRooms, effectiveHouseId, activeHouse, branches.length])
 
   // Fetch rooms & houses from MySQL backend for the current landlord
-  const refreshRooms = async () => {
+  const refreshRooms = async (preferredHouseId?: string) => {
     setIsLoading(true)
     try {
       const res = await mobileRoomApi.getRooms()
       if (res && Array.isArray(res.rooms)) {
         const mapped: MobileRoom[] = res.rooms.map((r: any) => ({
           id: String(r.id),
+          boardingHouseId:
+            r.boardingHouseId != null
+              ? String(r.boardingHouseId)
+              : r.boarding_house_id != null
+                ? String(r.boarding_house_id)
+                : undefined,
           houseName: r.houseName || r.house_name || (r.address ? r.address.split(',')[0] : 'Dãy trọ chính'),
           roomNumber: parseRoomNumber(r.title, r.id),
-          title: r.title,
-          price: Number(r.price) || 2500000,
-          area: Number(r.area) || 20,
+          title: r.title || '',
+          price: r.price != null ? Number(r.price) : 2500000,
+          area: r.area != null ? Number(r.area) : 20,
           roomType: r.roomType || 'private',
           status: r.status || 'available',
           ownerEmail: r.ownerEmail || r.owner_email || '',
@@ -72,19 +122,20 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
           tenantPhone: r.tenantPhone || r.tenant_phone || undefined,
           amenities: Array.isArray(r.amenities) ? r.amenities : [],
           floor: r.floor || 1,
+          note: r.note ?? r.description ?? '',
           isPublished: Boolean(r.isPublished ?? r.is_published),
           electricRate: r.electricRate != null ? Number(r.electricRate) : undefined,
           waterRate: r.waterRate != null ? Number(r.waterRate) : undefined,
           internetFee: r.internetFee != null ? Number(r.internetFee) : undefined,
           trashFee: r.trashFee != null ? Number(r.trashFee) : undefined,
         }))
-        setRooms(mapped)
+        setAllRooms(mapped)
       } else {
-        setRooms([])
+        setAllRooms([])
       }
     } catch (e: any) {
       console.log('Mobile room fetch error:', e.message)
-      setRooms([])
+      setAllRooms([])
     }
 
     try {
@@ -94,27 +145,122 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
           id: String(h.id),
           name: h.name,
           address: h.address,
+          city: h.city || 'Đà Nẵng',
+          district: h.district || '',
+          description: h.description || '',
           totalRooms: Number(h.totalRooms) || 0,
         }))
         setBranches(mappedHouses)
+
+        setActiveHouseId((prev) => {
+          if (preferredHouseId && mappedHouses.some((h) => h.id === preferredHouseId)) {
+            return preferredHouseId
+          }
+          if (prev && mappedHouses.some((h) => h.id === prev)) {
+            return prev
+          }
+          return mappedHouses[0]?.id || null
+        })
+
+        // Khi tài khoản có từ 2 dãy trọ trở lên, tự mở chọn dãy trọ 1 lần ngay khi vào ứng dụng
+        if (mappedHouses.length >= 2 && !hasPromptedSessionRef.current && !preferredHouseId) {
+          hasPromptedSessionRef.current = true
+          setNeedsHouseSelection(true)
+        } else if (mappedHouses.length < 2) {
+          setNeedsHouseSelection(false)
+        }
       } else {
         setBranches([])
+        setActiveHouseId(null)
+        setNeedsHouseSelection(false)
       }
     } catch (e: any) {
       setBranches([])
     } finally {
+      setHasLoadedHouses(true)
       setIsLoading(false)
     }
   }
 
   useEffect(() => {
+    hasPromptedSessionRef.current = false
+    setNeedsHouseSelection(false)
+    setHasLoadedHouses(false)
     if (!isAuthenticated) {
-      setRooms([])
+      setAllRooms([])
       setBranches([])
+      setActiveHouseId(null)
       return
     }
     refreshRooms()
   }, [user?.id, isAuthenticated])
+
+  const selectHouse = (houseId: string) => {
+    setActiveHouseId(String(houseId))
+    setNeedsHouseSelection(false)
+  }
+
+  const dismissHouseSelection = () => {
+    setNeedsHouseSelection(false)
+  }
+
+  const addHouse = async (
+    data: CreateHouseInput
+  ): Promise<{ success: boolean; house?: HouseBranch; error?: string }> => {
+    try {
+      const res = await mobileHouseApi.createHouse({
+        name: data.name.trim(),
+        address: data.address.trim(),
+        city: data.city?.trim() || 'Đà Nẵng',
+        district: data.district?.trim() || undefined,
+        description: data.description?.trim() || undefined,
+      })
+      const createdId = res?.house?.id != null ? String(res.house.id) : undefined
+      hasPromptedSessionRef.current = true
+      setNeedsHouseSelection(false)
+      await refreshRooms(createdId)
+      const createdBranch: HouseBranch | undefined = res?.house
+        ? {
+            id: String(res.house.id),
+            name: res.house.name,
+            address: res.house.address,
+            city: res.house.city,
+            district: res.house.district,
+            description: res.house.description,
+            totalRooms: 0,
+          }
+        : undefined
+      return { success: true, house: createdBranch }
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Không thể tạo dãy trọ mới' }
+    }
+  }
+
+  const updateHouse = async (
+    id: string,
+    data: Partial<CreateHouseInput>
+  ): Promise<{ success: boolean; error?: string }> => {
+    try {
+      await mobileHouseApi.updateHouse(id, data)
+      await refreshRooms(id)
+      return { success: true }
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Không thể cập nhật thông tin dãy trọ' }
+    }
+  }
+
+  const deleteHouse = async (id: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      await mobileHouseApi.deleteHouse(id)
+      const remaining = branches.filter((b) => String(b.id) !== String(id))
+      const nextId =
+        String(activeHouseId) === String(id) ? remaining[0]?.id : activeHouseId || remaining[0]?.id
+      await refreshRooms(nextId)
+      return { success: true }
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Không thể xóa dãy trọ này' }
+    }
+  }
 
   const getRoomsByOwner = (ownerEmail?: string) => {
     if (!ownerEmail) return rooms
@@ -126,7 +272,13 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
 
   const addRoom = async (roomData: Omit<MobileRoom, 'id'>) => {
     try {
-      const targetHouseId = branches.length > 0 && branches[0]?.id ? Number(branches[0].id) : undefined
+      const targetHouseId = roomData.boardingHouseId
+        ? Number(roomData.boardingHouseId)
+        : effectiveHouseId
+          ? Number(effectiveHouseId)
+          : branches[0]?.id
+            ? Number(branches[0].id)
+            : undefined
       const res = await mobileRoomApi.createRoom({
         boardingHouseId: targetHouseId,
         title: `${roomData.roomNumber} - ${roomData.title}`,
@@ -143,7 +295,7 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
         trashFee: roomData.trashFee,
       })
       if (res && res.room) {
-        await refreshRooms()
+        await refreshRooms(effectiveHouseId || undefined)
         return
       }
     } catch (e: any) {
@@ -152,20 +304,25 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
 
     const newRoom: MobileRoom = {
       ...roomData,
+      boardingHouseId: roomData.boardingHouseId || effectiveHouseId || undefined,
+      houseName: activeHouse?.name || roomData.houseName || 'Dãy trọ chính',
       floor: Number(roomData.floor) || 1,
       id: `m_room_${Date.now()}`,
       ownerEmail: user?.email || roomData.ownerEmail || '',
     }
-    setRooms((prev) => [newRoom, ...prev])
+    setAllRooms((prev) => [newRoom, ...prev])
   }
 
   const updateRoom = async (id: string, updatedData: Partial<MobileRoom>) => {
-    setRooms((prev) =>
+    setAllRooms((prev) =>
       prev.map((room) => (room.id === id ? { ...room, ...updatedData } : room))
     )
 
     try {
       const payload: any = { ...updatedData }
+      if (updatedData.note !== undefined && payload.description === undefined) {
+        payload.description = updatedData.note
+      }
       if (updatedData.roomNumber && updatedData.title) {
         if (!updatedData.title.startsWith(updatedData.roomNumber)) {
           payload.title = `${updatedData.roomNumber} - ${updatedData.title}`
@@ -181,7 +338,7 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
   }
 
   const deleteRoom = async (id: string) => {
-    setRooms((prev) => prev.filter((room) => room.id !== id))
+    setAllRooms((prev) => prev.filter((room) => room.id !== id))
     try {
       await mobileRoomApi.deleteRoom(id)
     } catch (e: any) {
@@ -189,35 +346,67 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
+  const normalizeRoomCode = (val?: string) =>
+    String(val || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^phòng\s*/i, '')
+      .replace(/^p\.\s*/i, '')
+
+  const findRoomForHouse = (roomNumber: string, houseName?: string): MobileRoom | undefined => {
+    const rawTarget = String(roomNumber || '').trim().toLowerCase()
+    const normTarget = normalizeRoomCode(roomNumber)
+    if (!rawTarget) return undefined
+
+    const inHouse = allRooms.filter((room) => {
+      if (effectiveHouseId && room.boardingHouseId) {
+        return String(room.boardingHouseId) === String(effectiveHouseId)
+      }
+      if (houseName && room.houseName) {
+        return room.houseName.trim().toLowerCase() === houseName.trim().toLowerCase()
+      }
+      return branches.length <= 1
+    })
+
+    return (
+      inHouse.find((r) => (r.roomNumber || '').trim().toLowerCase() === rawTarget) ||
+      inHouse.find((r) => normalizeRoomCode(r.roomNumber) === normTarget)
+    )
+  }
+
   const toggleRoomStatus = async (id: string) => {
-    let nextStatus: RoomStatus = 'available'
-    setRooms((prev) =>
-      prev.map((room) => {
-        if (room.id === id) {
-          nextStatus = room.status === 'rented' ? 'available' : 'rented'
-          return {
-            ...room,
-            status: nextStatus,
-            tenantName: nextStatus === 'available' ? undefined : room.tenantName || 'Khách thuê mới',
-          }
-        }
-        return room
-      })
+    // Tính trạng thái mới TRƯỚC setAllRooms để tương thích hoàn toàn với React 19 automatic batching
+    const existing = allRooms.find((r) => r.id === id)
+    if (!existing) return
+    const nextStatus: RoomStatus = existing.status === 'rented' ? 'available' : 'rented'
+
+    setAllRooms((prev) =>
+      prev.map((room) =>
+        room.id === id
+          ? {
+              ...room,
+              status: nextStatus,
+              tenantName: nextStatus === 'available' ? undefined : room.tenantName || 'Khách thuê mới',
+              tenantPhone: nextStatus === 'available' ? undefined : room.tenantPhone,
+            }
+          : room
+      )
     )
 
     try {
       await mobileRoomApi.updateRoom(id, { status: nextStatus })
     } catch (e: any) {
       console.log('Mobile toggle status error:', e.message)
+      await refreshRooms(effectiveHouseId || undefined)
     }
   }
 
   const togglePublishRoom = async (id: string) => {
-    const target = rooms.find((r) => r.id === id)
+    const target = allRooms.find((r) => r.id === id)
     const nextPublished = !target?.isPublished
 
     // Cập nhật giao diện tức thì (optimistic UI)
-    setRooms((prev) =>
+    setAllRooms((prev) =>
       prev.map((r) => (r.id === id ? { ...r, isPublished: nextPublished } : r))
     )
 
@@ -225,73 +414,58 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
       await mobileRoomApi.publishRoom(id, nextPublished)
     } catch (e: any) {
       console.log('Mobile toggle publish error:', e.message)
-      await refreshRooms()
+      await refreshRooms(effectiveHouseId || undefined)
     }
   }
 
   const occupyRoom = async (roomNumber: string, houseName?: string, tenantName?: string, tenantPhone?: string) => {
-    let matchedId = ''
-    setRooms((prev) =>
-      prev.map((room) => {
-        const isMatch =
-          room.roomNumber.toLowerCase() === roomNumber.toLowerCase() ||
-          room.title.toLowerCase().includes(roomNumber.toLowerCase())
-        if (isMatch) {
-          matchedId = room.id
-          return {
-            ...room,
-            status: 'rented' as RoomStatus,
-            tenantName: tenantName || 'Khách thuê',
-            tenantPhone: tenantPhone || '',
-          }
-        }
-        return room
-      })
+    const matched = findRoomForHouse(roomNumber, houseName)
+    if (!matched) return
+    const matchedId = matched.id
+    const cleanPhone = tenantPhone?.trim() ? tenantPhone.trim() : undefined
+
+    setAllRooms((prev) =>
+      prev.map((room) =>
+        room.id === matchedId
+          ? {
+              ...room,
+              status: 'rented' as RoomStatus,
+              tenantName: tenantName || 'Khách thuê',
+              tenantPhone: cleanPhone,
+            }
+          : room
+      )
     )
 
-    if (matchedId) {
-      try {
-        await mobileRoomApi.updateRoom(matchedId, {
-          status: 'rented',
-          tenantName,
-          tenantPhone,
-        })
-      } catch (e: any) {
-        console.log('Mobile occupyRoom sync error:', e.message)
-      }
+    try {
+      await mobileRoomApi.updateRoom(matchedId, { status: 'rented' })
+    } catch (e: any) {
+      console.log('Mobile occupyRoom sync error:', e.message)
     }
   }
 
   const vacateRoom = async (roomNumber: string, houseName?: string) => {
-    let matchedId = ''
-    setRooms((prev) =>
-      prev.map((room) => {
-        const isMatch =
-          room.roomNumber.toLowerCase() === roomNumber.toLowerCase() ||
-          room.title.toLowerCase().includes(roomNumber.toLowerCase())
-        if (isMatch) {
-          matchedId = room.id
-          return {
-            ...room,
-            status: 'available' as RoomStatus,
-            tenantName: undefined,
-            tenantPhone: undefined,
-          }
-        }
-        return room
-      })
+    const matched = findRoomForHouse(roomNumber, houseName)
+    if (!matched) return
+    const matchedId = matched.id
+
+    setAllRooms((prev) =>
+      prev.map((room) =>
+        room.id === matchedId
+          ? {
+              ...room,
+              status: 'available' as RoomStatus,
+              tenantName: undefined,
+              tenantPhone: undefined,
+            }
+          : room
+      )
     )
 
-    if (matchedId) {
-      try {
-        await mobileRoomApi.updateRoom(matchedId, {
-          status: 'available',
-          tenantName: null,
-          tenantPhone: null,
-        })
-      } catch (e: any) {
-        console.log('Mobile vacateRoom sync error:', e.message)
-      }
+    try {
+      await mobileRoomApi.updateRoom(matchedId, { status: 'available' })
+    } catch (e: any) {
+      console.log('Mobile vacateRoom sync error:', e.message)
     }
   }
 
@@ -299,9 +473,19 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
     <RoomContext.Provider
       value={{
         rooms,
+        allRooms,
         branches,
+        activeHouseId: effectiveHouseId,
+        activeHouse,
+        hasLoadedHouses,
+        needsHouseSelection,
         isLoading,
-        refreshRooms,
+        selectHouse,
+        dismissHouseSelection,
+        addHouse,
+        updateHouse,
+        deleteHouse,
+        refreshRooms: () => refreshRooms(effectiveHouseId || undefined),
         getRoomsByOwner,
         addRoom,
         updateRoom,

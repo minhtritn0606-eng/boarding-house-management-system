@@ -136,6 +136,9 @@ async function register(req, res) {
       token,
     });
   } catch (error) {
+    if (error && (error.code === 'ER_DUP_ENTRY' || error.errno === 1062)) {
+      return res.status(409).json({ message: 'Email này đã được sử dụng. Vui lòng chọn email khác' });
+    }
     console.error('Register error:', error);
     return res.status(500).json({ message: 'Đăng ký tài khoản thất bại', error: error.message });
   }
@@ -162,7 +165,13 @@ async function login(req, res) {
       } catch (e) {}
     }
 
-    if (!passwordMatches && storedHash && storedHash === password) {
+    // Chỉ cho phép đối chiếu mật khẩu plain-text cho dữ liệu cũ khi bật rõ biến môi trường ALLOW_PLAINTEXT_PASSWORD=true
+    if (
+      !passwordMatches &&
+      process.env.ALLOW_PLAINTEXT_PASSWORD === 'true' &&
+      storedHash &&
+      storedHash === password
+    ) {
       passwordMatches = true;
     }
 
@@ -351,17 +360,10 @@ async function resetPassword(req, res) {
 
     const pool = await getPool();
     const newHashedPassword = await bcrypt.hash(newPassword, 10);
-    try {
-      await pool.query(
-        'UPDATE users SET password_hash = ?, password = ? WHERE email = ?',
-        [newHashedPassword, newHashedPassword, rawEmail]
-      );
-    } catch {
-      await pool.query(
-        'UPDATE users SET password_hash = ? WHERE email = ?',
-        [newHashedPassword, rawEmail]
-      );
-    }
+    await pool.query(
+      'UPDATE users SET password_hash = ? WHERE LOWER(email) = ?',
+      [newHashedPassword, rawEmail]
+    );
 
     // Xóa mã OTP ngay sau khi sử dụng thành công
     passwordResetOtpStore.delete(rawEmail);

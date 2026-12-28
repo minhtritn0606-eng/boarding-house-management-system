@@ -35,9 +35,10 @@ const DEFAULT_AMENITIES = [
 ]
 
 const DEFAULT_ROOM_TYPES = [
-  { code: 'private', name: 'Phòng đơn', description: 'Phòng khép kín riêng tư cho 1-2 người, WC riêng' },
-  { code: 'shared', name: 'Phòng đôi / Ở ghép', description: 'Dành cho 2+ người hoặc tìm bạn ở ghép' },
-  { code: 'studio', name: 'Căn hộ / Studio', description: 'Full nội thất, có bếp và không gian riêng' },
+  { code: 'private', name: 'Phòng trọ', description: 'Phòng trọ khép kín tiêu chuẩn' },
+  { code: 'studio', name: 'Căn hộ mini', description: 'Căn hộ mini đầy đủ nội thất' },
+  { code: 'house', name: 'Nhà nguyên căn', description: 'Nhà nguyên căn cho gia đình hoặc nhóm' },
+  { code: 'shared', name: 'Phòng ở ghép', description: 'Phòng ở ghép tiết kiệm cho sinh viên' },
 ]
 
 export default function CreateRoomPage() {
@@ -210,7 +211,7 @@ export default function CreateRoomPage() {
     }
 
     if (!roomType) {
-      setError('Vui lòng chọn loại phòng (Phòng đơn, Phòng đôi hoặc Căn hộ mini / Studio)')
+      setError('Vui lòng chọn loại phòng phù hợp')
       return
     }
 

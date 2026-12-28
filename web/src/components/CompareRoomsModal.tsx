@@ -2,19 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useRooms } from '../context/RoomContext'
 import { useSavedRooms } from '../context/SavedRoomsContext'
-
-function getRoomTypeLabel(type?: string) {
-  switch (type) {
-    case 'private':
-      return 'Phòng đơn'
-    case 'shared':
-      return 'Phòng đôi / Ở ghép'
-    case 'studio':
-      return 'Studio / Căn hộ mini'
-    default:
-      return type || 'Phòng trọ'
-  }
-}
+import { resolveRoomTypeLabel, useRoomTypes } from '../utils/roomTypes'
 
 export function CompareFloatingBar() {
   const { rooms } = useRooms()
@@ -70,6 +58,7 @@ export function CompareFloatingBar() {
 export default function CompareRoomsModal() {
   const { rooms } = useRooms()
   const { compareIds, isCompareOpen, closeCompare, removeCompare } = useSavedRooms()
+  const roomTypes = useRoomTypes()
 
   useEffect(() => {
     if (!isCompareOpen) return
@@ -177,7 +166,7 @@ export default function CompareRoomsModal() {
               <tr>
                 <td className="compare-row-label">Loại phòng</td>
                 {selectedRooms.map((room) => (
-                  <td key={room.id}>{getRoomTypeLabel(room.roomType)}</td>
+                  <td key={room.id}>{resolveRoomTypeLabel(room.roomType, roomTypes)}</td>
                 ))}
               </tr>
               <tr>

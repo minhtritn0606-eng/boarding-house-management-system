@@ -49,13 +49,22 @@ async function createBill(data) {
     targetRoomId = Number(data.roomId);
   } else if (data.roomNumber) {
     const cleanNum = String(data.roomNumber).replace(/[^\d]/g, '');
+    const houseFilterSql = data.boardingHouseId ? 'AND h.id = ?' : '';
+    const roomParams = [
+      data.landlordId || 1,
+      data.landlordId || 1,
+      ...(data.boardingHouseId ? [Number(data.boardingHouseId)] : []),
+      `%${String(data.roomNumber).toLowerCase()}%`,
+      cleanNum || 0,
+    ];
     const [matchingRooms] = await pool.query(
       `SELECT r.id FROM rooms r
        LEFT JOIN boarding_houses h ON r.boarding_house_id = h.id
        WHERE (h.landlord_id = ? OR ? IS NULL)
+         ${houseFilterSql}
          AND (LOWER(r.title) LIKE ? OR r.id = ?)
        LIMIT 1`,
-      [data.landlordId || 1, data.landlordId || 1, `%${String(data.roomNumber).toLowerCase()}%`, cleanNum || 0]
+      roomParams
     );
     if (matchingRooms.length > 0) {
       targetRoomId = matchingRooms[0].id;
@@ -84,14 +93,25 @@ async function createBill(data) {
     }
   }
 
-  // Fallback to existing first room/tenant if none matched
-  if (!targetRoomId) {
-    const [firstRoom] = await pool.query('SELECT id FROM rooms LIMIT 1');
-    targetRoomId = firstRoom.length > 0 ? firstRoom[0].id : 101;
+  // Fallback trong phạm vi đúng chủ trọ (không bao giờ gán nhầm phòng/khách của chủ trọ khác)
+  if (!targetRoomId && data.landlordId) {
+    const fallbackParams = [Number(data.landlordId)];
+    let fallbackSql =
+      'SELECT r.id FROM rooms r JOIN boarding_houses h ON r.boarding_house_id = h.id WHERE h.landlord_id = ?';
+    if (data.boardingHouseId) {
+      fallbackSql += ' AND h.id = ?';
+      fallbackParams.push(Number(data.boardingHouseId));
+    }
+    fallbackSql += ' ORDER BY r.id ASC LIMIT 1';
+    const [firstRoom] = await pool.query(fallbackSql, fallbackParams);
+    if (firstRoom.length > 0) targetRoomId = firstRoom[0].id;
   }
-  if (!targetTenantId) {
-    const [firstTenant] = await pool.query('SELECT id FROM tenants LIMIT 1');
-    targetTenantId = firstTenant.length > 0 ? firstTenant[0].id : 1;
+  if (!targetTenantId && data.landlordId) {
+    const [firstTenant] = await pool.query(
+      'SELECT id FROM tenants WHERE landlord_id = ? ORDER BY id ASC LIMIT 1',
+      [Number(data.landlordId)]
+    );
+    if (firstTenant.length > 0) targetTenantId = firstTenant[0].id;
   }
 
   let monthVal = data.month;
@@ -160,7 +180,7 @@ async function findBillById(id) {
   const [rows] = await pool.query(
     `SELECT b.*, 
             r.title AS room_title, r.price AS room_price,
-            h.name AS house_name, h.address AS house_address,
+            h.id AS boarding_house_id, h.name AS house_name, h.address AS house_address,
             t.full_name AS tenant_name, t.phone AS tenant_phone
      FROM utility_bills b
      LEFT JOIN rooms r ON b.room_id = r.id
@@ -180,7 +200,7 @@ async function listBills(filters = {}) {
   let query = `
     SELECT b.*, 
            r.title AS room_title, r.price AS room_price,
-           h.name AS house_name, h.address AS house_address,
+           h.id AS boarding_house_id, h.name AS house_name, h.address AS house_address,
            t.full_name AS tenant_name, t.phone AS tenant_phone
     FROM utility_bills b
     LEFT JOIN rooms r ON b.room_id = r.id
@@ -244,6 +264,7 @@ function formatBillRow(row) {
     roomId: row.room_id,
     roomNumber: roomNum,
     roomTitle: row.room_title || '',
+    boardingHouseId: row.boarding_house_id != null ? String(row.boarding_house_id) : undefined,
     houseName: row.house_name || '',
     tenantName: row.tenant_name || 'Khách thuê',
     tenantPhone: row.tenant_phone || '0905 888 999',
@@ -286,19 +307,85 @@ async function updateBill(id, updates) {
     values.push(updates.status);
     if (updates.status === 'paid') {
       fields.push('paid_at = CURRENT_TIMESTAMP');
+    } else {
+      fields.push('paid_at = NULL');
     }
   }
-  if (updates.paymentMethod) {
+  if (updates.paymentMethod !== undefined) {
     fields.push('payment_method = ?');
-    values.push(updates.paymentMethod);
+    values.push(updates.paymentMethod || null);
+  }
+  if (updates.roomFee !== undefined) {
+    fields.push('room_fee = ?');
+    values.push(Number(updates.roomFee) || 0);
+  }
+  if (updates.oldElectricMeter !== undefined) {
+    fields.push('old_electric_meter = ?');
+    values.push(Number(updates.oldElectricMeter) || 0);
+  }
+  if (updates.newElectricMeter !== undefined) {
+    fields.push('new_electric_meter = ?');
+    values.push(Number(updates.newElectricMeter) || 0);
+  }
+  if (updates.electricityUnits !== undefined || updates.electricUsage !== undefined) {
+    fields.push('electricity_units = ?');
+    values.push(Number(updates.electricityUnits ?? updates.electricUsage) || 0);
+  }
+  if (updates.electricRate !== undefined) {
+    fields.push('electric_rate = ?');
+    values.push(Number(updates.electricRate) || 0);
+  }
+  if (updates.electricityAmount !== undefined || updates.electricAmount !== undefined) {
+    fields.push('electricity_amount = ?');
+    values.push(Number(updates.electricityAmount ?? updates.electricAmount) || 0);
+  }
+  if (updates.oldWaterMeter !== undefined) {
+    fields.push('old_water_meter = ?');
+    values.push(Number(updates.oldWaterMeter) || 0);
+  }
+  if (updates.newWaterMeter !== undefined) {
+    fields.push('new_water_meter = ?');
+    values.push(Number(updates.newWaterMeter) || 0);
+  }
+  if (updates.waterUnits !== undefined || updates.waterUsage !== undefined) {
+    fields.push('water_units = ?');
+    values.push(Number(updates.waterUnits ?? updates.waterUsage) || 0);
+  }
+  if (updates.waterRate !== undefined) {
+    fields.push('water_rate = ?');
+    values.push(Number(updates.waterRate) || 0);
+  }
+  if (updates.waterAmount !== undefined) {
+    fields.push('water_amount = ?');
+    values.push(Number(updates.waterAmount) || 0);
+  }
+  if (updates.internetFee !== undefined) {
+    fields.push('internet_fee = ?');
+    values.push(Number(updates.internetFee) || 0);
+  }
+  if (updates.trashFee !== undefined) {
+    fields.push('trash_fee = ?');
+    values.push(Number(updates.trashFee) || 0);
+  }
+  if (updates.otherFee !== undefined) {
+    fields.push('other_fee = ?');
+    values.push(Number(updates.otherFee) || 0);
+  }
+  if (updates.otherFeeNote !== undefined) {
+    fields.push('other_fee_note = ?');
+    values.push(updates.otherFeeNote || null);
+  }
+  if (updates.dueDate !== undefined) {
+    fields.push('due_date = ?');
+    values.push(updates.dueDate || null);
   }
   if (updates.totalAmount !== undefined) {
     fields.push('total_amount = ?');
-    values.push(updates.totalAmount);
+    values.push(Number(updates.totalAmount) || 0);
   }
   if (updates.note !== undefined) {
     fields.push('note = ?');
-    values.push(updates.note);
+    values.push(updates.note || null);
   }
 
   if (fields.length > 0) {

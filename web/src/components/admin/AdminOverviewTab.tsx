@@ -23,10 +23,15 @@ export default function AdminOverviewTab({
   const totalRooms = Number(stats?.rooms.total_rooms || 0)
   const rentedRooms = Number(stats?.rooms.rented_rooms || 0)
   const availableRooms = Number(stats?.rooms.available_rooms || 0)
+  const maintenanceRooms = Math.max(0, totalRooms - rentedRooms - availableRooms)
   const totalPosts = Number(stats?.posts?.total_posts ?? stats?.rooms.total_rooms ?? 0)
   const approvedPosts = Number(analytics?.postStatusBreakdown?.approved ?? stats?.posts?.active_posts ?? 0)
-  const pendingPosts = Number(analytics?.postStatusBreakdown?.pending ?? stats?.posts?.pending_posts ?? 0)
+  const pendingOnlyPosts = Number(analytics?.postStatusBreakdown?.pending ?? 0)
   const needsReviewPosts = Number(analytics?.postStatusBreakdown?.needs_review ?? 0)
+  const totalPendingReviewPosts =
+    analytics?.postStatusBreakdown != null
+      ? pendingOnlyPosts + needsReviewPosts
+      : Number(stats?.posts?.pending_posts ?? 0)
   const rejectedPosts = Number(analytics?.postStatusBreakdown?.rejected ?? stats?.posts?.rejected_posts ?? 0)
   const aiFlaggedPosts = Number(stats?.posts?.ai_flagged_posts || 0)
 
@@ -62,14 +67,14 @@ export default function AdminOverviewTab({
     { label: 'Tổng chủ trọ', value: totalLandlords, sub: `Cơ sở: ${stats?.houses.total_houses || 0} dãy`, tab: 'houses', color: '#0284c7' },
     { label: 'Tổng phòng trọ', value: totalRooms, sub: `Giá TB: ${formatVND(stats?.rooms.average_price)}`, tab: 'houses', color: '#4f46e5' },
     { label: 'Tổng bài đăng', value: totalPosts, sub: `Cần xem xét: ${needsReviewPosts}`, tab: 'rooms', color: '#0f172a', preset: { roomStatus: 'all', roomAiStatus: 'all' } },
-    { label: 'Bài đăng chờ duyệt', value: pendingPosts, sub: 'Đang chờ kiểm tra', tab: 'rooms', color: pendingPosts > 0 ? '#d97706' : '#0f172a', preset: { roomStatus: 'pending', roomAiStatus: 'all' } },
+    { label: 'Bài đăng chờ duyệt', value: totalPendingReviewPosts, sub: 'Đang chờ kiểm tra', tab: 'rooms', color: totalPendingReviewPosts > 0 ? '#d97706' : '#0f172a', preset: { roomStatus: 'pending', roomAiStatus: 'all' } },
     { label: 'Bài đăng đã duyệt', value: approvedPosts, sub: 'Đang hiển thị công khai', tab: 'rooms', color: '#059669', preset: { roomStatus: 'active', roomAiStatus: 'all' } },
     { label: 'Bài đăng bị từ chối', value: rejectedPosts, sub: 'Vi phạm / không hợp lệ', tab: 'rooms', color: rejectedPosts > 0 ? '#dc2626' : '#0f172a', preset: { roomStatus: 'rejected', roomAiStatus: 'all' } },
     { label: 'Bài đăng cảnh báo', value: aiFlaggedPosts, sub: 'Giá / ảnh / spam bất thường', tab: 'rooms', color: aiFlaggedPosts > 0 ? '#d97706' : '#059669', preset: { roomStatus: 'all', roomAiStatus: 'pending_review' } },
   ]
 
   const approvedPct = totalPosts > 0 ? Math.round((approvedPosts / totalPosts) * 100) : 0
-  const reviewPct = totalPosts > 0 ? Math.round(((pendingPosts + needsReviewPosts) / totalPosts) * 100) : 0
+  const reviewPct = totalPosts > 0 ? Math.round((totalPendingReviewPosts / totalPosts) * 100) : 0
   const rejectedPct = totalPosts > 0 ? Math.round((rejectedPosts / totalPosts) * 100) : 0
   const otherPostsPct = Math.max(0, 100 - approvedPct - reviewPct - rejectedPct)
 
@@ -299,7 +304,7 @@ export default function AdminOverviewTab({
             <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
               <div style={{ position: 'relative', width: '84px', height: '84px', flexShrink: 0 }}>
                 <svg width="84" height="84" viewBox="0 0 88 88">
-                  <circle cx="44" cy="44" r={radius} fill="none" stroke="#dbeafe" strokeWidth="10" />
+                  <circle cx="44" cy="44" r={radius} fill="none" stroke="#d1fae5" strokeWidth="10" />
                   <circle
                     cx="44"
                     cy="44"
@@ -333,6 +338,15 @@ export default function AdminOverviewTab({
                   </span>
                   <strong style={{ color: '#059669' }}>{availableRooms} phòng</strong>
                 </div>
+                {maintenanceRooms > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ color: '#64748b', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: '#94a3b8' }} />
+                      Bảo trì
+                    </span>
+                    <strong style={{ color: '#475569' }}>{maintenanceRooms} phòng</strong>
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: '#64748b' }}>Tổng phòng</span>
                   <strong style={{ color: '#0f172a' }}>{totalRooms} phòng</strong>

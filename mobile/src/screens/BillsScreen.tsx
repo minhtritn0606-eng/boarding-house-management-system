@@ -50,10 +50,10 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     refreshBills,
   } = useBills()
   const { tenants } = useTenants()
-  const { rooms, branches, getRoomsByOwner } = useRooms()
+  const { rooms, activeHouse, activeHouseId, getRoomsByOwner } = useRooms()
 
-  const houseName = branches?.[0]?.name || rooms?.[0]?.houseName || 'Dãy trọ chính'
-  const houseAddress = branches?.[0]?.address || 'TP. Đà Nẵng'
+  const houseName = activeHouse?.name || rooms?.[0]?.houseName || 'Dãy trọ chính'
+  const houseAddress = activeHouse?.address || 'TP. Đà Nẵng'
 
   // Báo cáo Thu - Chi Bảng tính Excel
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
@@ -89,6 +89,15 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   useEffect(() => {
     setCurrentPage(1)
   }, [selectedMonth, selectedYear, filterStatus, searchQuery])
+
+  // Reset bộ lọc & danh sách chốt điện nước cục bộ khi chuyển dãy trọ
+  useEffect(() => {
+    setFilterStatus('all')
+    setSearchQuery('')
+    setExpandedBillIds({})
+    setBatchRooms([])
+    setCurrentPage(1)
+  }, [activeHouseId])
 
   const toggleExpandBill = (id: string) => {
     setExpandedBillIds((prev) => ({
@@ -149,6 +158,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
 
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false)
   const [isAiMeterScanOpen, setIsAiMeterScanOpen] = useState(false)
+  const [reopenBatchAfterScan, setReopenBatchAfterScan] = useState(false)
   const [batchMonth, setBatchMonth] = useState(currentMonth)
   const [batchYear, setBatchYear] = useState(currentYear)
   const [batchRooms, setBatchRooms] = useState<BatchRoomItem[]>([])
@@ -439,14 +449,26 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
         setFormNote('')
         setIsModalOpen(true)
       } else if (initialAction.action === 'filterUnpaid') {
+        setSearchQuery('')
         setFilterStatus('unpaid')
+        if (selectedMonth !== 'all') {
+          const hasUnpaidInCurrent = bills.some(
+            (b) =>
+              b.month === selectedMonth &&
+              b.year === selectedYear &&
+              (b.status === 'unpaid' || b.status === 'overdue')
+          )
+          if (!hasUnpaidInCurrent) {
+            setSelectedMonth('all')
+          }
+        }
       }
     }
   }, [initialAction])
 
   // Format currency
   const formatVND = (num: number) => {
-    return num.toLocaleString('vi-VN') + ' đ'
+    return (Number(num) || 0).toLocaleString('vi-VN') + ' đ'
   }
 
   // Filter bills
@@ -457,14 +479,16 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     if (b.year !== selectedYear) {
       return false
     }
-    if (filterStatus !== 'all' && b.status !== filterStatus) {
+    if (filterStatus === 'unpaid') {
+      if (b.status !== 'unpaid' && b.status !== 'overdue') return false
+    } else if (filterStatus !== 'all' && b.status !== filterStatus) {
       return false
     }
     if (searchQuery.trim() !== '') {
       const q = searchQuery.toLowerCase()
-      const matchRoom = b.roomNumber.toLowerCase().includes(q)
-      const matchName = b.tenantName.toLowerCase().includes(q)
-      const matchPhone = b.tenantPhone.includes(q)
+      const matchRoom = (b.roomNumber || '').toLowerCase().includes(q)
+      const matchName = (b.tenantName || '').toLowerCase().includes(q)
+      const matchPhone = (b.tenantPhone || '').includes(q)
       if (!matchRoom && !matchName && !matchPhone) return false
     }
     return true
@@ -651,7 +675,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   }
 
   // Save bill
-  const handleSaveBill = () => {
+  const handleSaveBill = async () => {
     if (editingBill?.status === 'paid') {
       showToast('Hóa đơn đã thanh toán không thể chỉnh sửa!')
       return
@@ -730,15 +754,18 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       note: formNote.trim() || undefined,
     }
 
-    if (editingBill) {
-      updateBill(editingBill.id, payload)
-      showToast('Đã cập nhật hóa đơn thành công')
-    } else {
-      addBill(payload)
-      showToast('Đã tạo hóa đơn mới thành công')
+    try {
+      if (editingBill) {
+        await updateBill(editingBill.id, payload)
+        showToast('Đã cập nhật hóa đơn thành công')
+      } else {
+        await addBill(payload)
+        showToast('Đã tạo hóa đơn mới thành công')
+      }
+      setIsModalOpen(false)
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể lưu hóa đơn. Vui lòng thử lại!')
     }
-
-    setIsModalOpen(false)
   }
 
   // Mở modal thu tiền đồng bộ
@@ -749,11 +776,17 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   }
 
   // Thực hiện thu tiền
-  const handleExecuteCollect = () => {
+  const handleExecuteCollect = async () => {
     if (!collectingBill) return
-    markAsPaid(collectingBill.id, collectPaymentMethod)
+    const targetBill = collectingBill
+    const method = collectPaymentMethod
     setIsCollectModalOpen(false)
-    showToast(`Đã thu ${formatVND(collectingBill.totalAmount)} (${collectPaymentMethod === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'}) - ${collectingBill.roomNumber}`)
+    try {
+      await markAsPaid(targetBill.id, method)
+      showToast(`Đã thu ${formatVND(targetBill.totalAmount)} (${method === 'cash' ? 'Tiền mặt' : 'Chuyển khoản'}) - ${targetBill.roomNumber}`)
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể cập nhật trạng thái thanh toán!')
+    }
   }
 
   // Mở Popup mã VietQR động
@@ -810,7 +843,7 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   // Dự phòng chia sẻ hóa đơn dạng văn bản thuần
   const handleShareBillText = async (bill: BillItem) => {
     const roomClean = bill.roomNumber.replace(/[^\d]/g, '') || '101'
-    let paymentCode = `HD${roomClean}T${bill.month}`
+    let paymentCode = `HD${roomClean}T${bill.month}B${bill.id}`
     let qrSection = ''
 
     try {
@@ -836,7 +869,7 @@ Khách thuê: ${bill.tenantName}
 ${waterShareLine}
 - Internet: ${formatVND(bill.internetFee)}
 - Rác: ${formatVND(bill.trashFee)}
-${bill.otherFee ? `- Phụ phí: ${formatVND(bill.otherFee)} (${bill.otherFeeNote})\n` : ''}TỔNG CỘNG: ${formatVND(bill.totalAmount)}
+${bill.otherFee ? `- Phụ phí: ${formatVND(bill.otherFee)}${bill.otherFeeNote ? ` (${bill.otherFeeNote})` : ''}\n` : ''}TỔNG CỘNG: ${formatVND(bill.totalAmount)}
 Hạn đóng tiền: ${bill.dueDate}${qrSection}`
 
     Share.share({
@@ -1121,7 +1154,11 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
         {/* Bills List */}
         {filteredBills.length === 0 ? (
           <View style={styles.emptyBox}>
-            <Text style={styles.emptyTitle}>Chưa có hóa đơn cho tháng {selectedMonth}/{selectedYear}</Text>
+            <Text style={styles.emptyTitle}>
+              {selectedMonth === 'all'
+                ? `Chưa có hóa đơn cho năm ${selectedYear}`
+                : `Chưa có hóa đơn cho tháng ${selectedMonth}/${selectedYear}`}
+            </Text>
             <Text style={styles.emptyDesc}>Chọn "+ Lập hóa đơn" để tạo phiếu thu điện nước cho các phòng.</Text>
           </View>
         ) : (
@@ -1859,9 +1896,16 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                     style={styles.qrImage}
                     resizeMode="contain"
                   />
+                ) : isLoadingQr ? (
+                  <View style={styles.qrLoadingBox}>
+                    <ActivityIndicator size="small" color="#2563eb" style={{ marginBottom: 8 }} />
+                    <Text style={{ fontSize: 13, color: '#64748b' }}>Đang nạp mã QR...</Text>
+                  </View>
                 ) : (
                   <View style={styles.qrLoadingBox}>
-                    <Text style={{ fontSize: 13, color: '#64748b' }}>Đang nạp mã QR...</Text>
+                    <Text style={{ fontSize: 13, color: '#475569', textAlign: 'center', paddingHorizontal: 14, lineHeight: 19 }}>
+                      Chưa cấu hình tài khoản ngân hàng cho dãy trọ này. Vào Cài đặt → Tài khoản ngân hàng để thiết lập VietQR.
+                    </Text>
                   </View>
                 )}
               </View>
@@ -1891,7 +1935,8 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                   <Text style={styles.qrInfoLabel}>Nội dung chuyển khoản:</Text>
                   <View style={styles.qrCodePill}>
                     <Text style={styles.qrCodePillText}>
-                      {qrInfo?.paymentCode || `HD${qrModalBill?.roomNumber.replace(/[^\d]/g, '')}T${qrModalBill?.month}`}
+                      {qrInfo?.paymentCode ||
+                        `HD${qrModalBill?.roomNumber.replace(/[^\d]/g, '')}T${qrModalBill?.month}B${qrModalBill?.id}`}
                     </Text>
                   </View>
                 </View>
@@ -1915,7 +1960,13 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
 
               <TouchableOpacity
                 style={styles.qrShareBtn}
-                onPress={() => qrModalBill && handleShareBill(qrModalBill)}
+                onPress={() => {
+                  if (!qrModalBill) return
+                  const target = qrModalBill
+                  // Đóng QR modal trước khi mở BillReceiptImageModal (tránh chồng 2 Modal trên iOS)
+                  setIsQrModalOpen(false)
+                  setTimeout(() => handleShareBill(target), 80)
+                }}
                 activeOpacity={0.8}
               >
                 <Text style={styles.qrShareBtnText}>Gửi bill & QR</Text>
@@ -2051,7 +2102,12 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                   </Text>
                 </View>
                 <TouchableOpacity
-                  onPress={() => setIsAiMeterScanOpen(true)}
+                  onPress={() => {
+                    // Đóng Batch Modal trước khi mở BatchMeterScanModal để không chồng 2 Modal trên iOS
+                    setReopenBatchAfterScan(true)
+                    setIsBatchModalOpen(false)
+                    setTimeout(() => setIsAiMeterScanOpen(true), 80)
+                  }}
                   style={{
                     backgroundColor: '#eff6ff',
                     borderWidth: 1,
@@ -2433,7 +2489,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
         onClose={() => setIsBatchSendModalOpen(false)}
         onOpenReceiptImage={(bill) => {
           setIsBatchSendModalOpen(false)
-          setReceiptBill(bill)
+          setTimeout(() => setReceiptBill(bill), 80)
         }}
         onShowToast={showToast}
       />
@@ -2447,7 +2503,13 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
             roomNumber: r.roomNumber,
             oldElectric: r.oldElectric,
           }))}
-        onClose={() => setIsAiMeterScanOpen(false)}
+        onClose={() => {
+          setIsAiMeterScanOpen(false)
+          if (reopenBatchAfterScan) {
+            setReopenBatchAfterScan(false)
+            setTimeout(() => setIsBatchModalOpen(true), 80)
+          }
+        }}
         onApplyReadings={(entries) => {
           const mapById = new Map(entries.map((e) => [String(e.roomId), e.newElectric]))
           setBatchRooms((prev) =>

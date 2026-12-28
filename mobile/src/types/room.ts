@@ -4,6 +4,7 @@ export type RoomType = string
 
 export interface MobileRoom {
   id: string
+  boardingHouseId?: string
   houseName: string
   roomNumber: string
   title: string
@@ -28,5 +29,8 @@ export interface HouseBranch {
   id: string
   name: string
   address: string
+  city?: string
+  district?: string
+  description?: string
   totalRooms: number
 }

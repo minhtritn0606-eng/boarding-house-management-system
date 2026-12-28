@@ -3,6 +3,7 @@ import type { Room } from '../types/room'
 import { useSavedRooms } from '../context/SavedRoomsContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
+import { resolveRoomTypeLabel, useRoomTypes } from '../utils/roomTypes'
 
 interface RoomCardProps {
   room: Room
@@ -12,6 +13,7 @@ export default function RoomCard({ room }: RoomCardProps) {
   const { isSaved, toggleSave, isCompared, toggleCompare } = useSavedRooms()
   const { user, isAuthenticated } = useAuth()
   const { showToast } = useToast()
+  const roomTypes = useRoomTypes()
   const isAdmin = isAuthenticated && user?.role === 'admin'
   const saved = isSaved(room.id)
   const compared = isCompared(room.id)
@@ -56,18 +58,7 @@ export default function RoomCard({ room }: RoomCardProps) {
   const displayedAmenities = room.amenities?.slice(0, 3) || []
   const remainingCount = (room.amenities?.length || 0) - displayedAmenities.length
 
-  const getRoomTypeLabel = (type: string) => {
-    switch (type) {
-      case 'private':
-        return 'Phòng đơn'
-      case 'shared':
-        return 'Phòng đôi'
-      case 'studio':
-        return 'Studio'
-      default:
-        return type
-    }
-  }
+  const getRoomTypeLabel = (type: string) => resolveRoomTypeLabel(type, roomTypes)
 
   // Định dạng địa chỉ kèm Quận/Huyện: "Số nhà/tên đường, Quận/Huyện" (VD: "26 Lê Trung Đình, Ngũ Hành Sơn")
   const getDisplayAddress = () => {

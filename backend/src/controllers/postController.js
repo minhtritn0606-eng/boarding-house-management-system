@@ -12,7 +12,8 @@ const { moderatePost } = require('../services/aiModeratorService');
 const { createNotification, getLandlordUserIdByPostId } = require('../models/notificationModel');
 const { listAllAmenities } = require('../models/amenityModel');
 const { checkPostOwnership } = require('../utils/ownershipHelper');
-const { resolveValidUser } = require('../utils/userResolver');
+const { resolveValidUser, ensureLandlordRecord } = require('../utils/userResolver');
+const { extractDaNangDistrict } = require('../utils/districtHelper');
 
 async function createPostHandler(req, res) {
   try {
@@ -44,40 +45,51 @@ async function createPostHandler(req, res) {
 
     // Xác định User ID hợp lệ tồn tại trong CSDL để không vi phạm ràng buộc khóa ngoại fk_landlords_user
     const currentUser = await resolveValidUser(pool, req.user);
+    if (!currentUser) {
+      return res.status(401).json({ message: 'Tài khoản không tồn tại hoặc phiên đăng nhập đã hết hạn' });
+    }
     const userId = currentUser.id;
 
     // Lấy thông tin số điện thoại và tên người liên hệ chính xác
     let resolvedPhone = contactPhone || contact || currentUser.phone || req.user?.phone || '0905888999';
     let resolvedName = contactName || ownerName || currentUser.full_name || req.user?.fullName || 'Chủ trọ';
 
-    // 1. Tìm hoặc tạo hồ sơ landlord cho user này
-    let landlordId;
-    const [landlords] = await pool.query('SELECT id FROM landlords WHERE user_id = ?', [userId]);
-    if (landlords.length > 0) {
-      landlordId = landlords[0].id;
-    } else {
-      const [lRes] = await pool.query(
-        'INSERT INTO landlords (user_id, company_name, address) VALUES (?, ?, ?)',
-        [userId, resolvedName || 'Chủ trọ', address || 'TP. Đà Nẵng']
-      );
-      landlordId = lRes.insertId;
-    }
+    const userRole = currentUser.role || req.user?.role || 'landlord';
+    const resolvedDistrict = district || extractDaNangDistrict(address);
 
-    // 2. Tìm hoặc liên kết boarding_house
-    let targetHouseId = boardingHouseId ? Number(boardingHouseId) : null;
-    if (!targetHouseId) {
-      const [existingHouses] = await pool.query(
-        'SELECT id FROM boarding_houses WHERE landlord_id = ? LIMIT 1',
-        [landlordId]
-      );
-      if (existingHouses.length > 0) {
-        targetHouseId = existingHouses[0].id;
-      } else {
-        const [hRes] = await pool.query(
-          'INSERT INTO boarding_houses (landlord_id, name, address, city, district, latitude, longitude) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [landlordId, `Nhà trọ ${address.slice(0, 30)}`, address, city || 'Đà Nẵng', district || 'Liên Chiểu', latitude || null, longitude || null]
+    // 1. Tìm hoặc tạo hồ sơ landlord (gốc sở hữu bài đăng, chống trùng lặp)
+    const landlordId = await ensureLandlordRecord(pool, {
+      userId,
+      companyName: resolvedName || 'Chủ trọ',
+      address: address || 'TP. Đà Nẵng',
+    });
+
+    // 2. Liên kết boarding_house: chỉ gắn/tạo cơ sở trọ cho vai trò landlord (poster không tạo cơ sở trọ ảo)
+    let targetHouseId = null;
+    if (userRole !== 'poster') {
+      if (boardingHouseId) {
+        const [ownedHouses] = await pool.query(
+          'SELECT id FROM boarding_houses WHERE id = ? AND landlord_id = ? LIMIT 1',
+          [Number(boardingHouseId), landlordId]
         );
-        targetHouseId = hRes.insertId;
+        if (ownedHouses.length > 0) {
+          targetHouseId = ownedHouses[0].id;
+        }
+      }
+      if (!targetHouseId) {
+        const [existingHouses] = await pool.query(
+          'SELECT id FROM boarding_houses WHERE landlord_id = ? ORDER BY id ASC LIMIT 1',
+          [landlordId]
+        );
+        if (existingHouses.length > 0) {
+          targetHouseId = existingHouses[0].id;
+        } else {
+          const [hRes] = await pool.query(
+            'INSERT INTO boarding_houses (landlord_id, name, address, city, district, latitude, longitude) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [landlordId, `Nhà trọ ${address.slice(0, 30)}`, address, city || 'Đà Nẵng', resolvedDistrict, latitude || null, longitude || null]
+          );
+          targetHouseId = hRes.insertId;
+        }
       }
     }
 
@@ -498,9 +510,10 @@ async function listRoomTypesHandler(req, res) {
               description: r.description || '',
             }))
         : [
-            { id: 1, code: 'private', name: 'Phòng đơn', description: 'Phòng khép kín riêng tư cho 1-2 người, WC riêng' },
-            { id: 2, code: 'shared', name: 'Phòng đôi / Ở ghép', description: 'Dành cho 2+ người hoặc tìm bạn ở ghép' },
-            { id: 3, code: 'studio', name: 'Căn hộ / Studio', description: 'Full nội thất, có bếp và không gian riêng' },
+            { id: 1, code: 'private', name: 'Phòng trọ', description: 'Phòng trọ khép kín tiêu chuẩn' },
+            { id: 2, code: 'studio', name: 'Căn hộ mini', description: 'Căn hộ mini đầy đủ nội thất' },
+            { id: 3, code: 'house', name: 'Nhà nguyên căn', description: 'Nhà nguyên căn cho gia đình hoặc nhóm' },
+            { id: 4, code: 'shared', name: 'Phòng ở ghép', description: 'Phòng ở ghép tiết kiệm cho sinh viên' },
           ];
     return res.json({ roomTypes });
   } catch (err) {

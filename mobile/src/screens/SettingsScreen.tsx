@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Clipboard from 'expo-clipboard'
 import ConfirmModal from '../components/ConfirmModal'
 import InAppToast from '../components/InAppToast'
+import HouseSwitcherModal from '../components/HouseSwitcherModal'
 import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
 import { useBills } from '../context/BillContext'
@@ -30,12 +31,13 @@ type ModalType = 'none' | 'account' | 'house' | 'banking' | 'notification' | 'ap
 
 export default function SettingsScreen({ onNavigateTab, onNavigateBack }: SettingsScreenProps) {
   const { user, logout, updateProfile } = useAuth()
-  const { rooms, branches, refreshRooms } = useRooms()
+  const { rooms, branches, activeHouse, updateHouse, deleteHouse, refreshRooms } = useRooms()
   const { utilitySettings, updateUtilitySettings } = useBills()
   const { notificationPrefs, updateNotificationPrefs } = useNotifications()
 
   // Modal State
   const [activeModal, setActiveModal] = useState<ModalType>('none')
+  const [isHouseSwitcherOpen, setIsHouseSwitcherOpen] = useState(false)
 
   // In-app Confirm Modal State
   const [confirmConfig, setConfirmConfig] = useState<{
@@ -82,8 +84,8 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
     }
   }
 
-  // 2. Thông tin cơ sở trọ (Đồng bộ trực tiếp từ bảng boarding_houses trong MySQL)
-  const primaryHouse = branches.length > 0 ? branches[0] : null
+  // 2. Thông tin cơ sở trọ (Đồng bộ trực tiếp theo dãy trọ đang mở activeHouse)
+  const primaryHouse = activeHouse || (branches.length > 0 ? branches[0] : null)
   const defaultHouseName = primaryHouse?.name || rooms.find((r) => r.houseName && r.houseName !== 'Dãy trọ chính')?.houseName || rooms[0]?.houseName || 'Dãy trọ chính'
   const defaultHouseAddress = primaryHouse?.address || 'TP. Đà Nẵng'
 
@@ -92,12 +94,12 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
 
   useEffect(() => {
     if (primaryHouse) {
-      if (primaryHouse.name) setHouseName(primaryHouse.name)
-      if (primaryHouse.address) setHouseAddress(primaryHouse.address)
+      setHouseName(primaryHouse.name || 'Dãy trọ chính')
+      setHouseAddress(primaryHouse.address || 'TP. Đà Nẵng')
     } else if (rooms.length > 0 && rooms[0]?.houseName) {
       setHouseName(rooms[0].houseName)
     }
-  }, [primaryHouse, rooms])
+  }, [primaryHouse?.id, primaryHouse?.name, primaryHouse?.address])
 
   // 3. Cấu hình đơn giá dịch vụ & hạn thanh toán dãy trọ
   const [settingElectricRate, setSettingElectricRate] = useState(String(utilitySettings.electricRate))
@@ -125,22 +127,38 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
   const [webhookSecret, setWebhookSecret] = useState('')
   const [isSavingBanking, setIsSavingBanking] = useState(false)
 
-  // Tải cài đặt ngân hàng thực tế từ database theo nhà trọ của chủ trọ đang đăng nhập
-  const activeHouseId = Number(primaryHouse?.id) || 1
-  const webhookPath = `/api/payments/webhook/${activeHouseId}`
+  // Tải cài đặt ngân hàng thực tế từ database theo dãy trọ đang mở
+  const activeHouseId = Number(primaryHouse?.id) || null
+  const webhookPath = activeHouseId
+    ? `/api/payments/webhook/${activeHouseId}`
+    : '/api/payments/webhook/{houseId}'
 
   useEffect(() => {
+    let cancelled = false
+    setBankName('')
+    setBankAccount('')
+    setBankAccountHolder('')
+    setWebhookSecret('')
+    if (!activeHouseId) return
     mobilePaymentApi.getHouseBanking(activeHouseId).then((res) => {
+      if (cancelled) return
       if (res?.settings) {
-        if (res.settings.bankName) setBankName(res.settings.bankName)
-        if (res.settings.bankAccount) setBankAccount(res.settings.bankAccount)
-        if (res.settings.bankHolderName) setBankAccountHolder(res.settings.bankHolderName)
+        setBankName(res.settings.bankName || '')
+        setBankAccount(res.settings.bankAccount || '')
+        setBankAccountHolder(res.settings.bankHolderName || '')
         setWebhookSecret(res.settings.webhookSecret || '')
       }
     }).catch(() => { })
+    return () => {
+      cancelled = true
+    }
   }, [activeHouseId])
 
   const handleSaveBanking = async () => {
+    if (!activeHouseId) {
+      showToast('Chưa xác định dãy trọ để lưu cấu hình ngân hàng!')
+      return
+    }
     if (!bankAccount.trim()) {
       showToast('Vui lòng nhập số tài khoản ngân hàng!')
       return
@@ -207,6 +225,9 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
 
   const handleCloseModal = () => {
     setActiveModal('none')
+    setOldPassword('')
+    setNewPassword('')
+    setConfirmPassword('')
   }
 
   const handleOpenUtilitiesModal = () => {
@@ -271,21 +292,53 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
       return
     }
 
+    if (!primaryHouse?.id) {
+      showToast('Chưa xác định dãy trọ để cập nhật!')
+      return
+    }
+
     setIsSavingHouse(true)
     try {
-      const targetHouseId = primaryHouse?.id ? Number(primaryHouse.id) : 1
-      await mobileHouseApi.updateHouse(targetHouseId, {
+      const res = await updateHouse(String(primaryHouse.id), {
         name: houseName.trim(),
         address: houseAddress.trim(),
       })
-      if (refreshRooms) await refreshRooms()
-      showToast('Đã cập nhật thông tin nhà trọ!')
-      setActiveModal('none')
-    } catch (err: any) {
-      showToast(err?.message || 'Không thể cập nhật thông tin nhà trọ.')
+      if (res.success) {
+        showToast('Đã cập nhật thông tin nhà trọ!')
+        setActiveModal('none')
+      } else {
+        showToast(res.error || 'Không thể cập nhật thông tin nhà trọ.')
+      }
     } finally {
       setIsSavingHouse(false)
     }
+  }
+
+  const handleConfirmDeleteHouse = () => {
+    if (!primaryHouse) return
+    const targetHouse = primaryHouse
+    // Đóng modal thông tin nhà trọ trước khi mở ConfirmModal (tránh lỗi chồng 2 Modal trên iOS)
+    setActiveModal('none')
+    setTimeout(() => {
+      setConfirmConfig({
+        visible: true,
+        title: 'Xóa dãy trọ này?',
+        message: `Bạn có chắc chắn muốn xóa "${targetHouse.name}"?`,
+        subMessage: 'Chỉ có thể xóa khi dãy trọ không còn phòng đang cho thuê hoặc hợp đồng hiệu lực.',
+        confirmText: 'Xóa dãy trọ',
+        cancelText: 'Hủy',
+        variant: 'danger',
+        onConfirm: async () => {
+          setConfirmConfig(null)
+          const res = await deleteHouse(targetHouse.id)
+          if (res.success) {
+            showToast('Đã xóa dãy trọ thành công')
+          } else {
+            showToast(res.error || 'Không thể xóa dãy trọ này')
+          }
+        },
+      })
+    }, 80)
   }
 
   const handleSaveModal = (msg: string) => {
@@ -400,12 +453,32 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         <View style={styles.groupCard}>
           <TouchableOpacity
             style={styles.settingRow}
+            onPress={() => setIsHouseSwitcherOpen(true)}
+            activeOpacity={0.7}
+          >
+            <View style={styles.rowLeft}>
+              <Text style={styles.rowTitle}>Chuyển dãy trọ</Text>
+              <Text style={styles.rowSub}>
+                {primaryHouse?.name || 'Dãy trọ chính'} · {branches.length > 1 ? `${branches.length} cơ sở` : 'Thêm / chuyển cơ sở'}
+              </Text>
+            </View>
+            <Text style={styles.chevronIcon}>›</Text>
+          </TouchableOpacity>
+
+          <View style={styles.rowDivider} />
+
+          <TouchableOpacity
+            style={styles.settingRow}
             onPress={() => setActiveModal('house')}
             activeOpacity={0.7}
           >
             <View style={styles.rowLeft}>
               <Text style={styles.rowTitle}>Thông tin nhà trọ</Text>
-
+              {primaryHouse?.name ? (
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  {primaryHouse.name}
+                </Text>
+              ) : null}
             </View>
             <Text style={styles.chevronIcon}>›</Text>
           </TouchableOpacity>
@@ -557,7 +630,10 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
 
               <TouchableOpacity
                 style={styles.linkButton}
-                onPress={() => setActiveModal('password')}
+                onPress={() => {
+                  setActiveModal('none')
+                  setTimeout(() => setActiveModal('password'), 80)
+                }}
               >
                 <Text style={styles.linkButtonText}>Đổi mật khẩu tài khoản</Text>
               </TouchableOpacity>
@@ -615,8 +691,18 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
                 style={styles.formInput}
                 value={houseAddress}
                 onChangeText={setHouseAddress}
-                placeholder="VD: 123 Đường số 8, Linh Xuân, TP. Thủ Đức"
+                placeholder="VD: 123 Nguyễn Lương Bằng, Liên Chiểu, Đà Nẵng"
               />
+
+              {branches.length >= 2 && primaryHouse && (
+                <TouchableOpacity
+                  style={styles.dangerLinkBtn}
+                  onPress={handleConfirmDeleteHouse}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.dangerLinkBtnText}>Xóa dãy trọ này</Text>
+                </TouchableOpacity>
+              )}
 
             </ScrollView>
 
@@ -1221,6 +1307,15 @@ export default function SettingsScreen({ onNavigateTab, onNavigateBack }: Settin
         </SafeAreaView>
       </Modal>
 
+      {/* Modal Chuyển dãy trọ / Thêm dãy trọ mới */}
+      <HouseSwitcherModal
+        visible={isHouseSwitcherOpen}
+        mode="switch"
+        onClose={() => setIsHouseSwitcherOpen(false)}
+        onSwitched={(houseName) => showToast(`Đã chuyển sang ${houseName}`)}
+        onCreated={(houseName) => showToast(`Đã thêm và chuyển sang ${houseName}`)}
+      />
+
       {/* Reusable In-App Confirm Modal */}
       {confirmConfig && (
         <ConfirmModal
@@ -1246,6 +1341,25 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#0f172a',
+  },
+  rowSub: {
+    fontSize: 12,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  dangerLinkBtn: {
+    marginTop: 14,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#fecaca',
+    backgroundColor: '#fef2f2',
+    alignItems: 'center',
+  },
+  dangerLinkBtnText: {
+    color: '#b91c1c',
+    fontSize: 13,
+    fontWeight: '600',
   },
   header: {
     backgroundColor: '#0f172a',

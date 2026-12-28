@@ -69,8 +69,10 @@ function formatPayloadSize(bytes: number): string {
 }
 
 async function prepareMeterPhoto(asset: ImagePicker.ImagePickerAsset): Promise<QueuedPhoto | null> {
+  let context: ReturnType<typeof ImageManipulator.manipulate> | null = null
+  let rendered: Awaited<ReturnType<ReturnType<typeof ImageManipulator.manipulate>['renderAsync']>> | null = null
   try {
-    const context = ImageManipulator.manipulate(asset.uri)
+    context = ImageManipulator.manipulate(asset.uri)
     const width = Number(asset.width) || 0
     const height = Number(asset.height) || 0
 
@@ -86,7 +88,7 @@ async function prepareMeterPhoto(asset: ImagePicker.ImagePickerAsset): Promise<Q
       context.resize({ width: MAX_IMAGE_LONG_EDGE })
     }
 
-    const rendered = await context.renderAsync()
+    rendered = await context.renderAsync()
     const saved = await rendered.saveAsync({
       compress: JPEG_COMPRESS_QUALITY,
       format: SaveFormat.JPEG,
@@ -104,6 +106,14 @@ async function prepareMeterPhoto(asset: ImagePicker.ImagePickerAsset): Promise<Q
     }
   } catch {
     // Fallback sang base64 gốc nếu thiết bị không hỗ trợ xử lý nén ảnh
+  } finally {
+    // Giải phóng native bitmap handle ngay lập tức để tránh rò rỉ RAM (OOM) khi quét batch 20–30 ảnh
+    try {
+      rendered?.release?.()
+    } catch { }
+    try {
+      context?.release?.()
+    } catch { }
   }
 
   if (!asset.base64) return null
@@ -417,7 +427,9 @@ export default function BatchMeterScanModal({
                 return (
                   <View key={row.index} style={styles.reviewCard}>
                     <View style={styles.reviewTop}>
-                      <Image source={{ uri: row.photoUri }} style={styles.reviewPhoto} />
+                      {Boolean(row.photoUri) && (
+                        <Image source={{ uri: row.photoUri }} style={styles.reviewPhoto} />
+                      )}
                       <View style={{ flex: 1 }}>
                         <View style={styles.reviewBadgeRow}>
                           <Text style={styles.reviewIndex}>Ảnh #{row.index + 1}</Text>
@@ -428,7 +440,7 @@ export default function BatchMeterScanModal({
                           )}
                         </View>
 
-                        {(row.roomCrop || row.meterCrop) && (
+                        {Boolean(row.roomCrop || row.meterCrop) && (
                           <View style={styles.cropRow}>
                             {row.roomCrop ? (
                               <Image source={{ uri: row.roomCrop }} style={styles.cropImg} />
@@ -443,6 +455,9 @@ export default function BatchMeterScanModal({
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.roomChipScroll}>
                           {rooms.map((r) => {
                             const active = String(r.id) === String(row.selectedRoomId)
+                            const chipLabel = /^P\./i.test(String(r.roomNumber || '').trim())
+                              ? r.roomNumber
+                              : `P.${r.roomNumber}`
                             return (
                               <TouchableOpacity
                                 key={String(r.id)}
@@ -450,7 +465,7 @@ export default function BatchMeterScanModal({
                                 onPress={() => updateRowRoom(row.index, r.id)}
                               >
                                 <Text style={[styles.roomChipText, active && styles.roomChipTextActive]}>
-                                  P.{r.roomNumber}
+                                  {chipLabel}
                                 </Text>
                               </TouchableOpacity>
                             )

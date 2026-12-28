@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react'
 import type { Tenant, ContractStatus, Roommate } from '../types/tenant'
 import { mobileTenantApi } from '../services/api'
 import { useAuth } from './AuthContext'
@@ -6,6 +6,7 @@ import { useRooms, parseRoomNumber } from './RoomContext'
 
 interface TenantContextType {
   tenants: Tenant[]
+  allTenants: Tenant[]
   isLoading: boolean
   refreshTenants: () => Promise<void>
   addTenant: (tenant: Omit<Tenant, 'id' | 'contractNumber'>) => Promise<void>
@@ -21,9 +22,22 @@ const TenantContext = createContext<TenantContextType | undefined>(undefined)
 
 export function TenantProvider({ children }: { children: React.ReactNode }) {
   const { user, isAuthenticated } = useAuth()
-  const { rooms, occupyRoom, vacateRoom } = useRooms()
-  const [tenants, setTenants] = useState<Tenant[]>([])
+  const { rooms, allRooms, branches, activeHouseId, activeHouse, occupyRoom, vacateRoom } = useRooms()
+  const [allTenants, setAllTenants] = useState<Tenant[]>([])
   const [isLoading, setIsLoading] = useState(false)
+
+  const tenants = useMemo(() => {
+    if (!activeHouseId || !activeHouse) return allTenants
+    const activeRoomIds = new Set(rooms.map((r) => String(r.id)))
+    return allTenants.filter((t) => {
+      if (t.boardingHouseId) return String(t.boardingHouseId) === String(activeHouseId)
+      if (t.roomId && activeRoomIds.has(String(t.roomId))) return true
+      if (t.houseName && activeHouse.name) {
+        return t.houseName.trim().toLowerCase() === activeHouse.name.trim().toLowerCase()
+      }
+      return branches.length <= 1
+    })
+  }, [allTenants, activeHouseId, activeHouse, rooms, branches.length])
 
   const refreshTenants = async () => {
     setIsLoading(true)
@@ -32,7 +46,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       if (res && Array.isArray(res.tenants)) {
         const mapped: Tenant[] = res.tenants.map((t: any) => {
           let resolvedRoomNum = t.roomNumber || ''
-          const matchedRoom = rooms.find((r) => String(r.id) === String(t.roomId))
+          const matchedRoom = allRooms.find((r) => String(r.id) === String(t.roomId))
           if (matchedRoom) {
             resolvedRoomNum = matchedRoom.roomNumber
           } else if (t.roomTitle) {
@@ -53,6 +67,12 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             roomId: String(t.roomId || t.id),
             roomNumber: resolvedRoomNum || t.roomNumber || `P.${t.id}`,
             roomTitle: t.roomTitle || (matchedRoom ? matchedRoom.title : ''),
+            boardingHouseId:
+              t.boardingHouseId != null
+                ? String(t.boardingHouseId)
+                : t.boarding_house_id != null
+                  ? String(t.boarding_house_id)
+                  : matchedRoom?.boardingHouseId,
             houseName: t.houseName || (matchedRoom ? matchedRoom.houseName : 'Nhà trọ'),
             rentStartDate: t.rentStartDate || '2026-01-01',
             rentEndDate: t.rentEndDate || '2026-12-31',
@@ -65,13 +85,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
             roommates: Array.isArray(t.roommates) ? t.roommates : [],
           }
         })
-        setTenants(mapped)
+        setAllTenants(mapped)
       } else {
-        setTenants([])
+        setAllTenants([])
       }
     } catch (e: any) {
       console.log('Mobile tenant fetch error:', e.message)
-      setTenants([])
+      setAllTenants([])
     } finally {
       setIsLoading(false)
     }
@@ -79,7 +99,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isAuthenticated) {
-      setTenants([])
+      setAllTenants([])
       return
     }
     refreshTenants()
@@ -91,6 +111,16 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   }
 
   const addTenant = async (tenantData: Omit<Tenant, 'id' | 'contractNumber'>) => {
+    const matchedRoom = rooms.find(
+      (r) =>
+        (tenantData.roomId && String(r.id) === String(tenantData.roomId)) ||
+        (tenantData.roomNumber &&
+          r.roomNumber.toLowerCase() === tenantData.roomNumber.toLowerCase())
+    )
+    const resolvedRoomId = matchedRoom?.id || tenantData.roomId
+    const resolvedHouseId =
+      tenantData.boardingHouseId || matchedRoom?.boardingHouseId || activeHouseId || undefined
+
     // Tự động đồng bộ sang Phòng trọ tương ứng -> Đã thuê
     if (tenantData.roomNumber) {
       await occupyRoom(tenantData.roomNumber, tenantData.houseName, tenantData.name, tenantData.phone)
@@ -107,8 +137,10 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         hometown: tenantData.hometown,
         job: tenantData.job,
         note: tenantData.notes,
-        roomId: tenantData.roomId,
+        roomId: resolvedRoomId,
         roomNumber: tenantData.roomNumber,
+        boardingHouseId:
+          resolvedHouseId && !isNaN(Number(resolvedHouseId)) ? Number(resolvedHouseId) : undefined,
         rentStartDate: tenantData.rentStartDate,
         rentEndDate: tenantData.rentEndDate,
         deposit: tenantData.deposit,
@@ -116,26 +148,35 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         roommates: tenantData.roommates || [],
       })
       if (res && res.tenant) {
-        setTenants((prev) => [res.tenant, ...prev])
+        const createdTenant: Tenant = {
+          ...res.tenant,
+          boardingHouseId: res.tenant.boardingHouseId
+            ? String(res.tenant.boardingHouseId)
+            : resolvedHouseId,
+        }
+        setAllTenants((prev) => [createdTenant, ...prev])
         return
       }
     } catch (e: any) {
       console.log('Mobile create tenant error:', e.message)
     }
 
-    const nextSeq = tenants.length + 1
+    const nextSeq = allTenants.length + 1
     const newTenant: Tenant = {
       ...tenantData,
+      roomId: resolvedRoomId || tenantData.roomId,
+      boardingHouseId: resolvedHouseId,
+      houseName: activeHouse?.name || tenantData.houseName,
       roommates: tenantData.roommates || [],
       id: `tenant_${Date.now()}`,
       contractNumber: `HD-2026-${String(nextSeq).padStart(3, '0')}`,
     }
-    setTenants((prev) => [newTenant, ...prev])
+    setAllTenants((prev) => [newTenant, ...prev])
   }
 
   const updateTenant = async (id: string, updatedData: Partial<Tenant>) => {
-    const target = tenants.find((t) => t.id === id)
-    setTenants((prev) =>
+    const target = allTenants.find((t) => t.id === id)
+    setAllTenants((prev) =>
       prev.map((item) => (item.id === id ? { ...item, ...updatedData } : item))
     )
 
@@ -150,6 +191,8 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         note: updatedData.notes,
         roomId: updatedData.roomId,
         roomNumber: updatedData.roomNumber,
+        boardingHouseId:
+          updatedData.boardingHouseId || target?.boardingHouseId || activeHouseId || undefined,
         status: updatedData.status,
         roommates: updatedData.roommates,
         deposit: updatedData.deposit,
@@ -159,7 +202,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       })
 
       if (res && res.tenant) {
-        setTenants((prev) =>
+        setAllTenants((prev) =>
           prev.map((item) =>
             item.id === id
               ? {
@@ -167,6 +210,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
                   ...updatedData,
                   contractNumber: res.tenant.contractNumber || item.contractNumber,
                   roomId: res.tenant.roomId ? String(res.tenant.roomId) : item.roomId,
+                  boardingHouseId: res.tenant.boardingHouseId
+                    ? String(res.tenant.boardingHouseId)
+                    : item.boardingHouseId,
                   status: res.tenant.status === 'active' ? 'active' : (res.tenant.status || item.status),
                 }
               : item
@@ -191,7 +237,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   }
 
   const addRoommate = async (tenantId: string, roommateData: Omit<Roommate, 'id'>) => {
-    const target = tenants.find((t) => t.id === tenantId)
+    const target = allTenants.find((t) => t.id === tenantId)
     if (!target) return
 
     const newRoommate: Roommate = {
@@ -204,7 +250,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   }
 
   const removeRoommate = async (tenantId: string, roommateId: string) => {
-    const target = tenants.find((t) => t.id === tenantId)
+    const target = allTenants.find((t) => t.id === tenantId)
     if (!target) return
 
     const updatedRoommates = (target.roommates || []).filter((r) => r.id !== roommateId)
@@ -212,9 +258,9 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   }
 
   const deleteTenant = async (id: string) => {
-    const target = tenants.find((t) => t.id === id)
+    const target = allTenants.find((t) => t.id === id)
     // 1. Cập nhật state local ngay lập tức để thẻ biến mất chỉ sau 1 lần bấm
-    setTenants((prev) => prev.filter((item) => item.id !== id))
+    setAllTenants((prev) => prev.filter((item) => item.id !== id))
 
     // 2. Gửi lệnh xóa lên database backend
     try {
@@ -230,15 +276,23 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
   }
 
   const updateContractStatus = async (id: string, status: ContractStatus) => {
-    const target = tenants.find((t) => t.id === id)
+    const target = allTenants.find((t) => t.id === id)
     if (target && (status === 'terminated' || status === 'expired') && target.roomNumber) {
       await vacateRoom(target.roomNumber, target.houseName)
     } else if (target && status === 'active' && target.roomNumber) {
       await occupyRoom(target.roomNumber, target.houseName, target.name, target.phone)
     }
 
-    setTenants((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status } : item))
+    setAllTenants((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              status,
+              ...(status === 'terminated' ? { roommates: [] } : {}),
+            }
+          : item
+      )
     )
 
     try {
@@ -252,6 +306,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
     <TenantContext.Provider
       value={{
         tenants,
+        allTenants,
         isLoading,
         refreshTenants,
         addTenant,

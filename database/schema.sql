@@ -70,6 +70,7 @@ CREATE TABLE landlords (
     identity_number VARCHAR(50) DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_landlords_user_id (user_id),
     CONSTRAINT fk_landlords_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB AUTO_INCREMENT=200001 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -281,13 +282,16 @@ CREATE TABLE viewing_requests (
 CREATE TABLE notifications (
     id BIGINT PRIMARY KEY AUTO_INCREMENT,
     user_id BIGINT NOT NULL,
+    boarding_house_id BIGINT DEFAULT NULL,
     title VARCHAR(150) NOT NULL,
     message TEXT NOT NULL,
     type VARCHAR(50) DEFAULT 'system',
     link VARCHAR(255) DEFAULT NULL,
     is_read BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    INDEX idx_notifications_house (boarding_house_id),
+    CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_notifications_house FOREIGN KEY (boarding_house_id) REFERENCES boarding_houses(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 2.13. BẢNG DANH MỤC TIỆN ÍCH CHUẨN (amenities - Chuẩn hóa 1NF)
@@ -382,10 +386,10 @@ CREATE TABLE house_utility_settings (
 CREATE TABLE house_banking_settings (
     id INT AUTO_INCREMENT PRIMARY KEY,
     house_id BIGINT NOT NULL UNIQUE,
-    bank_bin VARCHAR(20) DEFAULT '970422',
-    bank_name VARCHAR(100) DEFAULT 'MB Bank',
-    bank_account VARCHAR(50) DEFAULT '0905888999',
-    bank_holder_name VARCHAR(150) DEFAULT 'TRAN VAN NAM',
+    bank_bin VARCHAR(20) DEFAULT '',
+    bank_name VARCHAR(100) DEFAULT '',
+    bank_account VARCHAR(50) DEFAULT '',
+    bank_holder_name VARCHAR(150) DEFAULT '',
     webhook_secret VARCHAR(120) DEFAULT NULL,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_banking_settings_house FOREIGN KEY (house_id) REFERENCES boarding_houses(id) ON DELETE CASCADE

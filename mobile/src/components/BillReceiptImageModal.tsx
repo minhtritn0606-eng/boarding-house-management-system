@@ -61,7 +61,7 @@ export default function BillReceiptImageModal({
 
     let active = true
     const roomClean = bill.roomNumber.replace(/[^\d]/g, '') || '101'
-    const defaultCode = `HD${roomClean}T${bill.month}`
+    const defaultCode = `HD${roomClean}T${bill.month}B${bill.id}`
 
     const loadQr = async () => {
       setIsLoadingQr(true)
@@ -401,10 +401,10 @@ export default function BillReceiptImageModal({
             <TouchableOpacity
               style={[
                 styles.shareImageBtn,
-                (isCapturing || (!isPaid && isLoadingQr)) && { opacity: 0.65 },
+                (isCapturing || (!isPaid && (isLoadingQr || !isQrImageReady))) && { opacity: 0.65 },
               ]}
               onPress={handleShareAsImage}
-              disabled={isCapturing || (!isPaid && isLoadingQr)}
+              disabled={isCapturing || (!isPaid && (isLoadingQr || !isQrImageReady))}
               activeOpacity={0.8}
             >
               {isCapturing ? (

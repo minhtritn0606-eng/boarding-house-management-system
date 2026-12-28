@@ -15,6 +15,7 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useNotifications } from '../context/NotificationContext'
+import { useRooms } from '../context/RoomContext'
 import type { AppNotification } from '../services/api'
 import type { TabType } from './BottomTabBar'
 
@@ -103,6 +104,7 @@ function resolveNavigationTarget(item: AppNotification): NavigationTarget | null
 interface SwipeableRowProps {
   item: AppNotification
   meta: { label: string; badgeStyle: any; textStyle: any }
+  showHouseTag?: boolean
   onPress: (item: AppNotification) => void
   onDelete: (id: number | string) => void
 }
@@ -110,7 +112,7 @@ interface SwipeableRowProps {
 const ACTION_WIDTH = 78
 const FULL_SWIPE_THRESHOLD = 135
 
-function SwipeableNotificationRow({ item, meta, onPress, onDelete }: SwipeableRowProps) {
+function SwipeableNotificationRow({ item, meta, showHouseTag, onPress, onDelete }: SwipeableRowProps) {
   const translateX = useRef(new Animated.Value(0)).current
   const isOpenRef = useRef(false)
   const isUnread = !item.is_read
@@ -212,6 +214,13 @@ function SwipeableNotificationRow({ item, meta, onPress, onDelete }: SwipeableRo
                   {meta.label}
                 </Text>
               </View>
+              {showHouseTag && item.house_name ? (
+                <View style={styles.houseTagPill}>
+                  <Text style={styles.houseTagText} numberOfLines={1}>
+                    {item.house_name}
+                  </Text>
+                </View>
+              ) : null}
               {isUnread && <View style={styles.unreadDot} />}
             </View>
             <Text style={styles.timeText}>{formatRelativeTime(item.created_at)}</Text>
@@ -238,14 +247,19 @@ export default function NotificationsModal({
   const { width: screenWidth } = useWindowDimensions()
   const {
     notifications,
-    unreadCount,
+    allNotifications,
+    currentHouseUnreadCount,
+    allHousesUnreadCount,
     isLoading,
     refreshNotifications,
     markAsRead,
     markAllAsRead,
     deleteNotification,
   } = useNotifications()
+  const { branches, activeHouseId, activeHouse, selectHouse } = useRooms()
 
+  const isMultiHouse = branches.length >= 2
+  const [scopeMode, setScopeMode] = useState<'current' | 'all'>('current')
   const [activeFilter, setActiveFilter] = useState<FilterCategory>('all')
   const [selectedNotification, setSelectedNotification] = useState<AppNotification | null>(null)
   const slideAnim = useRef(new Animated.Value(0)).current
@@ -255,35 +269,47 @@ export default function NotificationsModal({
     if (!visible) {
       setSelectedNotification(null)
       slideAnim.setValue(0)
+    } else if (!isMultiHouse) {
+      setScopeMode('current')
     }
-  }, [visible, slideAnim])
+  }, [visible, isMultiHouse, slideAnim])
+
+  const scopedNotifications = useMemo(() => {
+    if (!isMultiHouse || scopeMode === 'current') return notifications
+    return allNotifications
+  }, [isMultiHouse, scopeMode, notifications, allNotifications])
+
+  const activeScopeUnreadCount =
+    !isMultiHouse || scopeMode === 'current' ? currentHouseUnreadCount : allHousesUnreadCount
 
   const filteredNotifications = useMemo(() => {
-    if (activeFilter === 'all') return notifications
+    if (activeFilter === 'all') return scopedNotifications
     if (activeFilter === 'appointment') {
-      return notifications.filter(
-        (n) => n.type === 'appointment' || n.title.toLowerCase().includes('lịch hẹn')
+      return scopedNotifications.filter(
+        (n) => n.type === 'appointment' || (n.title || '').toLowerCase().includes('lịch hẹn')
       )
     }
     if (activeFilter === 'bill') {
-      return notifications.filter(
-        (n) =>
+      return scopedNotifications.filter((n) => {
+        const t = (n.title || '').toLowerCase()
+        return (
           n.type === 'bill' ||
           n.type === 'payment' ||
-          n.title.toLowerCase().includes('hóa đơn') ||
-          n.title.toLowerCase().includes('quá hạn') ||
-          n.title.toLowerCase().includes('đến hạn') ||
-          n.title.toLowerCase().includes('thanh toán') ||
-          n.title.toLowerCase().includes('điện')
-      )
+          t.includes('hóa đơn') ||
+          t.includes('quá hạn') ||
+          t.includes('đến hạn') ||
+          t.includes('thanh toán') ||
+          t.includes('điện')
+        )
+      })
     }
     if (activeFilter === 'contract') {
-      return notifications.filter(
-        (n) => n.type === 'contract' || n.title.toLowerCase().includes('hợp đồng')
+      return scopedNotifications.filter(
+        (n) => n.type === 'contract' || (n.title || '').toLowerCase().includes('hợp đồng')
       )
     }
-    return notifications
-  }, [notifications, activeFilter])
+    return scopedNotifications
+  }, [scopedNotifications, activeFilter])
 
   const handleOpenDetail = (item: AppNotification) => {
     if (!item.is_read) {
@@ -318,6 +344,13 @@ export default function NotificationsModal({
   }
 
   const handleNavigateFromDetail = (target: NavigationTarget) => {
+    // Nếu thông báo thuộc dãy trọ khác dãy đang mở, tự động chuyển ngữ cảnh sang đúng dãy đó
+    if (
+      selectedNotification?.boarding_house_id != null &&
+      String(selectedNotification.boarding_house_id) !== String(activeHouseId)
+    ) {
+      selectHouse(String(selectedNotification.boarding_house_id))
+    }
     onClose()
     if (onNavigateTab) {
       onNavigateTab(target.tab, target.payload)
@@ -364,6 +397,11 @@ export default function NotificationsModal({
 
   const selectedMeta = selectedNotification ? getCategoryMeta(selectedNotification) : null
   const selectedNavTarget = selectedNotification ? resolveNavigationTarget(selectedNotification) : null
+  const isDifferentHouseSelected = Boolean(
+    selectedNotification?.boarding_house_id != null &&
+      activeHouseId != null &&
+      String(selectedNotification.boarding_house_id) !== String(activeHouseId)
+  )
 
   return (
     <Modal
@@ -391,18 +429,20 @@ export default function NotificationsModal({
               <View style={styles.header}>
                 <View style={styles.headerTitleGroup}>
                   <Text style={styles.headerTitle}>Thông báo</Text>
-                  <Text style={styles.headerSubtitle}>
-                    {unreadCount > 0
-                      ? `${unreadCount} thông báo mới chưa đọc`
-                      : 'Tất cả thông báo đã cập nhật'}
+                  <Text style={styles.headerSubtitle} numberOfLines={1}>
+                    {activeScopeUnreadCount > 0
+                      ? `${activeScopeUnreadCount} thông báo chưa đọc`
+                      : isMultiHouse && scopeMode === 'current' && activeHouse
+                        ? `Chung & ${activeHouse.name}`
+                        : 'Tất cả thông báo đã cập nhật'}
                   </Text>
                 </View>
 
                 <View style={styles.headerActionGroup}>
-                  {unreadCount > 0 && (
+                  {activeScopeUnreadCount > 0 && (
                     <TouchableOpacity
                       style={styles.markAllBtn}
-                      onPress={markAllAsRead}
+                      onPress={() => markAllAsRead(isMultiHouse ? scopeMode : 'all')}
                       activeOpacity={0.8}
                     >
                       <Text style={styles.markAllBtnText}>Đọc tất cả</Text>
@@ -417,6 +457,43 @@ export default function NotificationsModal({
                   </TouchableOpacity>
                 </View>
               </View>
+
+              {/* Phạm vi thông báo: chỉ hiển thị khi tài khoản có từ 2 dãy trọ trở lên */}
+              {isMultiHouse && (
+                <View style={styles.scopeBar}>
+                  <TouchableOpacity
+                    style={[styles.scopeTab, scopeMode === 'current' && styles.scopeTabActive]}
+                    onPress={() => setScopeMode('current')}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.scopeTabText,
+                        scopeMode === 'current' && styles.scopeTabTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Dãy hiện tại{currentHouseUnreadCount > 0 ? ` (${currentHouseUnreadCount})` : ''}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.scopeTab, scopeMode === 'all' && styles.scopeTabActive]}
+                    onPress={() => setScopeMode('all')}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.scopeTabText,
+                        scopeMode === 'all' && styles.scopeTabTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Tất cả dãy{allHousesUnreadCount > 0 ? ` (${allHousesUnreadCount})` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
 
               {/* Filter Bar */}
               <View style={styles.filterBar}>
@@ -477,6 +554,7 @@ export default function NotificationsModal({
                       key={String(item.id)}
                       item={item}
                       meta={getCategoryMeta(item)}
+                      showHouseTag={isMultiHouse}
                       onPress={handleOpenDetail}
                       onDelete={deleteNotification}
                     />
@@ -522,10 +600,19 @@ export default function NotificationsModal({
                 >
                   <View style={styles.detailCard}>
                     <View style={styles.detailMetaRow}>
-                      <View style={[styles.categoryBadge, selectedMeta.badgeStyle]}>
-                        <Text style={[styles.categoryBadgeText, selectedMeta.textStyle]}>
-                          {selectedMeta.label}
-                        </Text>
+                      <View style={styles.cardHeaderLeft}>
+                        <View style={[styles.categoryBadge, selectedMeta.badgeStyle]}>
+                          <Text style={[styles.categoryBadgeText, selectedMeta.textStyle]}>
+                            {selectedMeta.label}
+                          </Text>
+                        </View>
+                        {isMultiHouse && selectedNotification.house_name ? (
+                          <View style={styles.houseTagPill}>
+                            <Text style={styles.houseTagText} numberOfLines={1}>
+                              {selectedNotification.house_name}
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
                       <Text style={styles.detailTimeText}>
                         {formatFullDateTime(selectedNotification.created_at)}
@@ -539,7 +626,7 @@ export default function NotificationsModal({
                     <Text style={styles.detailMessage}>{selectedNotification.message}</Text>
                   </View>
 
-                  {/* Nút chuyển trang thông minh (chỉ hiển thị với thông báo có màn hình đích) */}
+                  {/* Nút chuyển trang thông minh (tự động chuyển sang đúng dãy trọ nếu khác dãy đang mở) */}
                   {selectedNavTarget && onNavigateTab && (
                     <TouchableOpacity
                       style={styles.detailPrimaryBtn}
@@ -547,7 +634,9 @@ export default function NotificationsModal({
                       activeOpacity={0.85}
                     >
                       <Text style={styles.detailPrimaryBtnText}>
-                        {selectedNavTarget.label} →
+                        {isDifferentHouseSelected
+                          ? `Chuyển sang ${selectedNotification.house_name || 'dãy này'} & ${selectedNavTarget.label.toLowerCase()} →`
+                          : `${selectedNavTarget.label} →`}
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -675,6 +764,52 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#2563eb',
+  },
+  scopeBar: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
+    marginTop: 10,
+    backgroundColor: '#e2e8f0',
+    borderRadius: 10,
+    padding: 3,
+  },
+  scopeTab: {
+    flex: 1,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    borderRadius: 8,
+  },
+  scopeTabActive: {
+    backgroundColor: '#ffffff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  scopeTabText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+  scopeTabTextActive: {
+    color: '#0f172a',
+    fontWeight: '700',
+  },
+  houseTagPill: {
+    maxWidth: 130,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  houseTagText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#475569',
   },
   filterBar: {
     flexDirection: 'row',

@@ -11,13 +11,15 @@ async function ensureNotificationsTable() {
     CREATE TABLE IF NOT EXISTS notifications (
       id BIGINT AUTO_INCREMENT PRIMARY KEY,
       user_id BIGINT NOT NULL,
+      boarding_house_id BIGINT DEFAULT NULL,
       title VARCHAR(150) NOT NULL,
       message TEXT NOT NULL,
       type VARCHAR(50) DEFAULT 'system',
       link VARCHAR(255) DEFAULT NULL,
       is_read BOOLEAN DEFAULT FALSE,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      INDEX idx_notifications_user_read (user_id, is_read)
+      INDEX idx_notifications_user_read (user_id, is_read),
+      INDEX idx_notifications_house (boarding_house_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
@@ -32,22 +34,40 @@ async function ensureNotificationsTable() {
   } catch (e) {
     // Column already exists
   }
+
+  try {
+    await pool.query(
+      `ALTER TABLE notifications ADD COLUMN boarding_house_id BIGINT DEFAULT NULL AFTER user_id`
+    );
+  } catch (e) {
+    // Column already exists
+  }
 }
 
 /**
- * Thêm một thông báo mới cho người dùng
+ * Thêm một thông báo mới cho người dùng (boardingHouseId = null là thông báo chung toàn tài khoản)
  */
-async function createNotification({ userId, title, message, type = 'system', link = null }) {
+async function createNotification({
+  userId,
+  title,
+  message,
+  type = 'system',
+  link = null,
+  boardingHouseId = null,
+}) {
   if (!userId || !title || !message) return null;
   try {
     await ensureNotificationsTable();
     const pool = await getPool();
+    const normalizedHouseId =
+      boardingHouseId != null && !isNaN(Number(boardingHouseId)) ? Number(boardingHouseId) : null;
     const [res] = await pool.query(
-      `INSERT INTO notifications (user_id, title, message, type, link, is_read) VALUES (?, ?, ?, ?, ?, FALSE)`,
-      [userId, title, message, type, link]
+      `INSERT INTO notifications (user_id, boarding_house_id, title, message, type, link, is_read) VALUES (?, ?, ?, ?, ?, ?, FALSE)`,
+      [userId, normalizedHouseId, title, message, type, link]
     );
     emitToUser(userId, 'notification', {
       id: res.insertId,
+      boardingHouseId: normalizedHouseId,
       title,
       message,
       type,
@@ -61,7 +81,7 @@ async function createNotification({ userId, title, message, type = 'system', lin
         return sendExpoPushMessages(tokens, {
           title,
           body: message,
-          data: { notificationId: res.insertId, type, link },
+          data: { notificationId: res.insertId, boardingHouseId: normalizedHouseId, type, link },
         });
       })
       .then((pushRes) => {
@@ -79,16 +99,18 @@ async function createNotification({ userId, title, message, type = 'system', lin
 }
 
 /**
- * Lấy danh sách thông báo của người dùng
+ * Lấy danh sách thông báo của người dùng (kèm thông tin dãy trọ nếu là thông báo riêng dãy)
  */
 async function getUserNotifications(userId, limit = 30) {
   await ensureNotificationsTable();
   const pool = await getPool();
   const [rows] = await pool.query(
-    `SELECT id, user_id, title, message, type, link, is_read, created_at 
-     FROM notifications 
-     WHERE user_id = ? 
-     ORDER BY created_at DESC 
+    `SELECT n.id, n.user_id, n.boarding_house_id, bh.name AS house_name,
+            n.title, n.message, n.type, n.link, n.is_read, n.created_at
+     FROM notifications n
+     LEFT JOIN boarding_houses bh ON n.boarding_house_id = bh.id
+     WHERE n.user_id = ?
+     ORDER BY n.created_at DESC
      LIMIT ?`,
     [userId, Number(limit)]
   );

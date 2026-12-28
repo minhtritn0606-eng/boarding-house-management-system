@@ -61,6 +61,7 @@ async function createTenant({
   roommates = [],
   roomId,
   roomNumber,
+  boardingHouseId,
   rentStartDate,
   rentEndDate,
   deposit,
@@ -107,13 +108,22 @@ async function createTenant({
     targetRoomId = Number(roomId);
   } else if (roomNumber) {
     const cleanNum = roomNumber.replace(/[^\d]/g, '');
+    const houseFilterSql = boardingHouseId ? 'AND h.id = ?' : '';
+    const roomQueryParams = [
+      landlordId,
+      landlordId,
+      ...(boardingHouseId ? [Number(boardingHouseId)] : []),
+      `%${roomNumber.toLowerCase()}%`,
+      cleanNum || 0,
+    ];
     const [matchingRooms] = await pool.query(
       `SELECT r.id FROM rooms r
        LEFT JOIN boarding_houses h ON r.boarding_house_id = h.id
        WHERE (h.landlord_id = ? OR ? IS NULL)
+         ${houseFilterSql}
          AND (LOWER(r.title) LIKE ? OR r.id = ?)
        LIMIT 1`,
-      [landlordId, landlordId, `%${roomNumber.toLowerCase()}%`, cleanNum || 0]
+      roomQueryParams
     );
     if (matchingRooms.length > 0) {
       targetRoomId = matchingRooms[0].id;
@@ -171,7 +181,7 @@ async function findTenantById(id) {
     `SELECT t.*, 
             c.contract_number, c.start_date, c.end_date, c.deposit_amount, c.rent_amount, c.status AS contract_status,
             r.id AS room_id, r.title AS room_title, r.price AS room_price,
-            h.name AS house_name, h.address AS house_address
+            h.id AS boarding_house_id, h.name AS house_name, h.address AS house_address
      FROM tenants t
      LEFT JOIN (
        SELECT c1.*
@@ -205,7 +215,7 @@ async function listTenants(filters = {}) {
     SELECT t.*, 
            c.contract_number, c.start_date, c.end_date, c.deposit_amount, c.rent_amount, c.status AS contract_status,
            r.id AS room_id, r.title AS room_title, r.price AS room_price,
-           h.name AS house_name, h.address AS house_address
+           h.id AS boarding_house_id, h.name AS house_name, h.address AS house_address
     FROM tenants t
     LEFT JOIN (
       SELECT c1.*
@@ -310,6 +320,7 @@ function formatTenantRow(row) {
     roomId: row.room_id ? String(row.room_id) : `room_${row.id}`,
     roomNumber: roomNum,
     roomTitle: row.room_title || '',
+    boardingHouseId: row.boarding_house_id != null ? String(row.boarding_house_id) : undefined,
     houseName: row.house_name || '',
     rentStartDate: row.start_date ? new Date(row.start_date).toISOString().split('T')[0] : '2026-01-01',
     rentEndDate: row.end_date ? new Date(row.end_date).toISOString().split('T')[0] : '2026-12-31',
@@ -389,9 +400,25 @@ async function updateTenant(id, updates) {
       targetRoomId = Number(updates.roomId);
     } else if (updates.roomNumber) {
       const cleanNum = updates.roomNumber.replace(/[^\d]/g, '');
+      const [tenantOwnerRows] = await pool.query('SELECT landlord_id FROM tenants WHERE id = ? LIMIT 1', [id]);
+      const tenantLandlordId = tenantOwnerRows[0]?.landlord_id || null;
+      const whereParts = ['(LOWER(r.title) LIKE ? OR r.id = ?)'];
+      const queryParams = [`%${updates.roomNumber.toLowerCase()}%`, cleanNum || 0];
+      if (tenantLandlordId) {
+        whereParts.push('h.landlord_id = ?');
+        queryParams.push(tenantLandlordId);
+      }
+      if (updates.boardingHouseId && !isNaN(Number(updates.boardingHouseId))) {
+        whereParts.push('h.id = ?');
+        queryParams.push(Number(updates.boardingHouseId));
+      }
       const [matchingRooms] = await pool.query(
-        `SELECT r.id FROM rooms r WHERE LOWER(r.title) LIKE ? OR r.id = ? LIMIT 1`,
-        [`%${updates.roomNumber.toLowerCase()}%`, cleanNum || 0]
+        `SELECT r.id
+         FROM rooms r
+         LEFT JOIN boarding_houses h ON r.boarding_house_id = h.id
+         WHERE ${whereParts.join(' AND ')}
+         LIMIT 1`,
+        queryParams
       );
       if (matchingRooms.length > 0) {
         targetRoomId = matchingRooms[0].id;

@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo } from 'react'
 import { appointmentApi } from '../services/api'
-import type { Room } from '../data/sampleRooms'
+import type { Room } from '../types/room'
 
 interface AppointmentBookingFormProps {
   room: Room

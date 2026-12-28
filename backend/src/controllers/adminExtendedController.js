@@ -133,6 +133,9 @@ async function getAdminAnalytics(req, res) {
     `);
 
     const aiHealth = await probeLocalAiServiceHealth();
+    const liveMeterOcrModel =
+      aiHealth.meterOcr?.model_version ||
+      'YOLOv8n-Region + Adaptive Hybrid v3.3 (YOLOv8n-Digit 11 lớp / PaddleOCR TextRecognition)';
 
     return res.status(200).json({
       postsByMonth,
@@ -144,7 +147,7 @@ async function getAdminAnalytics(req, res) {
         version: 'RuleEngine-v5.0',
         moderationMode: 'Bộ luật đa tầng (DB Heuristic + Regex + SHA-256)',
         chatbotModel: 'CalibratedLinearSVC (Char-TFIDF 2–5)',
-        meterOcrModel: 'YOLOv8n-Region + Adaptive Hybrid (YOLOv8n-Digit / PaddleOCR v3.1)',
+        meterOcrModel: liveMeterOcrModel,
         aiServiceOnline: aiHealth.online,
         meterOcrStatus: aiHealth.meterOcr,
         checks: [

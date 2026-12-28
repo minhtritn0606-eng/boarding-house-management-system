@@ -244,7 +244,7 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
               <span style={{ color: '#64748b' }}>OCR Công tơ điện:</span>
               <strong style={{ color: '#0f172a', textAlign: 'right' }}>
-                {aiModel?.meterOcrModel || 'YOLOv8n + Adaptive Hybrid v3.1'}
+                {aiModel?.meterOcrModel || 'YOLOv8n-Region + Adaptive Hybrid v3.3 (11 lớp / TextRecognition)'}
               </strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>

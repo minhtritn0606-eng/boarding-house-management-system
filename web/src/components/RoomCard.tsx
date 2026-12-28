@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import type { Room } from '../data/sampleRooms'
+import type { Room } from '../types/room'
 import { useSavedRooms } from '../context/SavedRoomsContext'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'

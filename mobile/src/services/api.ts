@@ -326,6 +326,8 @@ export const mobileBillApi = {
       message?: string
       total?: number
       matchedCount?: number
+      processingMs?: number
+      modelVersion?: string
       results: Array<{
         index: number
         matchedRoomId: number | string | null
@@ -337,6 +339,8 @@ export const mobileBillApi = {
         detectedReading: number | null
         readingRaw: string
         readingConfidence: number
+        readingEngine?: string
+        meterType?: string
         roomCrop: string
         meterCrop: string
         status: 'matched' | 'warning' | 'needs_review'

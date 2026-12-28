@@ -62,6 +62,11 @@ app.use((err, req, res, next) => {
   if (err.type === 'entity.parse.failed') {
     return res.status(400).json({ message: 'Dữ liệu JSON gửi lên không hợp lệ' });
   }
+  if (err.type === 'entity.too.large' || err.status === 413) {
+    return res.status(413).json({
+      message: 'Tổng dung lượng ảnh gửi lên vượt giới hạn (50MB). Vui lòng giảm số lượng ảnh mỗi đợt quét.',
+    });
+  }
   return res.status(err.status || 500).json({
     message: err.message || 'Đã xảy ra lỗi hệ thống',
   });

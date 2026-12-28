@@ -6,7 +6,7 @@ import { postApi } from '../services/api'
 import Pagination from '../components/Pagination'
 import RoomCard from '../components/RoomCard'
 import InteractiveRoomMap from '../components/InteractiveRoomMap'
-import type { Room } from '../data/sampleRooms'
+import type { Room } from '../types/room'
 
 type PriceRange = 'all' | 'under1.5' | '1.5-2.5' | '2.5-4' | 'above4'
 type ViewMode = 'cards' | 'map'

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
-import type { Room } from '../data/sampleRooms'
+import type { Room } from '../types/room'
 import { roomApi } from '../services/api'
 
 interface RoomContextType {

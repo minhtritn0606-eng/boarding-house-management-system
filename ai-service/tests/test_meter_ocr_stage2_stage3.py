@@ -21,6 +21,7 @@ if AI_SERVICE_DIR not in sys.path:
     sys.path.insert(0, AI_SERVICE_DIR)
 
 from meter_ocr import pipeline as meter_pipeline
+from meter_ocr import postprocess as meter_postprocess
 
 
 def _make_blank_pipeline(digit_session=None, region_session=None, ocr_engine=None):
@@ -394,7 +395,7 @@ class TestHungarianRoomMatching(unittest.TestCase):
                 "readingCandidates": [],
             },
         ]
-        with patch.object(meter_pipeline, "linear_sum_assignment", None):
+        with patch.object(meter_postprocess, "linear_sum_assignment", None):
             res = meter_pipeline.match_batch_to_rooms(ocr_results, rooms)
         self.assertEqual(res[0]["matchedRoomNumber"], "P102")
         self.assertEqual(res[1]["matchedRoomNumber"], "P101")

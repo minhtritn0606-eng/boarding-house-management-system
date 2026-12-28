@@ -13,7 +13,13 @@ import {
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as ImagePicker from 'expo-image-picker'
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { mobileBillApi } from '../services/api'
+
+const MAX_PHOTOS = 30
+const MAX_IMAGE_LONG_EDGE = 1280
+const JPEG_COMPRESS_QUALITY = 0.72
+const MAX_BATCH_PAYLOAD_BYTES = 42 * 1024 * 1024
 
 export interface ScanRoomTarget {
   id: number | string
@@ -25,6 +31,7 @@ interface QueuedPhoto {
   id: string
   uri: string
   base64: string
+  sizeBytes: number
 }
 
 interface ReviewedMeterRow {
@@ -41,6 +48,74 @@ interface ReviewedMeterRow {
   status: 'matched' | 'warning' | 'needs_review'
 }
 
+interface ScanSummary {
+  total: number
+  matchedCount: number
+  processingMs?: number
+  modelVersion?: string
+}
+
+function formatDuration(ms?: number): string {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return ''
+  if (ms < 1000) return `${Math.round(ms)} ms`
+  return `${(ms / 1000).toFixed(1).replace('.', ',')} giây`
+}
+
+function formatPayloadSize(bytes: number): string {
+  if (bytes <= 0) return '0 KB'
+  const mb = bytes / (1024 * 1024)
+  if (mb >= 1) return `${mb.toFixed(1).replace('.', ',')} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+async function prepareMeterPhoto(asset: ImagePicker.ImagePickerAsset): Promise<QueuedPhoto | null> {
+  try {
+    const context = ImageManipulator.manipulate(asset.uri)
+    const width = Number(asset.width) || 0
+    const height = Number(asset.height) || 0
+
+    if (width > 0 && height > 0) {
+      if (Math.max(width, height) > MAX_IMAGE_LONG_EDGE) {
+        if (width >= height) {
+          context.resize({ width: MAX_IMAGE_LONG_EDGE })
+        } else {
+          context.resize({ height: MAX_IMAGE_LONG_EDGE })
+        }
+      }
+    } else {
+      context.resize({ width: MAX_IMAGE_LONG_EDGE })
+    }
+
+    const rendered = await context.renderAsync()
+    const saved = await rendered.saveAsync({
+      compress: JPEG_COMPRESS_QUALITY,
+      format: SaveFormat.JPEG,
+      base64: true,
+    })
+
+    if (saved.base64) {
+      const dataUrl = `data:image/jpeg;base64,${saved.base64}`
+      return {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        uri: saved.uri || asset.uri,
+        base64: dataUrl,
+        sizeBytes: dataUrl.length,
+      }
+    }
+  } catch {
+    // Fallback sang base64 gốc nếu thiết bị không hỗ trợ xử lý nén ảnh
+  }
+
+  if (!asset.base64) return null
+  const fallbackUrl = `data:image/jpeg;base64,${asset.base64}`
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    uri: asset.uri,
+    base64: fallbackUrl,
+    sizeBytes: fallbackUrl.length,
+  }
+}
+
 interface BatchMeterScanModalProps {
   visible: boolean
   rooms: ScanRoomTarget[]
@@ -55,19 +130,30 @@ export default function BatchMeterScanModal({
   onApplyReadings,
 }: BatchMeterScanModalProps) {
   const [photos, setPhotos] = useState<QueuedPhoto[]>([])
+  const [preparingPhotos, setPreparingPhotos] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [reviewedRows, setReviewedRows] = useState<ReviewedMeterRow[]>([])
+  const [scanSummary, setScanSummary] = useState<ScanSummary | null>(null)
   const [noticeBanner, setNoticeBanner] = useState<string | null>(null)
 
+  const totalPayloadBytes = photos.reduce((sum, p) => sum + p.sizeBytes, 0)
+  const isBusy = scanning || preparingPhotos
+
   const resetAndClose = () => {
-    if (scanning) return
+    if (isBusy) return
     setPhotos([])
     setReviewedRows([])
+    setScanSummary(null)
     setNoticeBanner(null)
     onClose()
   }
 
   const pickMultipleFromGallery = async () => {
+    const remainingSlots = MAX_PHOTOS - photos.length
+    if (remainingSlots <= 0) {
+      Alert.alert('Đã đủ số lượng', `Mỗi đợt quét hỗ trợ tối đa ${MAX_PHOTOS} ảnh công tơ.`)
+      return
+    }
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
     if (!perm.granted) {
       Alert.alert('Cần quyền truy cập ảnh', 'Vui lòng cấp quyền thư viện ảnh để chọn nhiều ảnh công tơ.')
@@ -76,49 +162,64 @@ export default function BatchMeterScanModal({
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsMultipleSelection: true,
-      selectionLimit: 30,
-      quality: 0.7,
-      base64: true,
+      selectionLimit: remainingSlots,
+      quality: 0.85,
+      base64: false,
     })
     if (res.canceled || !res.assets?.length) return
 
-    const added: QueuedPhoto[] = res.assets
-      .filter((a) => Boolean(a.base64))
-      .map((a, idx) => ({
-        id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        uri: a.uri,
-        base64: `data:image/jpeg;base64,${a.base64}`,
-      }))
-
-    setPhotos((prev) => [...prev, ...added].slice(0, 30))
+    setPreparingPhotos(true)
+    try {
+      const prepared: QueuedPhoto[] = []
+      const selected = res.assets.slice(0, remainingSlots)
+      for (const asset of selected) {
+        const item = await prepareMeterPhoto(asset)
+        if (item) prepared.push(item)
+      }
+      if (prepared.length > 0) {
+        setPhotos((prev) => [...prev, ...prepared].slice(0, MAX_PHOTOS))
+      }
+    } finally {
+      setPreparingPhotos(false)
+    }
   }
 
   const takePhotoWithCamera = async () => {
+    if (photos.length >= MAX_PHOTOS) {
+      Alert.alert('Đã đủ số lượng', `Mỗi đợt quét hỗ trợ tối đa ${MAX_PHOTOS} ảnh công tơ.`)
+      return
+    }
     const perm = await ImagePicker.requestCameraPermissionsAsync()
     if (!perm.granted) {
       Alert.alert('Cần quyền Camera', 'Vui lòng cấp quyền Camera để chụp ảnh công tơ điện.')
       return
     }
     const res = await ImagePicker.launchCameraAsync({
-      quality: 0.7,
-      base64: true,
+      quality: 0.85,
+      base64: false,
     })
-    if (res.canceled || !res.assets?.[0]?.base64) return
-    const asset = res.assets[0]
-    setPhotos((prev) =>
-      [
-        ...prev,
-        {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          uri: asset.uri,
-          base64: `data:image/jpeg;base64,${asset.base64}`,
-        },
-      ].slice(0, 30)
-    )
+    if (res.canceled || !res.assets?.[0]) return
+
+    setPreparingPhotos(true)
+    try {
+      const item = await prepareMeterPhoto(res.assets[0])
+      if (item) {
+        setPhotos((prev) => [...prev, item].slice(0, MAX_PHOTOS))
+      }
+    } finally {
+      setPreparingPhotos(false)
+    }
   }
 
   const handleRunAiScan = async () => {
-    if (photos.length === 0) return
+    if (photos.length === 0 || isBusy) return
+    if (totalPayloadBytes > MAX_BATCH_PAYLOAD_BYTES) {
+      Alert.alert(
+        'Dung lượng ảnh quá lớn',
+        'Tổng dung lượng ảnh vượt giới hạn cho phép. Vui lòng bớt số lượng ảnh trong đợt quét này.'
+      )
+      return
+    }
     setScanning(true)
     setNoticeBanner(null)
     try {
@@ -152,6 +253,14 @@ export default function BatchMeterScanModal({
         status: item.status || 'needs_review',
       }))
 
+      const totalCount = typeof response.total === 'number' ? response.total : mapped.length
+      const matchedCount = mapped.filter((row) => row.selectedRoomId !== null && row.selectedRoomId !== undefined).length
+      setScanSummary({
+        total: totalCount,
+        matchedCount,
+        processingMs: response.processingMs,
+        modelVersion: response.modelVersion,
+      })
       setReviewedRows(mapped)
     } catch (err: any) {
       Alert.alert('Không thể quét ảnh', err?.message || 'Vui lòng kiểm tra kết nối máy chủ.')
@@ -193,6 +302,7 @@ export default function BatchMeterScanModal({
     onApplyReadings(validEntries)
     setPhotos([])
     setReviewedRows([])
+    setScanSummary(null)
     setNoticeBanner(null)
     onClose()
   }
@@ -209,7 +319,7 @@ export default function BatchMeterScanModal({
                 Đọc số phòng viết tay & chỉ số điện hàng loạt (tối đa 30 ảnh)
               </Text>
             </View>
-            <TouchableOpacity style={styles.closeBtn} onPress={resetAndClose} disabled={scanning}>
+            <TouchableOpacity style={styles.closeBtn} onPress={resetAndClose} disabled={isBusy}>
               <Text style={styles.closeBtnText}>✕</Text>
             </TouchableOpacity>
           </View>
@@ -226,17 +336,19 @@ export default function BatchMeterScanModal({
 
               <View style={styles.pickRow}>
                 <TouchableOpacity
-                  style={[styles.pickBtn, styles.pickBtnPrimary]}
+                  style={[styles.pickBtn, styles.pickBtnPrimary, isBusy && styles.btnDisabled]}
                   onPress={pickMultipleFromGallery}
-                  disabled={scanning}
+                  disabled={isBusy}
                 >
-                  <Text style={styles.pickBtnPrimaryText}>Chọn nhiều ảnh</Text>
+                  <Text style={styles.pickBtnPrimaryText}>
+                    {preparingPhotos ? 'Đang xử lý ảnh...' : 'Chọn nhiều ảnh'}
+                  </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={styles.pickBtn}
+                  style={[styles.pickBtn, isBusy && styles.btnDisabled]}
                   onPress={takePhotoWithCamera}
-                  disabled={scanning}
+                  disabled={isBusy}
                 >
                   <Text style={styles.pickBtnText}>Chụp công tơ</Text>
                 </TouchableOpacity>
@@ -245,8 +357,10 @@ export default function BatchMeterScanModal({
               {photos.length > 0 && (
                 <View style={styles.queueSection}>
                   <View style={styles.queueHeader}>
-                    <Text style={styles.queueCount}>Đã chọn {photos.length} ảnh công tơ</Text>
-                    <TouchableOpacity onPress={() => setPhotos([])} disabled={scanning}>
+                    <Text style={styles.queueCount}>
+                      Đã chọn {photos.length} ảnh ({formatPayloadSize(totalPayloadBytes)})
+                    </Text>
+                    <TouchableOpacity onPress={() => setPhotos([])} disabled={isBusy}>
                       <Text style={styles.clearLink}>Xóa tất cả</Text>
                     </TouchableOpacity>
                   </View>
@@ -258,7 +372,7 @@ export default function BatchMeterScanModal({
                         <TouchableOpacity
                           style={styles.thumbRemove}
                           onPress={() => setPhotos((prev) => prev.filter((x) => x.id !== p.id))}
-                          disabled={scanning}
+                          disabled={isBusy}
                         >
                           <Text style={styles.thumbRemoveText}>✕</Text>
                         </TouchableOpacity>
@@ -271,6 +385,22 @@ export default function BatchMeterScanModal({
           ) : (
             /* BƯỚC 2: KIỂM TRA & CHỈNH NHANH KẾT QUẢ AI */
             <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+              {scanSummary && (
+                <View style={styles.summaryBox}>
+                  <Text style={styles.summaryMainText}>
+                    {formatDuration(scanSummary.processingMs)
+                      ? `Xử lý ${scanSummary.total} ảnh trong ${formatDuration(scanSummary.processingMs)}`
+                      : `Đã xử lý ${scanSummary.total} ảnh`}{' '}
+                    · Khớp {scanSummary.matchedCount}/{scanSummary.total} phòng
+                  </Text>
+                  {scanSummary.modelVersion ? (
+                    <Text style={styles.summarySubText} numberOfLines={2}>
+                      {scanSummary.modelVersion}
+                    </Text>
+                  ) : null}
+                </View>
+              )}
+
               {noticeBanner && (
                 <View style={styles.noticeBox}>
                   <Text style={styles.noticeText}>{noticeBanner}</Text>
@@ -373,12 +503,12 @@ export default function BatchMeterScanModal({
           <View style={styles.footer}>
             {reviewedRows.length === 0 ? (
               <>
-                <TouchableOpacity style={styles.cancelBtn} onPress={resetAndClose} disabled={scanning}>
+                <TouchableOpacity style={styles.cancelBtn} onPress={resetAndClose} disabled={isBusy}>
                   <Text style={styles.cancelBtnText}>Đóng</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.primaryBtn, (photos.length === 0 || scanning) && styles.btnDisabled]}
-                  disabled={photos.length === 0 || scanning}
+                  style={[styles.primaryBtn, (photos.length === 0 || isBusy) && styles.btnDisabled]}
+                  disabled={photos.length === 0 || isBusy}
                   onPress={handleRunAiScan}
                 >
                   {scanning ? (
@@ -394,6 +524,7 @@ export default function BatchMeterScanModal({
                   style={styles.cancelBtn}
                   onPress={() => {
                     setReviewedRows([])
+                    setScanSummary(null)
                     setNoticeBanner(null)
                   }}
                 >
@@ -565,6 +696,25 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 11,
     fontWeight: '700',
+  },
+  summaryBox: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 3,
+  },
+  summaryMainText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0f172a',
+  },
+  summarySubText: {
+    fontSize: 11,
+    color: '#64748b',
+    lineHeight: 16,
   },
   noticeBox: {
     backgroundColor: '#fffbeb',

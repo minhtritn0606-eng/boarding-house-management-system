@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
 import { adminApi } from '../../services/api'
-import { formatDateTimeVN, formatVND, getInitials, postStatusMeta, ConfirmActionModal } from './AdminShared'
+import { formatDateTimeVN, formatVND, getInitials, postStatusMeta, getAuditActionMeta, ConfirmActionModal } from './AdminShared'
 
 interface AdminUserDetailModalProps {
   userId: number | null
+  currentAdminId?: number
   onClose: () => void
   onChanged: () => void
   onNotify: (msg: string, type?: 'success' | 'error') => void
@@ -11,6 +12,7 @@ interface AdminUserDetailModalProps {
 
 export default function AdminUserDetailModal({
   userId,
+  currentAdminId,
   onClose,
   onChanged,
   onNotify,
@@ -142,23 +144,25 @@ export default function AdminUserDetailModal({
               <form onSubmit={handleSave} style={{ background: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
                   <div style={{ fontWeight: '800', fontSize: '0.88rem', color: '#0f172a' }}>Chỉnh sửa thông tin tài khoản</div>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => setConfirmLockOpen(true)}
-                    style={{
-                      background: '#ffffff',
-                      color: '#334155',
-                      border: '1px solid #cbd5e1',
-                      padding: '6px 12px',
-                      borderRadius: '6px',
-                      fontSize: '0.78rem',
-                      fontWeight: '600',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {isLocked ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
-                  </button>
+                  {!(currentAdminId && Number(u.id) === Number(currentAdminId)) && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => setConfirmLockOpen(true)}
+                      style={{
+                        background: '#ffffff',
+                        color: '#334155',
+                        border: '1px solid #cbd5e1',
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        fontSize: '0.78rem',
+                        fontWeight: '600',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {isLocked ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
+                    </button>
+                  )}
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
@@ -249,7 +253,7 @@ export default function AdminUserDetailModal({
                     {data.activityLogs.map((log: any) => (
                       <div key={log.id} style={{ padding: '8px 10px', background: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '0.77rem' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: '700', color: '#0f172a' }}>
-                          <span>{log.action_type} • {log.admin_name}</span>
+                          <span>{getAuditActionMeta(log.action_type).label} • {log.admin_name}</span>
                           <span style={{ color: '#94a3b8', fontWeight: '500' }}>{formatDateTimeVN(log.created_at)}</span>
                         </div>
                         {log.details && <div style={{ color: '#475569', marginTop: '2px' }}>{log.details}</div>}

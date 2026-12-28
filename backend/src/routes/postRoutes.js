@@ -7,7 +7,6 @@ const {
   deletePostHandler,
   recheckPostAIHandler,
   trackPostViewHandler,
-  trackPostContactHandler,
   listAmenitiesHandler,
   listRoomTypesHandler,
 } = require('../controllers/postController');
@@ -22,7 +21,6 @@ router.get('/room-types/list', listRoomTypesHandler);
 router.get('/', optionalAuth, listPostsHandler);
 router.get('/:id', optionalAuth, getPostDetailsHandler);
 router.post('/:id/track-view', trackPostViewHandler);
-router.post('/:id/track-contact', trackPostContactHandler);
 
 router.post('/', authenticateToken, createPostHandler);
 router.put('/:id', authenticateToken, updatePostHandler);

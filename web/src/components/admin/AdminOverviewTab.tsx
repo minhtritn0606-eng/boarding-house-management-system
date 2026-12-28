@@ -67,7 +67,7 @@ export default function AdminOverviewTab({
     { label: 'Tổng chủ trọ', value: totalLandlords, sub: `Cơ sở: ${stats?.houses.total_houses || 0} dãy`, tab: 'houses', color: '#0284c7' },
     { label: 'Tổng phòng trọ', value: totalRooms, sub: `Giá TB: ${formatVND(stats?.rooms.average_price)}`, tab: 'houses', color: '#4f46e5' },
     { label: 'Tổng bài đăng', value: totalPosts, sub: `Cần xem xét: ${needsReviewPosts}`, tab: 'rooms', color: '#0f172a', preset: { roomStatus: 'all', roomAiStatus: 'all' } },
-    { label: 'Bài đăng chờ duyệt', value: totalPendingReviewPosts, sub: 'Đang chờ kiểm tra', tab: 'rooms', color: totalPendingReviewPosts > 0 ? '#d97706' : '#0f172a', preset: { roomStatus: 'pending', roomAiStatus: 'all' } },
+    { label: 'Bài đăng chờ duyệt', value: totalPendingReviewPosts, sub: 'Đang chờ kiểm tra', tab: 'rooms', color: totalPendingReviewPosts > 0 ? '#d97706' : '#0f172a', preset: { roomStatus: 'pending_queue', roomAiStatus: 'all' } },
     { label: 'Bài đăng đã duyệt', value: approvedPosts, sub: 'Đang hiển thị công khai', tab: 'rooms', color: '#059669', preset: { roomStatus: 'active', roomAiStatus: 'all' } },
     { label: 'Bài đăng bị từ chối', value: rejectedPosts, sub: 'Vi phạm / không hợp lệ', tab: 'rooms', color: rejectedPosts > 0 ? '#dc2626' : '#0f172a', preset: { roomStatus: 'rejected', roomAiStatus: 'all' } },
     { label: 'Bài đăng cảnh báo', value: aiFlaggedPosts, sub: 'Giá / ảnh / spam bất thường', tab: 'rooms', color: aiFlaggedPosts > 0 ? '#d97706' : '#059669', preset: { roomStatus: 'all', roomAiStatus: 'pending_review' } },

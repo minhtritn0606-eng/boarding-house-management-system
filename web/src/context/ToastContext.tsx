@@ -45,7 +45,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const newToast: ToastItem = {
         id,
         type,
-        title: title || (type === 'success' ? 'Thành công' : type === 'warning' ? 'Thông báo kiểm duyệt' : type === 'error' ? 'Lỗi' : 'Thông báo'),
+        title: title || (type === 'success' ? 'Thành công' : type === 'warning' ? 'Lưu ý' : type === 'error' ? 'Lỗi' : 'Thông báo'),
         message,
         duration,
       }
@@ -75,14 +75,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           borderLeft: '4px solid #f59e0b',
           badgeBg: '#fef3c7',
           badgeColor: '#b45309',
-          badgeText: 'Chờ duyệt AI',
+          badgeText: 'Lưu ý',
         }
       case 'error':
         return {
           borderLeft: '4px solid #ef4444',
           badgeBg: '#fee2e2',
           badgeColor: '#b91c1c',
-          badgeText: 'Từ chối / Lỗi',
+          badgeText: 'Lỗi',
         }
       case 'info':
       default:

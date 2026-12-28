@@ -330,6 +330,16 @@ async function updateUserRole(req, res) {
       });
     }
 
+    await logAdminAction({
+      adminId: req.user?.id || null,
+      adminName: req.user?.fullName || req.user?.email || 'Admin',
+      actionType: 'update_role',
+      targetType: 'user',
+      targetId: userId,
+      targetLabel: `Tài khoản #${userId}`,
+      details: `Cập nhật vai trò tài khoản sang "${role}"`,
+    }).catch(() => {});
+
     return res.status(200).json({ message: 'Cập nhật vai trò thành công', userId, role });
   } catch (error) {
     console.error('Error updating user role:', error);
@@ -349,7 +359,18 @@ async function deleteUser(req, res) {
       return res.status(400).json({ message: 'Không thể xóa tài khoản Admin đang đăng nhập' });
     }
 
+    const [existing] = await pool.query('SELECT full_name, email FROM users WHERE id = ? LIMIT 1', [userId]);
     await pool.query('DELETE FROM users WHERE id = ?', [userId]);
+
+    await logAdminAction({
+      adminId: req.user?.id || null,
+      adminName: req.user?.fullName || req.user?.email || 'Admin',
+      actionType: 'delete_user',
+      targetType: 'user',
+      targetId: userId,
+      targetLabel: existing[0]?.full_name || existing[0]?.email || `Tài khoản #${userId}`,
+      details: `Xóa tài khoản #${userId}${existing[0]?.email ? ` (${existing[0].email})` : ''}`,
+    }).catch(() => {});
 
     return res.status(200).json({ message: 'Xóa tài khoản thành công', userId });
   } catch (error) {
@@ -410,8 +431,12 @@ async function getAllRoomsAdmin(req, res) {
     }
 
     if (status && status !== 'all') {
-      query += ` AND p.status = ?`;
-      params.push(status);
+      if (status === 'pending_queue') {
+        query += ` AND p.status IN ('pending', 'needs_review', 'needs_revision')`;
+      } else {
+        query += ` AND p.status = ?`;
+        params.push(status);
+      }
     }
 
     if (aiReviewStatus && aiReviewStatus !== 'all') {
@@ -466,8 +491,26 @@ async function toggleRoomPublishAdmin(req, res) {
 
     const [posts] = await pool.query('SELECT id, status FROM posts WHERE id = ?', [roomId]);
     if (posts.length > 0) {
-      const nextStatus = posts[0].status === 'active' ? 'pending' : 'active';
-      await pool.query('UPDATE posts SET status = ? WHERE id = ?', [nextStatus, roomId]);
+      const nextStatus = posts[0].status === 'active' ? 'hidden' : 'active';
+      if (nextStatus === 'active') {
+        await pool.query(
+          "UPDATE posts SET status = 'active', ai_review_status = 'approved' WHERE id = ?",
+          [roomId]
+        );
+      } else {
+        await pool.query('UPDATE posts SET status = ? WHERE id = ?', [nextStatus, roomId]);
+      }
+
+      await logAdminAction({
+        adminId: req.user?.id || null,
+        adminName: req.user?.fullName || req.user?.email || 'Admin',
+        actionType: nextStatus === 'active' ? 'post_status_active' : 'post_status_hidden',
+        targetType: 'post',
+        targetId: roomId,
+        targetLabel: `Bài đăng #${roomId}`,
+        details: nextStatus === 'active' ? 'Bật hiển thị bài đăng công khai' : 'Ẩn bài đăng khỏi website',
+      }).catch(() => {});
+
       return res.status(200).json({
         message: nextStatus === 'active' ? 'Đã duyệt và hiển thị bài đăng' : 'Đã ẩn bài đăng khỏi website',
         roomId,
@@ -651,7 +694,18 @@ async function deleteRoomAdmin(req, res) {
     const pool = await getPool();
     const roomId = Number(req.params.id);
 
+    const [existing] = await pool.query('SELECT title FROM posts WHERE id = ? LIMIT 1', [roomId]);
     await pool.query('DELETE FROM posts WHERE id = ?', [roomId]);
+
+    await logAdminAction({
+      adminId: req.user?.id || null,
+      adminName: req.user?.fullName || req.user?.email || 'Admin',
+      actionType: 'delete_post',
+      targetType: 'post',
+      targetId: roomId,
+      targetLabel: existing[0]?.title || `Bài đăng #${roomId}`,
+      details: `Xóa bài đăng #${roomId}`,
+    }).catch(() => {});
 
     return res.status(200).json({ message: 'Đã xóa bài đăng phòng trọ thành công', roomId });
   } catch (error) {

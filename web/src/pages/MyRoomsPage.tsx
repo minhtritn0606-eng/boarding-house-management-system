@@ -148,12 +148,12 @@ export default function MyRoomsPage() {
         prev.map((app) =>
           app.id === id
             ? updated || {
-                ...app,
-                status: newStatus,
-                ...(schedule?.viewingDate ? { viewingDate: schedule.viewingDate } : {}),
-                ...(schedule?.viewingTime ? { viewingTime: schedule.viewingTime } : {}),
-                ...(schedule?.note !== undefined ? { note: schedule.note } : {}),
-              }
+              ...app,
+              status: newStatus,
+              ...(schedule?.viewingDate ? { viewingDate: schedule.viewingDate } : {}),
+              ...(schedule?.viewingTime ? { viewingTime: schedule.viewingTime } : {}),
+              ...(schedule?.note !== undefined ? { note: schedule.note } : {}),
+            }
             : app
         )
       )
@@ -164,15 +164,14 @@ export default function MyRoomsPage() {
         message:
           newStatus === 'confirmed' && schedule?.viewingDate
             ? `Đã xác nhận & chốt lịch hẹn lúc ${schedule.viewingTime || ''} ngày ${schedule.viewingDate.split('-').reverse().join('/')}.`
-            : `Đã cập nhật trạng thái lịch hẹn sang: ${
-                newStatus === 'confirmed'
-                  ? 'Đã xác nhận'
-                  : newStatus === 'completed'
-                    ? 'Đã xem phòng'
-                    : newStatus === 'cancelled'
-                      ? 'Đã hủy'
-                      : 'Chờ xác nhận'
-              }`,
+            : `Đã cập nhật trạng thái lịch hẹn sang: ${newStatus === 'confirmed'
+              ? 'Đã xác nhận'
+              : newStatus === 'completed'
+                ? 'Đã xem phòng'
+                : newStatus === 'cancelled'
+                  ? 'Đã hủy'
+                  : 'Chờ xác nhận'
+            }`,
       })
     } catch (err) {
       console.error('Không thể cập nhật trạng thái:', err)
@@ -358,18 +357,6 @@ export default function MyRoomsPage() {
         </div>
         <div className="my-engagement-cell">
           <span className="my-engagement-num">
-            {myRooms.reduce((acc, r) => acc + (r.contactClicks || 0), 0)}
-          </span>
-          <span className="my-engagement-label">Lượt gọi điện</span>
-        </div>
-        <div className="my-engagement-cell">
-          <span className="my-engagement-num">
-            {myRooms.reduce((acc, r) => acc + (r.zaloClicks || 0), 0)}
-          </span>
-          <span className="my-engagement-label">Lượt nhắn Zalo</span>
-        </div>
-        <div className="my-engagement-cell">
-          <span className="my-engagement-num">
             {Math.max(
               myRooms.reduce((acc, r) => acc + (r.appointmentCount || 0), 0),
               appointments.length
@@ -527,10 +514,7 @@ export default function MyRoomsPage() {
                         <td>
                           <div className="my-metrics-col">
                             <span title="Lượt xem bài đăng">
-                              <strong>{room.viewCount || 0}</strong> xem
-                            </span>
-                            <span title="Lượt khách bấm gọi hoặc nhắn Zalo">
-                              <strong>{(room.contactClicks || 0) + (room.zaloClicks || 0)}</strong> liên hệ
+                              <strong>{room.viewCount || 0}</strong> lượt xem
                             </span>
                             <span title="Số lịch hẹn xem phòng đã đặt">
                               <strong>{room.appointmentCount || 0}</strong> lịch hẹn

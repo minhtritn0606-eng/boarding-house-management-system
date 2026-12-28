@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { adminApi } from '../../services/api'
-import { formatDateTimeVN, formatVND, postStatusMeta } from './AdminShared'
+import { formatDateTimeVN, formatVND, postStatusMeta, getAuditActionMeta } from './AdminShared'
 
 interface AdminPostDetailModalProps {
   postId: number | null
@@ -380,7 +380,7 @@ export default function AdminPostDetailModal({
                         {history.map((h: any) => (
                           <div key={h.id} style={{ background: '#f8fafc', padding: '8px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '0.76rem' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0f172a', fontWeight: '700' }}>
-                              <span>{h.admin_name} • {h.action_type}</span>
+                              <span>{h.admin_name} • {getAuditActionMeta(h.action_type).label}</span>
                               <span style={{ color: '#94a3b8', fontWeight: '500' }}>{formatDateTimeVN(h.created_at)}</span>
                             </div>
                             {h.details && <div style={{ color: '#475569', marginTop: '2px' }}>{h.details}</div>}

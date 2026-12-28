@@ -20,6 +20,7 @@ interface AuthContextType {
     email: string
     phone: string
     password: string
+    confirmPassword?: string
     role?: 'landlord' | 'poster'
     propertyName?: string
     propertyAddress?: string
@@ -123,7 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           id: String(res.user.id),
           name: res.user.fullName || res.user.name || email.split('@')[0],
           email: res.user.email,
-          phone: res.user.phone || '0905 888 999',
+          phone: res.user.phone || '',
           avatar: res.user.avatar || undefined,
           role: res.user.role || 'landlord',
           approval_status: res.user.approval_status || 'approved',
@@ -143,6 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: string
     phone: string
     password: string
+    confirmPassword?: string
     role?: 'landlord' | 'poster'
     propertyName?: string
     propertyAddress?: string
@@ -174,6 +176,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         email: data.email,
         phone: data.phone,
         password: data.password,
+        confirmPassword: data.confirmPassword,
         role: selectedRole,
         propertyName: data.propertyName,
         propertyAddress: data.propertyAddress,

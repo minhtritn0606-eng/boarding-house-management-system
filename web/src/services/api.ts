@@ -89,6 +89,7 @@ export const authApi = {
     fullName: string
     email: string
     password: string
+    confirmPassword?: string
     phone?: string
     role?: string
     propertyName?: string
@@ -220,13 +221,6 @@ export const postApi = {
     })
   },
 
-  trackContact: async (id: number | string, type: 'call' | 'zalo' = 'call') => {
-    return await request<{ success: boolean }>(`/posts/${id}/track-contact`, {
-      method: 'POST',
-      body: JSON.stringify({ type }),
-    })
-  },
-
   getAmenities: async () => {
     return await request<{ amenities: any[] }>('/posts/amenities/list')
   },
@@ -246,7 +240,6 @@ export const roomApi = {
   updateRoom: postApi.updatePost,
   deleteRoom: postApi.deletePost,
   trackView: postApi.trackView,
-  trackContact: postApi.trackContact,
   getAmenities: postApi.getAmenities,
   getRoomTypes: postApi.getRoomTypes,
 }

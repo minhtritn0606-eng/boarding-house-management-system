@@ -338,7 +338,7 @@ export default function EditRoomPage() {
         amenities,
         images,
         description: description.trim() || 'Phòng sạch đẹp, thoáng mát, khu vực an ninh tốt.',
-        contact: contactPhone.trim() || user?.phone || '0900 123 456',
+        contact: contactPhone.trim() || user?.phone || '',
         ownerName: ownerName.trim() || user?.name || 'Chủ trọ',
       })
 
@@ -375,11 +375,12 @@ export default function EditRoomPage() {
         navigate(`/rooms/${room.id}`)
       }, 800)
     } catch (err: any) {
-      setError('Có lỗi xảy ra khi cập nhật bài đăng. Vui lòng thử lại.')
+      const msg = err?.message || 'Có lỗi xảy ra khi cập nhật bài đăng. Vui lòng thử lại.'
+      setError(msg)
       showToast({
         type: 'error',
         title: 'Cập nhật thất bại',
-        message: 'Có lỗi xảy ra khi cập nhật bài đăng. Vui lòng thử lại.',
+        message: msg,
       })
     } finally {
       setIsSubmitting(false)
@@ -663,15 +664,8 @@ export default function EditRoomPage() {
               </div>
             )}
           </div>
-        </section>
 
-        {/* Section 5: Thông tin liên hệ */}
-        <section className="form-section">
-          <h3 className="section-title">
-            <span className="step-num">5</span> Thông tin liên hệ
-          </h3>
-
-          <div className="form-group">
+          <div className="form-group" style={{ marginTop: '16px' }}>
             <label htmlFor="room-desc">Mô tả chi tiết phòng trọ</label>
             <textarea
               id="room-desc"
@@ -680,6 +674,13 @@ export default function EditRoomPage() {
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
+        </section>
+
+        {/* Section 5: Thông tin liên hệ */}
+        <section className="form-section">
+          <h3 className="section-title">
+            <span className="step-num">5</span> Thông tin liên hệ
+          </h3>
 
           <div className="form-row-2">
             <div className="form-group">

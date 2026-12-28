@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { adminApi } from '../../services/api'
+import { fetchRoomTypeOptions } from '../../utils/roomTypes'
 import { ConfirmActionModal } from './AdminShared'
 
 interface AdminCatalogTabProps {
@@ -72,6 +73,9 @@ export default function AdminCatalogTab({ onNotify }: AdminCatalogTabProps) {
       setName('')
       setCode('')
       setExtraInfo('')
+      if (subTab === 'room_type') {
+        fetchRoomTypeOptions(true).catch(() => {})
+      }
       loadItems(subTab)
     } catch (err: any) {
       onNotify(err.message || 'Không thể lưu danh mục', 'error')
@@ -96,6 +100,9 @@ export default function AdminCatalogTab({ onNotify }: AdminCatalogTabProps) {
       await adminApi.deleteCatalogItem(pendingDelete.id, subTab)
       onNotify(`Đã xóa "${pendingDelete.name}" khỏi danh mục`)
       setPendingDelete(null)
+      if (subTab === 'room_type') {
+        fetchRoomTypeOptions(true).catch(() => {})
+      }
       loadItems(subTab)
     } catch (err: any) {
       onNotify(err.message || 'Không thể xóa mục này', 'error')

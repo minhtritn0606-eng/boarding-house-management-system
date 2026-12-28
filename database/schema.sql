@@ -136,8 +136,6 @@ CREATE TABLE posts (
     contact_name VARCHAR(100) DEFAULT NULL,
     status VARCHAR(32) NOT NULL DEFAULT 'pending',
     view_count INT NOT NULL DEFAULT 0,
-    contact_clicks INT NOT NULL DEFAULT 0,
-    zalo_clicks INT NOT NULL DEFAULT 0,
     ai_risk_score INT DEFAULT 0,
     ai_review_status VARCHAR(50) DEFAULT 'approved',
     ai_flags TEXT DEFAULT NULL,

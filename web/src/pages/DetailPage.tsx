@@ -104,35 +104,56 @@ export default function DetailPage() {
   }
 
   useEffect(() => {
-    if (!contextRoom && id) {
-      setIsDirectLoading(true)
-      roomApi
-        .getRoomDetails(id)
-        .then((res) => {
-          const item = res?.room || res?.post
-          if (item) {
-            setDirectRoom(item)
-          }
-        })
-        .catch((err) => {
+    let cancelled = false
+    if (contextRoom || !id) {
+      setDirectRoom(null)
+      setIsDirectLoading(false)
+      return
+    }
+
+    setDirectRoom(null)
+    setIsDirectLoading(true)
+    roomApi
+      .getRoomDetails(id)
+      .then((res) => {
+        if (cancelled) return
+        const item = res?.room || res?.post
+        if (item) {
+          setDirectRoom(item)
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
           console.warn('Lỗi tải chi tiết phòng từ CSDL:', err.message)
-        })
-        .finally(() => {
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
           setIsDirectLoading(false)
-        })
+        }
+      })
+
+    return () => {
+      cancelled = true
     }
   }, [id, contextRoom])
 
-  // Ghi nhận lượt xem (tránh tăng liên tục khi refresh trong cùng phiên)
+  // Ghi nhận lượt xem (tránh tăng liên tục khi refresh và bỏ qua khi Admin / chủ bài xem)
   useEffect(() => {
-    if (room?.id) {
-      const storageKey = `viewed_post_${room.id}`
-      if (!sessionStorage.getItem(storageKey)) {
-        sessionStorage.setItem(storageKey, '1')
-        postApi.trackView(room.id).catch(() => { })
-      }
+    if (!room?.id || isAdmin) return
+    const viewingOwnPost = Boolean(
+      user?.email &&
+        room.ownerEmail &&
+        user.email.trim().toLowerCase() === room.ownerEmail.trim().toLowerCase()
+    )
+    if (viewingOwnPost) return
+
+    const storageKey = `viewed_post_${room.id}`
+    if (!sessionStorage.getItem(storageKey)) {
+      sessionStorage.setItem(storageKey, '1')
+      postApi.trackView(room.id).catch(() => { })
     }
-  }, [room?.id])
+  }, [room?.id, room?.ownerEmail, isAdmin, user?.email])
 
   if (isContextLoading || isDirectLoading) {
     return (
@@ -235,7 +256,12 @@ export default function DetailPage() {
       ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(activeOriginText)}&destination=${roomDestTarget}`
       : `https://www.google.com/maps/dir/?api=1&destination=${roomDestTarget}`
 
-  const isOwner = Boolean(user && (user.email === room.ownerEmail || user.role === 'admin'))
+  const isOwner = Boolean(
+    user &&
+      !isAdmin &&
+      room.ownerEmail &&
+      user.email.trim().toLowerCase() === room.ownerEmail.trim().toLowerCase()
+  )
 
   const contactPhone =
     (room as any).contactPhone ||
@@ -337,89 +363,89 @@ export default function DetailPage() {
                 )}
               </div>
 
-              <div className="detail-quick-actions">
-                {!isAdmin && (
-                  <>
-                    <button
-                      type="button"
-                      className={`detail-action-pill ${isSaved(room.id) ? 'is-saved' : ''}`}
-                      onClick={() => {
-                        const nowSaved = toggleSave(room.id)
-                        showToast({
-                          type: nowSaved ? 'success' : 'info',
-                          title: nowSaved ? 'Đã lưu phòng yêu thích' : 'Đã bỏ lưu phòng',
-                          message: room.title,
-                        })
-                      }}
-                    >
-                      <svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 24 24"
-                        fill={isSaved(room.id) ? 'currentColor' : 'none'}
-                        stroke="currentColor"
-                        strokeWidth="2.1"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-                      </svg>
-                      <span>{isSaved(room.id) ? 'Đã lưu' : 'Lưu tin'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`detail-action-pill ${isCompared(room.id) ? 'is-compared' : ''}`}
-                      onClick={() => {
-                        const res = toggleCompare(room.id)
-                        if (res.limitReached) {
-                          showToast({
-                            type: 'warning',
-                            title: 'Tối đa 3 phòng so sánh',
-                            message: 'Vui lòng bỏ bớt 1 phòng ở thanh so sánh bên dưới trước khi thêm.',
-                          })
-                        }
-                      }}
-                    >
-                      <span>{isCompared(room.id) ? 'Đã chọn so sánh' : 'So sánh'}</span>
-                    </button>
-                  </>
-                )}
-
-                <button
-                  type="button"
-                  className="detail-icon-action-btn"
-                  onClick={handleCopyShareLink}
-                  title="Sao chép liên kết phòng"
-                  aria-label="Sao chép liên kết phòng"
-                >
-                  <svg
-                    width="17"
-                    height="17"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.9"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                  </svg>
-                </button>
-
-                {isOwner && (
-                  <Link to={`/rooms/${room.id}/edit`} className="btn-edit-post-inline">
-                    Chỉnh sửa bài đăng
-                  </Link>
-                )}
-              </div>
+              {isOwner && (
+                <Link to={`/rooms/${room.id}/edit`} className="btn-edit-post-inline">
+                  Chỉnh sửa bài đăng
+                </Link>
+              )}
             </div>
 
             <h1 className="room-detail-title">{room.title}</h1>
             <p className="room-address-line">
               Địa chỉ: {room.address}{room.district && !room.address.toLowerCase().includes(room.district.toLowerCase()) ? `, ${room.district}` : ''}
             </p>
+
+            <div className="detail-quick-actions" style={{ marginTop: '4px' }}>
+              {!isAdmin && (
+                <>
+                  <button
+                    type="button"
+                    className={`detail-action-pill ${isSaved(room.id) ? 'is-saved' : ''}`}
+                    onClick={() => {
+                      const nowSaved = toggleSave(room.id)
+                      showToast({
+                        type: nowSaved ? 'success' : 'info',
+                        title: nowSaved ? 'Đã lưu phòng yêu thích' : 'Đã bỏ lưu phòng',
+                        message: room.title,
+                      })
+                    }}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill={isSaved(room.id) ? 'currentColor' : 'none'}
+                      stroke="currentColor"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+                    </svg>
+                    <span>{isSaved(room.id) ? 'Đã lưu' : 'Lưu tin'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`detail-action-pill ${isCompared(room.id) ? 'is-compared' : ''}`}
+                    onClick={() => {
+                      const res = toggleCompare(room.id)
+                      if (res.limitReached) {
+                        showToast({
+                          type: 'warning',
+                          title: 'Tối đa 3 phòng so sánh',
+                          message: 'Vui lòng bỏ bớt 1 phòng ở thanh so sánh bên dưới trước khi thêm.',
+                        })
+                      }
+                    }}
+                  >
+                    <span>{isCompared(room.id) ? 'Đã chọn so sánh' : 'So sánh'}</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                className="detail-icon-action-btn"
+                onClick={handleCopyShareLink}
+                title="Sao chép liên kết phòng"
+                aria-label="Sao chép liên kết phòng"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                </svg>
+              </button>
+            </div>
           </div>
 
           <div className="detail-price-card">
@@ -433,9 +459,6 @@ export default function DetailPage() {
           <div className="detail-engagement-bar">
             <div className="engagement-item" title="Số lượt xem bài đăng">
               <strong>{room.viewCount || 0}</strong> lượt xem
-            </div>
-            <div className="engagement-item" title="Số lượt bấm gọi hoặc nhắn Zalo">
-              <strong>{(room.contactClicks || 0) + (room.zaloClicks || 0)}</strong> lượt liên hệ
             </div>
             <div className="engagement-item" title="Số yêu cầu xem phòng đã gửi">
               <strong>{room.appointmentCount || 0}</strong> lịch hẹn
@@ -475,7 +498,6 @@ export default function DetailPage() {
                 <a
                   href={`tel:${cleanPhone}`}
                   className="btn-call-landlord"
-                  onClick={() => postApi.trackContact(room.id, 'call').catch(() => { })}
                 >
                   Gọi điện: {contactPhone}
                 </a>
@@ -484,7 +506,6 @@ export default function DetailPage() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-zalo-landlord"
-                  onClick={() => postApi.trackContact(room.id, 'zalo').catch(() => { })}
                 >
                   Nhắn Zalo
                 </a>

@@ -464,19 +464,17 @@ export default function NotificationsPage() {
     setDeletingId(id)
 
     setTimeout(async () => {
-      setNotifications((prev) => {
-        const remaining = prev.filter((n) => n.id !== id)
-        if (selectedId === id) {
-          if (remaining.length > 0) {
-            setSelectedId(remaining[0].id)
-            setSearchParams({ id: String(remaining[0].id) })
-          } else {
-            setSelectedId(null)
-            setSearchParams({})
-          }
+      const remaining = notifications.filter((n) => n.id !== id)
+      setNotifications((prev) => prev.filter((n) => n.id !== id))
+      if (selectedId === id) {
+        if (remaining.length > 0) {
+          setSelectedId(remaining[0].id)
+          setSearchParams({ id: String(remaining[0].id) })
+        } else {
+          setSelectedId(null)
+          setSearchParams({})
         }
-        return remaining
-      })
+      }
       setDeletingId(null)
 
       try {
@@ -641,7 +639,7 @@ export default function NotificationsPage() {
             to="/my-rooms"
             style={{
               display: 'inline-block',
-              background: '#0f172a',
+              background: '#2563eb',
               color: '#ffffff',
               padding: '8px 16px',
               borderRadius: '8px',
@@ -904,7 +902,7 @@ export default function NotificationsPage() {
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: '6px',
-                          background: '#0f172a',
+                          background: '#2563eb',
                           color: '#ffffff',
                           padding: '9px 18px',
                           borderRadius: '8px',
@@ -1003,13 +1001,13 @@ export default function NotificationsPage() {
                     xuất bản. Bạn có thể kiểm tra danh sách phòng của mình hoặc liên hệ Ban quản trị để biết thêm
                     chi tiết.
                   </div>
-                ) : selectedNotification.type === 'approved' && selectedNotification.link ? (
+                ) : selectedNotification.link ? (
                   <div style={{ marginTop: '16px', textAlign: 'left' }}>
                     <Link
                       to={selectedNotification.link}
                       style={{
                         display: 'inline-block',
-                        background: '#0f172a',
+                        background: '#2563eb',
                         color: '#ffffff',
                         padding: '10px 18px',
                         borderRadius: '8px',
@@ -1018,7 +1016,11 @@ export default function NotificationsPage() {
                         textDecoration: 'none',
                       }}
                     >
-                      Xem bài đăng công khai trên sàn →
+                      {selectedNotification.link.startsWith('/rooms/')
+                        ? 'Xem bài đăng công khai trên sàn →'
+                        : selectedNotification.link === '/my-rooms'
+                        ? 'Đi tới Quản lý tin đăng →'
+                        : 'Xem chi tiết →'}
                     </Link>
                   </div>
                 ) : null}

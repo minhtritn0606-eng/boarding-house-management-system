@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { authApi } from '../services/api'
 import { getInitials } from '../components/admin/AdminShared'
+import PasswordEyeIcon from '../components/PasswordEyeIcon'
 
 type SettingsTab = 'profile' | 'security' | 'account'
 
@@ -23,6 +24,9 @@ export default function SettingsPage() {
   const [oldPassword, setOldPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [showOldPassword, setShowOldPassword] = useState(false)
+  const [showNewPassword, setShowNewPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
   const [passwordError, setPasswordError] = useState('')
 
@@ -122,6 +126,9 @@ export default function SettingsPage() {
       setOldPassword('')
       setNewPassword('')
       setConfirmPassword('')
+      setShowOldPassword(false)
+      setShowNewPassword(false)
+      setShowConfirmPassword(false)
       showToast({
         type: 'success',
         title: 'Đổi mật khẩu thành công',
@@ -256,35 +263,74 @@ export default function SettingsPage() {
 
               <div className="settings-field">
                 <label htmlFor="settings-old-pass">Mật khẩu hiện tại</label>
-                <input
-                  id="settings-old-pass"
-                  type="password"
-                  value={oldPassword}
-                  onChange={(e) => setOldPassword(e.target.value)}
-                  required
-                />
+                <div className="password-input-wrap">
+                  <input
+                    id="settings-old-pass"
+                    type={showOldPassword ? 'text' : 'password'}
+                    value={oldPassword}
+                    onChange={(e) => setOldPassword(e.target.value)}
+                    required
+                  />
+                  {oldPassword.length > 0 && (
+                    <button
+                      type="button"
+                      className="password-toggle-btn"
+                      onClick={() => setShowOldPassword((prev) => !prev)}
+                      title={showOldPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      aria-label={showOldPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      <PasswordEyeIcon visible={showOldPassword} />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="settings-field">
                 <label htmlFor="settings-new-pass">Mật khẩu mới</label>
-                <input
-                  id="settings-new-pass"
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                />
+                <div className="password-input-wrap">
+                  <input
+                    id="settings-new-pass"
+                    type={showNewPassword ? 'text' : 'password'}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                  />
+                  {newPassword.length > 0 && (
+                    <button
+                      type="button"
+                      className="password-toggle-btn"
+                      onClick={() => setShowNewPassword((prev) => !prev)}
+                      title={showNewPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      aria-label={showNewPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      <PasswordEyeIcon visible={showNewPassword} />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="settings-field">
                 <label htmlFor="settings-confirm-pass">Nhập lại mật khẩu mới</label>
-                <input
-                  id="settings-confirm-pass"
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  required
-                />
+                <div className="password-input-wrap">
+                  <input
+                    id="settings-confirm-pass"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                  />
+                  {confirmPassword.length > 0 && (
+                    <button
+                      type="button"
+                      className="password-toggle-btn"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      title={showConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      aria-label={showConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      <PasswordEyeIcon visible={showConfirmPassword} />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="settings-form-actions">

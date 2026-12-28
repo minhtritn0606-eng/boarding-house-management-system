@@ -101,9 +101,8 @@ export default function ChatBot() {
   const matchRoom = location.pathname.match(/\/rooms\/(\d+)/)
   const currentRoomId = matchRoom ? matchRoom[1] : undefined
 
-  const initialStored = useRef(loadStoredChat())
-  const [messages, setMessages] = useState<Message[]>(initialStored.current.messages)
-  const [chatContext, setChatContext] = useState<ChatbotContext>(initialStored.current.context)
+  const [messages, setMessages] = useState<Message[]>(() => loadStoredChat().messages)
+  const [chatContext, setChatContext] = useState<ChatbotContext>(() => loadStoredChat().context)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
 

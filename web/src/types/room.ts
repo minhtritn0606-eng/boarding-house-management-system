@@ -25,7 +25,5 @@ export interface Room {
   aiFlags?: string[];
   aiSummary?: string;
   viewCount?: number;
-  contactClicks?: number;
-  zaloClicks?: number;
   appointmentCount?: number;
 }

@@ -115,6 +115,42 @@ export function PaginationBar({
   )
 }
 
+export function getAuditActionMeta(actionType?: string): { label: string; bg: string; color: string; border: string } {
+  const key = String(actionType || '').toLowerCase()
+  const neutral = { bg: '#f8fafc', color: '#334155', border: '#e2e8f0' }
+  const approve = { bg: '#f0fdf4', color: '#059669', border: '#bbf7d0' }
+  const reject = { bg: '#fef2f2', color: '#dc2626', border: '#fecaca' }
+
+  const map: Record<string, { label: string; bg: string; color: string; border: string }> = {
+    approve_post: { label: 'Duyệt bài đăng', ...approve },
+    approve_user: { label: 'Phê duyệt tài khoản', ...approve },
+    reject_post: { label: 'Từ chối bài đăng', ...reject },
+    reject_user: { label: 'Từ chối tài khoản', ...reject },
+    request_revision: { label: 'Yêu cầu chỉnh sửa', ...neutral },
+    post_status_active: { label: 'Hiển thị bài đăng', ...approve },
+    post_status_pending: { label: 'Chuyển chờ duyệt', ...neutral },
+    post_status_needs_review: { label: 'Chuyển cần xem xét', ...neutral },
+    post_status_needs_revision: { label: 'Yêu cầu chỉnh sửa', ...neutral },
+    post_status_hidden: { label: 'Ẩn bài đăng', ...neutral },
+    post_status_expired: { label: 'Đánh dấu hết hạn', ...neutral },
+    recheck_ai: { label: 'Quét kiểm duyệt tự động', ...neutral },
+    ai_recheck_post: { label: 'Quét kiểm duyệt tự động', ...neutral },
+    lock_user: { label: 'Khóa tài khoản', ...reject },
+    unlock_user: { label: 'Mở khóa tài khoản', ...approve },
+    toggle_lock: { label: 'Khóa / Mở khóa TK', ...neutral },
+    update_user: { label: 'Cập nhật người dùng', ...neutral },
+    update_role: { label: 'Cập nhật vai trò', ...neutral },
+    delete_user: { label: 'Xóa tài khoản', ...reject },
+    delete_post: { label: 'Xóa bài đăng', ...reject },
+    update_room: { label: 'Cập nhật phòng trọ', ...neutral },
+    create_catalog: { label: 'Thêm danh mục', ...approve },
+    update_catalog: { label: 'Sửa danh mục', ...neutral },
+    delete_catalog: { label: 'Xóa danh mục', ...reject },
+    broadcast_notification: { label: 'Gửi thông báo HT', ...neutral },
+  }
+  return map[key] || { label: actionType || 'Thao tác', ...neutral }
+}
+
 export const postStatusMeta = (status?: string, aiReviewStatus?: string) => {
   if (status === 'rejected') {
     return { label: 'Từ chối', bg: '#fef2f2', color: '#dc2626', border: '#fecaca' }

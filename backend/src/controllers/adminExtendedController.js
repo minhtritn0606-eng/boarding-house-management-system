@@ -740,12 +740,12 @@ async function updatePostModerationStatusAdmin(req, res) {
  * 4.5. Quản lý Danh mục phòng, Tiện ích & Khu vực Đà Nẵng (đồng bộ trực tiếp CSDL thật)
  */
 const ROOM_TYPE_LABEL_MAP = {
-  private: { name: 'Phòng đơn', extra: 'Phòng trọ khép kín / riêng biệt' },
-  shared: { name: 'Phòng đôi / Ở ghép', extra: 'Phòng ở ghép sinh viên, chia sẻ chi phí' },
-  studio: { name: 'Studio / Căn hộ mini', extra: 'Căn hộ mini đầy đủ tiện nghi' },
+  private: { name: 'Phòng trọ', extra: 'Phòng trọ khép kín tiêu chuẩn' },
+  shared: { name: 'Phòng ở ghép', extra: 'Phòng ở ghép tiết kiệm cho sinh viên' },
+  studio: { name: 'Căn hộ mini', extra: 'Căn hộ mini đầy đủ nội thất' },
   standard: { name: 'Phòng tiêu chuẩn', extra: 'Phòng trọ tiêu chuẩn trong dãy trọ' },
   apartment: { name: 'Căn hộ', extra: 'Căn hộ chung cư / dịch vụ' },
-  house: { name: 'Nhà nguyên căn', extra: 'Cho thuê nguyên căn hộ gia đình / nhóm' },
+  house: { name: 'Nhà nguyên căn', extra: 'Nhà nguyên căn cho gia đình hoặc nhóm' },
 };
 
 function toSlugCode(text) {

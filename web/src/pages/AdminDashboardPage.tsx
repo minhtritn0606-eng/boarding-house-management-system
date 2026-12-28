@@ -516,10 +516,17 @@ export default function AdminDashboardPage() {
               stats={stats}
               analytics={analytics}
               onNavigateTab={(tab, preset) => {
-                if (preset?.userRole !== undefined) setUserRoleFilter(preset.userRole)
-                if (preset?.roomStatus !== undefined) setRoomStatusFilter(preset.roomStatus)
-                if (preset?.roomAiStatus !== undefined) setRoomAiStatusFilter(preset.roomAiStatus)
-                if (tab === 'rooms' && preset) setRoomHouseFilter('all')
+                if (tab === 'users') {
+                  setUserSearch('')
+                  setUserApprovalFilter('all')
+                  if (preset?.userRole !== undefined) setUserRoleFilter(preset.userRole)
+                }
+                if (tab === 'rooms' && preset) {
+                  setRoomSearch('')
+                  setRoomHouseFilter('all')
+                  if (preset.roomStatus !== undefined) setRoomStatusFilter(preset.roomStatus)
+                  if (preset.roomAiStatus !== undefined) setRoomAiStatusFilter(preset.roomAiStatus)
+                }
                 setActiveTab(tab)
               }}
             />
@@ -551,6 +558,7 @@ export default function AdminDashboardPage() {
           {activeTab === 'users' && (
             <AdminUsersTab
               usersList={usersList}
+              currentAdminId={user?.id ? Number(user.id) : undefined}
               loading={loading}
               actionLoadingId={actionLoadingId}
               userSearch={userSearch}
@@ -631,6 +639,7 @@ export default function AdminDashboardPage() {
 
           <AdminUserDetailModal
             userId={detailUserId}
+            currentAdminId={user?.id ? Number(user.id) : undefined}
             onClose={() => setDetailUserId(null)}
             onChanged={() => {
               fetchUsers()

@@ -5,7 +5,6 @@ const {
   updatePost,
   deletePost,
   incrementViewCount,
-  incrementContactClicks,
 } = require('../models/postModel');
 const { getPool } = require('../config/database');
 const { moderatePost } = require('../services/aiModeratorService');
@@ -51,7 +50,7 @@ async function createPostHandler(req, res) {
     const userId = currentUser.id;
 
     // Lấy thông tin số điện thoại và tên người liên hệ chính xác
-    let resolvedPhone = contactPhone || contact || currentUser.phone || req.user?.phone || '0905888999';
+    let resolvedPhone = contactPhone || contact || currentUser.phone || req.user?.phone || '';
     let resolvedName = contactName || ownerName || currentUser.full_name || req.user?.fullName || 'Chủ trọ';
 
     const userRole = currentUser.role || req.user?.role || 'landlord';
@@ -133,7 +132,7 @@ async function createPostHandler(req, res) {
       latitude: latitude !== undefined ? Number(latitude) : null,
       longitude: longitude !== undefined ? Number(longitude) : null,
       amenities,
-      contactPhone: resolvedPhone || '0905 888 999',
+      contactPhone: resolvedPhone,
       contactName: resolvedName || 'Chủ trọ',
       images: Array.isArray(images) ? images : [],
       aiRiskScore: moderation.riskScore,
@@ -194,10 +193,30 @@ async function createPostHandler(req, res) {
 async function listPostsHandler(req, res) {
   try {
     const { search, city, district, minPrice, maxPrice, roomType, status, landlordId, ownerEmail, mine } = req.query;
+    const isMine = mine === 'true' || mine === '1';
 
-    let userId = req.query.userId ? Number(req.query.userId) : undefined;
-    if (mine === 'true' || mine === '1') {
-      userId = req.user?.id;
+    if (isMine && !req.user?.id) {
+      return res.status(401).json({ message: 'Vui lòng đăng nhập để xem bài đăng của bạn' });
+    }
+
+    const isAdmin = req.user?.role === 'admin';
+    const isOwnEmailQuery = Boolean(
+      req.user?.email &&
+      ownerEmail &&
+      String(req.user.email).trim().toLowerCase() === String(ownerEmail).trim().toLowerCase()
+    );
+    const includeUnpublished = Boolean(isMine || isAdmin || isOwnEmailQuery);
+
+    let userId = isAdmin && req.query.userId ? Number(req.query.userId) : undefined;
+    let effectiveLandlordId = isAdmin && landlordId ? Number(landlordId) : undefined;
+    let effectiveOwnerEmail = ownerEmail;
+
+    if (isMine) {
+      userId = req.user.id;
+      effectiveLandlordId = undefined;
+      effectiveOwnerEmail = undefined;
+    } else if (isOwnEmailQuery) {
+      userId = req.user.id;
     }
 
     const posts = await listPosts({
@@ -209,9 +228,10 @@ async function listPostsHandler(req, res) {
       roomType,
       status,
       userId,
-      landlordId: landlordId ? Number(landlordId) : undefined,
-      ownerEmail,
-      mine: mine === 'true' || mine === '1',
+      landlordId: effectiveLandlordId,
+      ownerEmail: effectiveOwnerEmail,
+      mine: isMine,
+      includeUnpublished,
     });
 
     return res.status(200).json({ posts, rooms: posts }); // Alias 'rooms' để tương thích ngược 100% với Frontend
@@ -466,18 +486,6 @@ async function trackPostViewHandler(req, res) {
   }
 }
 
-async function trackPostContactHandler(req, res) {
-  try {
-    const postId = Number(req.params.id);
-    const { type = 'call' } = req.body || {};
-    if (!postId) return res.status(400).json({ error: 'ID bài đăng không hợp lệ' });
-    await incrementContactClicks(postId, type);
-    return res.json({ success: true });
-  } catch (err) {
-    return res.status(500).json({ error: err.message });
-  }
-}
-
 // ================= AMENITIES & ROOM TYPES HANDLERS =================
 async function listAmenitiesHandler(req, res) {
   try {
@@ -529,7 +537,6 @@ module.exports = {
   deletePostHandler,
   recheckPostAIHandler,
   trackPostViewHandler,
-  trackPostContactHandler,
   listAmenitiesHandler,
   listRoomTypesHandler,
 };

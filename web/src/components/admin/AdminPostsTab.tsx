@@ -130,6 +130,7 @@ export default function AdminPostsTab({
             onChange={(e) => onStatusFilterChange(e.target.value)}
           >
             <option value="all">Tất cả trạng thái</option>
+            <option value="pending_queue">Chờ duyệt / Cần xử lý</option>
             <option value="pending">Chờ duyệt</option>
             <option value="active">Đã duyệt</option>
             <option value="needs_review">Cần xem xét</option>

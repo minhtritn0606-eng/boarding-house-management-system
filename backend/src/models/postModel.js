@@ -74,8 +74,6 @@ async function ensurePostsTable() {
     { name: 'ai_flags', type: 'TEXT DEFAULT NULL' },
     { name: 'ai_summary', type: 'TEXT DEFAULT NULL' },
     { name: 'view_count', type: 'INT DEFAULT 0' },
-    { name: 'contact_clicks', type: 'INT DEFAULT 0' },
-    { name: 'zalo_clicks', type: 'INT DEFAULT 0' },
   ];
   for (const c of aiCols) {
     try {
@@ -124,7 +122,7 @@ async function ensurePostsTable() {
             row.latitude,
             row.longitude,
             row.amenities,
-            row.contact_phone || '0905 888 999',
+            row.contact_phone || '',
             row.contact_name || 'Chủ trọ',
             row.created_at || new Date(),
           ]
@@ -266,6 +264,25 @@ async function createPost({
   return await findPostById(postId);
 }
 
+function parseAiFlags(rawFlags) {
+  if (!rawFlags) return [];
+  if (Array.isArray(rawFlags)) return rawFlags;
+  if (typeof rawFlags === 'string') {
+    const trimmed = rawFlags.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        return Array.isArray(parsed) ? parsed : [String(parsed)];
+      } catch {
+        return [trimmed];
+      }
+    }
+    return [trimmed];
+  }
+  return [String(rawFlags)];
+}
+
 async function findPostById(id) {
   await ensurePostsTable();
   const pool = await getPool();
@@ -336,11 +353,9 @@ async function findPostById(id) {
     status: row.status || 'active',
     aiRiskScore: row.ai_risk_score != null ? Number(row.ai_risk_score) : 0,
     aiReviewStatus: row.ai_review_status || 'approved',
-    aiFlags: row.ai_flags ? (typeof row.ai_flags === 'string' ? (row.ai_flags.startsWith('[') ? JSON.parse(row.ai_flags) : [row.ai_flags]) : row.ai_flags) : [],
+    aiFlags: parseAiFlags(row.ai_flags),
     aiSummary: row.ai_summary || '',
     viewCount: Number(row.view_count || 0),
-    contactClicks: Number(row.contact_clicks || 0),
-    zaloClicks: Number(row.zalo_clicks || 0),
     appointmentCount: Number(row.appointment_count || 0),
     images,
     postedDate: row.created_at ? new Date(row.created_at).toISOString().split('T')[0] : '2026-08-01',
@@ -370,7 +385,8 @@ async function listPosts(filters = {}) {
   if (filters.status && filters.status !== 'all') {
     query += ' AND LOWER(p.status) = ?';
     values.push(filters.status.toLowerCase());
-  } else if (!filters.userId && !filters.mine && !filters.ownerEmail) {
+  }
+  if (!filters.includeUnpublished) {
     // Mặc định khách xem chỉ thấy các bài đang hoạt động ('active' / 'available') VÀ đã được duyệt ('approved')
     query += " AND (p.status = 'active' OR p.status = 'available') AND (p.ai_review_status IS NULL OR p.ai_review_status = 'approved')";
   }
@@ -465,11 +481,9 @@ async function listPosts(filters = {}) {
       status: row.status || 'active',
       aiRiskScore: row.ai_risk_score != null ? Number(row.ai_risk_score) : 0,
       aiReviewStatus: row.ai_review_status || 'approved',
-      aiFlags: row.ai_flags ? (typeof row.ai_flags === 'string' ? (row.ai_flags.startsWith('[') ? JSON.parse(row.ai_flags) : [row.ai_flags]) : row.ai_flags) : [],
+      aiFlags: parseAiFlags(row.ai_flags),
       aiSummary: row.ai_summary || '',
       viewCount: Number(row.view_count || 0),
-      contactClicks: Number(row.contact_clicks || 0),
-      zaloClicks: Number(row.zalo_clicks || 0),
       appointmentCount: Number(row.appointment_count || 0),
       images: postImgs.length > 0 ? postImgs : defaultImages,
       postedDate: row.created_at ? new Date(row.created_at).toISOString().split('T')[0] : '2026-08-01',
@@ -557,23 +571,13 @@ async function incrementViewCount(id) {
   await pool.query('UPDATE posts SET view_count = COALESCE(view_count, 0) + 1 WHERE id = ?', [id]);
 }
 
-async function incrementContactClicks(id, type = 'call') {
-  await ensurePostsTable();
-  const pool = await getPool();
-  if (type === 'zalo') {
-    await pool.query('UPDATE posts SET zalo_clicks = COALESCE(zalo_clicks, 0) + 1 WHERE id = ?', [id]);
-  } else {
-    await pool.query('UPDATE posts SET contact_clicks = COALESCE(contact_clicks, 0) + 1 WHERE id = ?', [id]);
-  }
-}
-
 module.exports = {
   ensurePostsTable,
+  parseAiFlags,
   createPost,
   findPostById,
   listPosts,
   updatePost,
   deletePost,
   incrementViewCount,
-  incrementContactClicks,
 };

@@ -89,13 +89,13 @@ function formatPriceShort(price: any): string {
 
 function createPriceDivIcon(price: any, isSelected: boolean): L.DivIcon {
   const priceText = formatPriceShort(price)
-  const bg = isSelected ? '#059669' : '#ffffff'
+  const bg = isSelected ? '#2563eb' : '#ffffff'
   const textColor = isSelected ? '#ffffff' : '#0f172a'
-  const border = isSelected ? '2px solid #047857' : '1.5px solid #cbd5e1'
+  const border = isSelected ? '2px solid #1d4ed8' : '1.5px solid #cbd5e1'
   const scale = isSelected ? 'scale(1.2)' : 'scale(1)'
   const zIdx = isSelected ? 9999 : 100
   const shadow = isSelected
-    ? '0 6px 18px rgba(5, 150, 105, 0.45)'
+    ? '0 6px 18px rgba(37, 99, 235, 0.38)'
     : '0 3px 10px rgba(0, 0, 0, 0.16)'
 
   return L.divIcon({
@@ -288,29 +288,42 @@ function InteractiveRoomMap({
           title: `${room.title} - ${new Intl.NumberFormat('vi-VN').format(Number(room.price) || 0)} đ`,
         })
 
-        const displayImg =
-          (room.images && room.images.length > 0 && room.images[0]) ||
+        const fallbackImg =
           'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600&auto=format&fit=crop&q=80'
+        const escapeHtml = (value: unknown) =>
+          String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
+        const rawImg = String((room.images && room.images.length > 0 && room.images[0]) || '').trim()
+        const safeImg = /^(https?:\/\/|\/|data:image\/)/i.test(rawImg) ? rawImg : fallbackImg
 
         const roomTypeLabel = resolveRoomTypeLabel(room.roomType, roomTypes)
+        const safeTitle = escapeHtml(room.title)
+        const safeLocation = escapeHtml(room.district || room.city)
+        const safeRoomType = escapeHtml(roomTypeLabel)
+        const safeArea = room.area ? `${escapeHtml(room.area)} m²` : ''
+        const safeRoomId = Number(room.id) || 0
 
         const popupHtml = `
           <div class="map-room-popup-card">
             <div class="popup-thumb-wrap">
-              <img src="${displayImg}" alt="${room.title}" class="popup-thumb-img" onerror="this.src='https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=600&auto=format&fit=crop&q=80'" />
-              <span class="popup-type-tag">${roomTypeLabel}</span>
+              <img src="${escapeHtml(safeImg)}" alt="${safeTitle}" class="popup-thumb-img" onerror="this.src='${fallbackImg}'" />
+              <span class="popup-type-tag">${safeRoomType}</span>
             </div>
             <div class="popup-body">
               <div class="popup-price-row">
                 <span class="popup-price-val">${new Intl.NumberFormat('vi-VN').format(Number(room.price) || 0)} đ</span>
                 <span class="popup-price-period">/ tháng</span>
               </div>
-              <h4 class="popup-room-title" title="${room.title}">${room.title}</h4>
+              <h4 class="popup-room-title" title="${safeTitle}">${safeTitle}</h4>
               <div class="popup-meta-line">
-                <span>${room.district || room.city}</span>
-                ${room.area ? `<span>${room.area} m²</span>` : ''}
+                <span>${safeLocation}</span>
+                ${safeArea ? `<span>${safeArea}</span>` : ''}
               </div>
-              <button type="button" class="btn-popup-view-room" onclick="window.__navigateToRoom(${room.id})">
+              <button type="button" class="btn-popup-view-room" onclick="window.__navigateToRoom(${safeRoomId})">
                 Xem chi tiết phòng
               </button>
             </div>

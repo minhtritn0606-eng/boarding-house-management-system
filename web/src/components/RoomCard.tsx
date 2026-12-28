@@ -9,6 +9,30 @@ interface RoomCardProps {
   room: Room
 }
 
+export function RoomCardSkeleton() {
+  return (
+    <article className="room-card-item room-card-skeleton" aria-hidden="true">
+      <div className="room-card-thumb skeleton-block" />
+      <div className="room-card-content">
+        <div className="skeleton-line skeleton-title" />
+        <div className="room-card-pricing-row">
+          <div className="skeleton-line skeleton-price" />
+          <div className="skeleton-line skeleton-area" />
+        </div>
+        <div className="skeleton-line skeleton-address" />
+        <div className="room-card-amenities">
+          <span className="skeleton-chip" />
+          <span className="skeleton-chip" />
+        </div>
+        <div className="room-card-footer">
+          <div className="skeleton-line skeleton-date" />
+          <div className="skeleton-btn" />
+        </div>
+      </div>
+    </article>
+  )
+}
+
 export default function RoomCard({ room }: RoomCardProps) {
   const { isSaved, toggleSave, isCompared, toggleCompare } = useSavedRooms()
   const { user, isAuthenticated } = useAuth()

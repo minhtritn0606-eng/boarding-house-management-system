@@ -1,12 +1,13 @@
 import { Link } from 'react-router-dom'
 import { useRooms } from '../context/RoomContext'
 import { useAuth } from '../context/AuthContext'
-import RoomCard from '../components/RoomCard'
+import RoomCard, { RoomCardSkeleton } from '../components/RoomCard'
 
 export default function HomePage() {
-  const { rooms } = useRooms()
+  const { rooms, isLoading } = useRooms()
   const { user, isAuthenticated } = useAuth()
   const isAdmin = isAuthenticated && user?.role === 'admin'
+  const showSkeleton = isLoading && rooms.length === 0
 
   const availableRooms = rooms.filter((r) => {
     const isPublicActive = !r.status || r.status === 'active' || r.status === 'available'
@@ -15,18 +16,18 @@ export default function HomePage() {
   })
   const newest = [...availableRooms]
     .sort((a, b) => (b.postedDate || '').localeCompare(a.postedDate || ''))
-    .slice(0, 6)
-  const cheap = [...availableRooms].sort((a, b) => a.price - b.price).slice(0, 6)
+    .slice(0, 8)
+  const cheap = [...availableRooms].sort((a, b) => a.price - b.price).slice(0, 8)
 
   return (
     <main>
       <section className="hero large-hero">
         <div className="hero-inner">
           <div className="hero-text">
-            <h1>Tìm phòng trọ nhanh — an toàn — minh bạch</h1>
+            <h1>Tìm phòng trọ Đà Nẵng nhanh chóng và minh bạch</h1>
             <p>
-              BoardingHouse tổng hợp hàng trăm phòng trọ, studio và căn hộ mini với hình ảnh thực tế, thông tin chủ trọ
-              rõ ràng và tiện nghi được liệt kê đầy đủ. So sánh, lọc và đặt lịch xem trực tiếp ngay trên web.
+              BoardingHouse giúp bạn dễ dàng tìm phòng trọ, studio và căn hộ mini với hình ảnh thực tế, giá thuê rõ ràng,
+              bản đồ trực quan và đặt lịch xem phòng trực tuyến.
             </p>
             <div className="hero-cta-group">
               <Link to="/rooms" className="cta">Tìm phòng ngay</Link>
@@ -39,16 +40,16 @@ export default function HomePage() {
           </div>
           <div className="hero-features">
             <div className="feature-card">
-              <h4>Hàng ngàn lựa chọn</h4>
-              <p>Phòng từ nhiều chủ nhà, nhiều mức giá, phù hợp sinh viên và người đi làm.</p>
+              <h4>Thông tin minh bạch</h4>
+              <p>Địa chỉ, giá thuê, diện tích và tiện nghi được kiểm duyệt trước khi hiển thị.</p>
             </div>
             <div className="feature-card">
-              <h4>Thông tin minh bạch</h4>
-              <p>Địa chỉ, diện tích, tiện nghi, liên hệ chủ trọ — mọi thứ đều rõ ràng.</p>
+              <h4>Lọc & so sánh nhanh</h4>
+              <p>Tìm theo quận, mức giá, diện tích và so sánh các phòng trọ.</p>
             </div>
             <div className="feature-card">
               <h4>Dành cho chủ trọ</h4>
-              <p>Đăng tin miễn phí, tiếp cận hàng ngàn người thuê mỗi ngày.</p>
+              <p>Đăng tin miễn phí, quản lý bài đăng và nhận lịch hẹn xem phòng trực tiếp.</p>
             </div>
           </div>
         </div>
@@ -58,19 +59,25 @@ export default function HomePage() {
         <h2>Cách thức hoạt động</h2>
         <div className="steps">
           <div className="step">
-            <strong>1</strong>
-            <h4>Tìm kiếm & Lọc</h4>
-            <p>Sử dụng bộ lọc để thu hẹp khu vực, giá, diện tích, loại phòng theo ý muốn.</p>
+            <div className="step-head">
+              <strong>1</strong>
+              <h4>Tìm kiếm & Lọc</h4>
+            </div>
+            <p>Sử dụng bộ lọc để thu hẹp khu vực, giá, diện tích và loại phòng theo nhu cầu.</p>
           </div>
           <div className="step">
-            <strong>2</strong>
-            <h4>Xem chi tiết</h4>
-            <p>Nhấn vào phòng để xem ảnh, mô tả, tiện nghi, trạng thái và vị trí bản đồ.</p>
+            <div className="step-head">
+              <strong>2</strong>
+              <h4>Xem chi tiết</h4>
+            </div>
+            <p>Xem ảnh thực tế, mô tả, tiện nghi, trạng thái phòng và vị trí trên bản đồ.</p>
           </div>
           <div className="step">
-            <strong>3</strong>
-            <h4>Liên hệ & Đặt lịch</h4>
-            <p>Gửi yêu cầu xem phòng — chủ trọ sẽ liên hệ bạn trực tiếp để xác nhận.</p>
+            <div className="step-head">
+              <strong>3</strong>
+              <h4>Liên hệ & Đặt lịch</h4>
+            </div>
+            <p>Gửi yêu cầu xem phòng trực tuyến để chủ trọ xác nhận và hẹn lịch trực tiếp.</p>
           </div>
         </div>
       </section>
@@ -81,9 +88,9 @@ export default function HomePage() {
           <Link to="/rooms" className="see-all-link">Xem tất cả →</Link>
         </div>
         <div className="featured-grid">
-          {newest.map((r) => (
-            <RoomCard key={r.id} room={r} />
-          ))}
+          {showSkeleton
+            ? Array.from({ length: 4 }).map((_, i) => <RoomCardSkeleton key={`new-sk-${i}`} />)
+            : newest.map((r) => <RoomCard key={r.id} room={r} />)}
         </div>
       </section>
 
@@ -93,9 +100,9 @@ export default function HomePage() {
           <Link to="/rooms" className="see-all-link">Xem tất cả →</Link>
         </div>
         <div className="featured-grid">
-          {cheap.map((r) => (
-            <RoomCard key={r.id} room={r} />
-          ))}
+          {showSkeleton
+            ? Array.from({ length: 4 }).map((_, i) => <RoomCardSkeleton key={`cheap-sk-${i}`} />)
+            : cheap.map((r) => <RoomCard key={r.id} room={r} />)}
         </div>
       </section>
 
@@ -116,7 +123,7 @@ export default function HomePage() {
         <h3>Câu hỏi thường gặp</h3>
         <details>
           <summary>Làm sao để chủ trọ đăng bài cho thuê?</summary>
-          <p>Nhấn vào nút "Đăng tin" trên thanh điều hướng hoặc "Đăng nhập Chủ trọ", sau đó điền thông tin phòng để đăng ngay.</p>
+          <p>Nhấn vào nút "Đăng tin" trên thanh điều hướng hoặc "Đăng nhập", sau đó điền thông tin phòng để đăng ngay.</p>
         </details>
         <details>
           <summary>Làm sao để người thuê đặt lịch xem phòng?</summary>

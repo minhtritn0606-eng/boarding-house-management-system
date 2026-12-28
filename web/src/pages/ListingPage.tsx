@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { useRooms } from '../context/RoomContext'
 import { useSavedRooms } from '../context/SavedRoomsContext'
 import { postApi } from '../services/api'
 import { DEFAULT_ROOM_TYPES, resolveRoomTypeLabel } from '../utils/roomTypes'
 import Pagination from '../components/Pagination'
-import RoomCard from '../components/RoomCard'
+import RoomCard, { RoomCardSkeleton } from '../components/RoomCard'
 import InteractiveRoomMap from '../components/InteractiveRoomMap'
 import type { Room } from '../types/room'
 
@@ -40,7 +41,10 @@ const FALLBACK_AMENITIES = [
 ]
 
 export default function ListingPage() {
-  const { rooms } = useRooms()
+  const { user, isAuthenticated } = useAuth()
+  const isAdmin = isAuthenticated && user?.role === 'admin'
+  const { rooms, isLoading } = useRooms()
+  const showSkeleton = isLoading && rooms.length === 0
   const { savedIds } = useSavedRooms()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -312,9 +316,11 @@ export default function ListingPage() {
       <div className="listing-header">
         <div>
           <h2>
-            {savedOnly
-              ? `Phòng Đã Lưu (${filtered.length})`
-              : `Danh Sách Có ${filtered.length} Phòng`}
+            {showSkeleton
+              ? 'Đang tải danh sách phòng...'
+              : savedOnly
+                ? `Phòng Đã Lưu (${filtered.length})`
+                : `Danh Sách Có ${filtered.length} Phòng`}
           </h2>
         </div>
       </div>
@@ -392,9 +398,9 @@ export default function ListingPage() {
         <section className="filters" style={{ marginBottom: 0 }}>
           {/* Bộ lọc mức giá */}
           <select
+            className={priceRange !== 'all' ? 'is-filtered' : ''}
             value={priceRange}
             onChange={(e) => handleFilterChange(setPriceRange, e.target.value as PriceRange)}
-            style={{ fontWeight: priceRange !== 'all' ? 700 : 500, color: priceRange !== 'all' ? '#0f172a' : '#475569' }}
           >
             <option value="all">Tất cả mức giá</option>
             <option value="under1.5">Dưới 1.5 triệu</option>
@@ -404,7 +410,11 @@ export default function ListingPage() {
           </select>
 
           {/* Quận / Huyện Đà Nẵng */}
-          <select value={district} onChange={(e) => handleFilterChange(setDistrict, e.target.value)}>
+          <select
+            className={district ? 'is-filtered' : ''}
+            value={district}
+            onChange={(e) => handleFilterChange(setDistrict, e.target.value)}
+          >
             <option value="">Tất cả quận/huyện</option>
             {allDistricts.map((d) => (
               <option key={d} value={d}>
@@ -422,7 +432,11 @@ export default function ListingPage() {
           />
 
           {/* Loại phòng (đồng bộ từ CSDL) */}
-          <select value={roomType} onChange={(e) => handleFilterChange(setRoomType, e.target.value)}>
+          <select
+            className={roomType ? 'is-filtered' : ''}
+            value={roomType}
+            onChange={(e) => handleFilterChange(setRoomType, e.target.value)}
+          >
             <option value="">Tất cả loại phòng</option>
             {availableRoomTypes.map((rt) => (
               <option key={rt.code} value={rt.code}>
@@ -435,30 +449,25 @@ export default function ListingPage() {
           <div ref={amenitiesDropdownRef} style={{ position: 'relative' }}>
             <button
               type="button"
+              className={`listing-amenities-trigger ${amenitiesOpen ? 'is-open' : ''} ${selectedAmenities.length > 0 ? 'is-active' : ''}`}
               onClick={() => setAmenitiesOpen((prev) => !prev)}
-              style={{
-                width: '100%',
-                height: '100%',
-                minHeight: '40px',
-                padding: '8px 12px',
-                borderRadius: '10px',
-                border: amenitiesOpen || selectedAmenities.length > 0 ? '1px solid #2563eb' : '1px solid #d1d5db',
-                background: selectedAmenities.length > 0 ? '#eff6ff' : '#ffffff',
-                color: selectedAmenities.length > 0 ? '#1d4ed8' : '#334155',
-                fontSize: '0.88rem',
-                fontWeight: selectedAmenities.length > 0 ? 700 : 500,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-              }}
             >
-              <span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {selectedAmenities.length > 0 ? `Tiện ích (${selectedAmenities.length})` : 'Tất cả tiện ích'}
               </span>
-              <span style={{ fontSize: '0.7rem', color: '#64748b' }}>{amenitiesOpen ? '▲' : '▼'}</span>
+              <svg
+                className="listing-amenities-chevron"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
             </button>
 
             {amenitiesOpen && (
@@ -559,29 +568,31 @@ export default function ListingPage() {
             <option value="price-desc">Giá giảm dần</option>
           </select>
 
-          {/* Bộ lọc phòng đã lưu */}
-          <button
-            type="button"
-            className={`listing-saved-toggle ${savedOnly ? 'active' : ''}`}
-            onClick={() => {
-              setSavedOnly((prev) => !prev)
-              setPage(1)
-            }}
-          >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill={savedOnly ? 'currentColor' : 'none'}
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          {/* Bộ lọc phòng đã lưu (ẩn khi đăng nhập Admin) */}
+          {!isAdmin && (
+            <button
+              type="button"
+              className={`listing-saved-toggle ${savedOnly ? 'active' : ''}`}
+              onClick={() => {
+                setSavedOnly((prev) => !prev)
+                setPage(1)
+              }}
             >
-              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-            </svg>
-            <span>Đã lưu ({savedIds.length})</span>
-          </button>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill={savedOnly ? 'currentColor' : 'none'}
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+              </svg>
+              <span>Đã lưu ({savedIds.length})</span>
+            </button>
+          )}
         </section>
 
         {/* Thanh hiển thị tiện ích đang chọn & nút đặt lại (chỉ hiện khi có bộ lọc) */}
@@ -623,7 +634,13 @@ export default function ListingPage() {
       {/* Hiển thị Nội dung tùy theo Chế độ xem: Dạng Thẻ hoặc Trên Bản Đồ */}
       {viewMode === 'cards' ? (
         <>
-          {shown.length > 0 ? (
+          {showSkeleton ? (
+            <section className="listing-rooms-grid" aria-busy="true">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <RoomCardSkeleton key={`list-sk-${i}`} />
+              ))}
+            </section>
+          ) : shown.length > 0 ? (
             <section className="listing-rooms-grid">
               {shown.map((r) => (
                 <RoomCard key={r.id} room={r} />

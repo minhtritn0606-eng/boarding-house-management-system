@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { authApi } from '../services/api'
+import { compressImageFile } from '../utils/imageCompressor'
+import PasswordEyeIcon from '../components/PasswordEyeIcon'
 
 export default function LoginPage() {
   const navigate = useNavigate()
@@ -12,6 +14,8 @@ export default function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [role, setRole] = useState<'landlord' | 'poster'>('landlord')
@@ -156,8 +160,8 @@ export default function LoginPage() {
     }
   }
 
-  // Xử lý chọn file ảnh từ máy tính (chuyển đổi Base64)
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Xử lý chọn file ảnh từ máy tính (nén ảnh trước khi mã hóa Base64)
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
 
@@ -171,14 +175,17 @@ export default function LoginPage() {
       return
     }
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPropertyImage(reader.result)
+    try {
+      const compressed = await compressImageFile(file)
+      if (compressed) {
+        setPropertyImage(compressed)
         setError('')
       }
+    } catch {
+      setError('Không thể xử lý hình ảnh được chọn. Vui lòng thử ảnh khác.')
+    } finally {
+      e.target.value = ''
     }
-    reader.readAsDataURL(file)
   }
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -220,6 +227,7 @@ export default function LoginPage() {
       email,
       phone,
       password,
+      confirmPassword,
       role,
       propertyName: role === 'landlord' ? propertyName.trim() : undefined,
       propertyAddress: role === 'landlord' ? propertyAddress.trim() : undefined,
@@ -346,6 +354,8 @@ export default function LoginPage() {
                 className={`auth-tab-btn ${tab === 'login' ? 'active' : ''}`}
                 onClick={() => {
                   setTab('login')
+                  setShowPassword(false)
+                  setShowConfirmPassword(false)
                   setError('')
                   setSuccessMsg('')
                 }}
@@ -357,6 +367,8 @@ export default function LoginPage() {
                 className={`auth-tab-btn ${tab === 'register' ? 'active' : ''}`}
                 onClick={() => {
                   setTab('register')
+                  setShowPassword(false)
+                  setShowConfirmPassword(false)
                   setError('')
                   setSuccessMsg('')
                 }}
@@ -380,13 +392,26 @@ export default function LoginPage() {
 
                 <div className="form-group">
                   <label htmlFor="login-password">Mật khẩu</label>
-                  <input
-                    id="login-password"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
+                  <div className="password-input-wrap">
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    {password.length > 0 && (
+                      <button
+                        type="button"
+                        className="password-toggle-btn"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                        aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                      >
+                        <PasswordEyeIcon visible={showPassword} />
+                      </button>
+                    )}
+                  </div>
                   <div style={{ textAlign: 'right', marginTop: '6px' }}>
                     <button
                       type="button"
@@ -521,26 +546,52 @@ export default function LoginPage() {
 
                   <div className="form-group">
                     <label htmlFor="forgot-new-password">Mật khẩu mới (tối thiểu 8 ký tự, gồm chữ và số)</label>
-                    <input
-                      id="forgot-new-password"
-                      type="password"
-                      required
-                      minLength={8}
-                      value={forgotNewPassword}
-                      onChange={(e) => setForgotNewPassword(e.target.value)}
-                    />
+                    <div className="password-input-wrap">
+                      <input
+                        id="forgot-new-password"
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        value={forgotNewPassword}
+                        onChange={(e) => setForgotNewPassword(e.target.value)}
+                      />
+                      {forgotNewPassword.length > 0 && (
+                        <button
+                          type="button"
+                          className="password-toggle-btn"
+                          onClick={() => setShowPassword((prev) => !prev)}
+                          title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                          aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                        >
+                          <PasswordEyeIcon visible={showPassword} />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="form-group">
                     <label htmlFor="forgot-confirm-password">Xác nhận mật khẩu mới</label>
-                    <input
-                      id="forgot-confirm-password"
-                      type="password"
-                      required
-                      minLength={8}
-                      value={forgotConfirmPassword}
-                      onChange={(e) => setForgotConfirmPassword(e.target.value)}
-                    />
+                    <div className="password-input-wrap">
+                      <input
+                        id="forgot-confirm-password"
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        value={forgotConfirmPassword}
+                        onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                      />
+                      {forgotConfirmPassword.length > 0 && (
+                        <button
+                          type="button"
+                          className="password-toggle-btn"
+                          onClick={() => setShowConfirmPassword((prev) => !prev)}
+                          title={showConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                          aria-label={showConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                        >
+                          <PasswordEyeIcon visible={showConfirmPassword} />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <button type="submit" className="btn-primary auth-submit-btn" disabled={loading}>
@@ -607,56 +658,84 @@ export default function LoginPage() {
                       />
                     </div>
 
-                    <div className="form-group">
-                      <label htmlFor="reg-email">Email</label>
-                      <input
-                        id="reg-email"
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                      />
-                    </div>
+                    <div className="auth-grid-2">
+                      <div className="form-group">
+                        <label htmlFor="reg-email">Email</label>
+                        <input
+                          id="reg-email"
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                        />
+                      </div>
 
-                    <div className="form-group">
-                      <label htmlFor="reg-phone">Số điện thoại</label>
-                      <input
-                        id="reg-phone"
-                        type="tel"
-                        required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                      />
+                      <div className="form-group">
+                        <label htmlFor="reg-phone">Số điện thoại</label>
+                        <input
+                          id="reg-phone"
+                          type="tel"
+                          required
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                        />
+                      </div>
                     </div>
 
                     <div className="auth-grid-2">
                       <div className="form-group">
                         <label htmlFor="reg-password">Mật khẩu</label>
-                        <input
-                          id="reg-password"
-                          type="password"
-                          required
-                          minLength={8}
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                        />
+                        <div className="password-input-wrap">
+                          <input
+                            id="reg-password"
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={8}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                          />
+                          {password.length > 0 && (
+                            <button
+                              type="button"
+                              className="password-toggle-btn"
+                              onClick={() => setShowPassword((prev) => !prev)}
+                              title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                              aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                            >
+                              <PasswordEyeIcon visible={showPassword} />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div className="form-group">
                         <label htmlFor="reg-confirm-password">Nhập lại mật khẩu</label>
-                        <input
-                          id="reg-confirm-password"
-                          type="password"
-                          required
-                          minLength={8}
-                          value={confirmPassword}
-                          onChange={(e) => setConfirmPassword(e.target.value)}
-                        />
+                        <div className="password-input-wrap">
+                          <input
+                            id="reg-confirm-password"
+                            type={showConfirmPassword ? 'text' : 'password'}
+                            required
+                            minLength={8}
+                            value={confirmPassword}
+                            onChange={(e) => setConfirmPassword(e.target.value)}
+                          />
+                          {confirmPassword.length > 0 && (
+                            <button
+                              type="button"
+                              className="password-toggle-btn"
+                              onClick={() => setShowConfirmPassword((prev) => !prev)}
+                              title={showConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                              aria-label={showConfirmPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                            >
+                              <PasswordEyeIcon visible={showConfirmPassword} />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
 
-                    <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '-6px', lineHeight: 1.45 }}>
-                      Quy định mật khẩu: tối thiểu 8 ký tự, gồm ít nhất 1 chữ cái và 1 chữ số, không chứa khoảng trắng.
+                    <div style={{ fontSize: '0.73rem', color: '#64748b', marginTop: '-2px', lineHeight: 1.35 }}>
+                      Mật khẩu ≥ 8 ký tự, gồm chữ và số, không khoảng trắng.
                     </div>
                   </div>
 

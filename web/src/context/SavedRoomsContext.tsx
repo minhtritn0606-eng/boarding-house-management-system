@@ -44,16 +44,11 @@ export function SavedRoomsProvider({ children }: { children: ReactNode }) {
 
   const toggleSave = (id: number) => {
     const numId = Number(id)
-    let nextSaved = false
-    setSavedIds((prev) => {
-      if (prev.includes(numId)) {
-        nextSaved = false
-        return prev.filter((x) => x !== numId)
-      }
-      nextSaved = true
-      return [numId, ...prev]
-    })
-    return nextSaved
+    const willSave = !savedIds.includes(numId)
+    setSavedIds((prev) =>
+      prev.includes(numId) ? prev.filter((x) => x !== numId) : [numId, ...prev]
+    )
+    return willSave
   }
 
   const clearSaved = () => setSavedIds([])
@@ -75,11 +70,11 @@ export function SavedRoomsProvider({ children }: { children: ReactNode }) {
 
   const removeCompare = (id: number) => {
     const numId = Number(id)
-    setCompareIds((prev) => {
-      const next = prev.filter((x) => x !== numId)
-      if (next.length < 2) setIsCompareOpen(false)
-      return next
-    })
+    const nextLength = compareIds.filter((x) => x !== numId).length
+    setCompareIds((prev) => prev.filter((x) => x !== numId))
+    if (nextLength < 2) {
+      setIsCompareOpen(false)
+    }
   }
 
   const clearCompare = () => {

@@ -2,6 +2,7 @@ import { formatDateVN, getInitials, PaginationBar } from './AdminShared'
 
 interface AdminUsersTabProps {
   usersList: any[]
+  currentAdminId?: number
   loading: boolean
   actionLoadingId: number | string | null
   userSearch: string
@@ -21,6 +22,7 @@ interface AdminUsersTabProps {
 
 export default function AdminUsersTab({
   usersList,
+  currentAdminId,
   loading,
   actionLoadingId,
   userSearch,
@@ -184,28 +186,45 @@ export default function AdminUsersTab({
                         )}
                       </td>
                       <td style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'inline-flex', gap: '6px' }}>
-                          <button type="button" className="admin-btn" onClick={() => onOpenDetail(u.id)}>
-                            Chi tiết / Sửa
-                          </button>
-                          <button
-                            type="button"
-                            className="admin-btn"
-                            disabled={actionLoadingId === u.id}
-                            onClick={() => onToggleLock(u.id, u.full_name || u.email, isLocked)}
-                            style={{ width: '74px', textAlign: 'center', boxSizing: 'border-box' }}
-                          >
-                            {isLocked ? 'Mở khóa' : 'Khóa'}
-                          </button>
-                          <button
-                            type="button"
-                            className="admin-btn"
-                            disabled={actionLoadingId === u.id}
-                            onClick={() => onDelete(u.id, u.full_name)}
-                          >
-                            Xóa
-                          </button>
-                        </div>
+                        {(() => {
+                          const isSelf = Boolean(currentAdminId && Number(u.id) === Number(currentAdminId))
+                          return (
+                            <div style={{ display: 'inline-flex', gap: '6px' }}>
+                              <button type="button" className="admin-btn" onClick={() => onOpenDetail(u.id)}>
+                                Chi tiết / Sửa
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-btn"
+                                disabled={actionLoadingId === u.id || isSelf}
+                                title={isSelf ? 'Không thể tự khóa tài khoản đang đăng nhập' : undefined}
+                                onClick={() => onToggleLock(u.id, u.full_name || u.email, isLocked)}
+                                style={{
+                                  width: '74px',
+                                  textAlign: 'center',
+                                  boxSizing: 'border-box',
+                                  opacity: isSelf ? 0.45 : 1,
+                                  cursor: isSelf ? 'not-allowed' : 'pointer',
+                                }}
+                              >
+                                {isLocked ? 'Mở khóa' : 'Khóa'}
+                              </button>
+                              <button
+                                type="button"
+                                className="admin-btn"
+                                disabled={actionLoadingId === u.id || isSelf}
+                                title={isSelf ? 'Không thể tự xóa tài khoản đang đăng nhập' : undefined}
+                                onClick={() => onDelete(u.id, u.full_name)}
+                                style={{
+                                  opacity: isSelf ? 0.45 : 1,
+                                  cursor: isSelf ? 'not-allowed' : 'pointer',
+                                }}
+                              >
+                                Xóa
+                              </button>
+                            </div>
+                          )
+                        })()}
                       </td>
                     </tr>
                   )

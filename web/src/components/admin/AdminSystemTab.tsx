@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { adminApi, authApi, type AdminAnalytics } from '../../services/api'
-import { formatDateTimeVN, PaginationBar, ConfirmActionModal } from './AdminShared'
+import { formatDateTimeVN, PaginationBar, ConfirmActionModal, getAuditActionMeta } from './AdminShared'
 
 interface AdminSystemTabProps {
   user: any
@@ -9,41 +9,6 @@ interface AdminSystemTabProps {
 }
 
 const LOG_PAGE_SIZE = 20
-
-function getAuditActionMeta(actionType?: string): { label: string; bg: string; color: string; border: string } {
-  const key = String(actionType || '').toLowerCase()
-  const neutral = { bg: '#f8fafc', color: '#334155', border: '#e2e8f0' }
-  const approve = { bg: '#f0fdf4', color: '#059669', border: '#bbf7d0' }
-  const reject = { bg: '#fef2f2', color: '#dc2626', border: '#fecaca' }
-
-  const map: Record<string, { label: string; bg: string; color: string; border: string }> = {
-    approve_post: { label: 'Duyệt bài đăng', ...approve },
-    approve_user: { label: 'Phê duyệt tài khoản', ...approve },
-    reject_post: { label: 'Từ chối bài đăng', ...reject },
-    reject_user: { label: 'Từ chối tài khoản', ...reject },
-    request_revision: { label: 'Yêu cầu chỉnh sửa', ...neutral },
-    post_status_active: { label: 'Hiển thị bài đăng', ...neutral },
-    post_status_pending: { label: 'Chuyển chờ duyệt', ...neutral },
-    post_status_needs_review: { label: 'Chuyển cần xem xét', ...neutral },
-    post_status_hidden: { label: 'Ẩn bài đăng', ...neutral },
-    post_status_expired: { label: 'Đánh dấu hết hạn', ...neutral },
-    recheck_ai: { label: 'Quét kiểm duyệt tự động', ...neutral },
-    ai_recheck_post: { label: 'Quét kiểm duyệt tự động', ...neutral },
-    lock_user: { label: 'Khóa tài khoản', ...neutral },
-    unlock_user: { label: 'Mở khóa tài khoản', ...neutral },
-    toggle_lock: { label: 'Khóa / Mở khóa TK', ...neutral },
-    update_user: { label: 'Cập nhật người dùng', ...neutral },
-    update_role: { label: 'Cập nhật vai trò', ...neutral },
-    delete_user: { label: 'Xóa tài khoản', ...neutral },
-    delete_post: { label: 'Xóa bài đăng', ...neutral },
-    update_room: { label: 'Cập nhật phòng trọ', ...neutral },
-    create_catalog: { label: 'Thêm danh mục', ...neutral },
-    update_catalog: { label: 'Sửa danh mục', ...neutral },
-    delete_catalog: { label: 'Xóa danh mục', ...neutral },
-    broadcast_notification: { label: 'Gửi thông báo HT', ...neutral },
-  }
-  return map[key] || { label: actionType || 'Thao tác', ...neutral }
-}
 
 export default function AdminSystemTab({ user, analytics, onNotify }: AdminSystemTabProps) {
   // Change password

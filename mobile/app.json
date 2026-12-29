@@ -30,6 +30,12 @@
       "expo-asset",
       "expo-status-bar",
       "expo-notifications"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "0ad16da8-c019-4a6d-bc7c-3dcb28b5aec6"
+      }
+    },
+    "owner": "minhtri060604"
   }
 }

@@ -9,7 +9,7 @@ const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').r
 
 async function probeLocalAiServiceHealth() {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 1200);
+  const timer = setTimeout(() => controller.abort(), 3000);
   try {
     const res = await fetch(`${AI_SERVICE_URL}/health`, { signal: controller.signal });
     if (!res.ok) return { online: false, meterOcr: null };

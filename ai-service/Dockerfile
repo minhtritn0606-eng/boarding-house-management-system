@@ -4,13 +4,14 @@ WORKDIR /app
 
 # Thư viện hệ thống tối thiểu cho OpenCV & PaddlePaddle trên Linux
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libgomp1 libglib2.0-0 libsm6 libxext6 libxrender1 \
+    libgl1 libgomp1 libglib2.0-0 libsm6 libxext6 libxrender1 libxcb1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-# Dùng opencv-python-headless trên Linux server để tránh phụ thuộc libGL.so.1
+# Dùng opencv-python-headless trên Linux server và kiểm tra nạp sạch cv2 + onnxruntime + paddleocr
 RUN sed -i 's/^opencv-python.*/opencv-python-headless>=4.10.0/' requirements.txt \
-    && pip install --no-cache-dir -r requirements.txt
+    && pip install --no-cache-dir -r requirements.txt \
+    && python -c "import cv2, onnxruntime, paddleocr; print('AI_DEPS_OK')"
 
 COPY app.py train.py ./
 COPY meter_ocr ./meter_ocr

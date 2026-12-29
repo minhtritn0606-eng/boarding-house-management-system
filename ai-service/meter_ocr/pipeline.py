@@ -37,15 +37,16 @@ try:
 except ImportError:
     ort = None
 
+# Nạp paddleocr đúng 1 lần duy nhất để tránh lỗi PDX reinitialization trên PaddleOCR v3 / Linux
+PaddleOCR = None
+TextRecognition = None
 try:
-    from paddleocr import PaddleOCR
-except ImportError:
-    PaddleOCR = None
+    import paddleocr as _paddleocr_mod
 
-try:
-    from paddleocr import TextRecognition
-except ImportError:
-    TextRecognition = None
+    PaddleOCR = getattr(_paddleocr_mod, "PaddleOCR", None)
+    TextRecognition = getattr(_paddleocr_mod, "TextRecognition", None)
+except Exception as _paddle_import_err:
+    print(f"[MeterOCR] Không thể nạp paddleocr (sẽ chạy bằng YOLOv8n-Digit): {_paddle_import_err}")
 
 from .preprocess import (
     _crop_box,

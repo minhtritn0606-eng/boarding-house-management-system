@@ -8,7 +8,7 @@ import LocationPicker from '../components/LocationPicker'
 import { compressImageFile } from '../utils/imageCompressor'
 
 const DEFAULT_AMENITIES = [
-  'Wifi tốc độ cao',
+  'Wifi',
   'Điều hòa',
   'Máy giặt',
   'Bình nóng lạnh',

@@ -231,6 +231,9 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
         if (lastBill) {
           oldElectric = lastBill.newElectricMeter
           oldWater = isWaterPerPerson ? 0 : lastBill.newWaterMeter
+        } else {
+          oldElectric = r.initialElectricMeter ?? 0
+          oldWater = isWaterPerPerson ? 0 : (r.initialWaterMeter ?? 0)
         }
         if (isWaterPerPerson) {
           oldWater = 0
@@ -296,23 +299,55 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
   const handleSaveBatchMeters = async () => {
     const editableRooms = batchRooms.filter((r) => !r.isLocked)
 
-    const hasAnyInvalidWater = editableRooms.some((r) => {
-      if (r.newWater.trim() === '') return false
-      const wNum = Number(r.newWater)
-      return isNaN(wNum) || wNum < r.oldWater
+    const hasAnyInvalidElectric = editableRooms.some((r) => {
+      if (r.newElectric.trim() === '') return false
+      const eNum = Number(r.newElectric)
+      return isNaN(eNum) || eNum < r.oldElectric
     })
+    if (hasAnyInvalidElectric) {
+      showToast('Chỉ số điện mới phải lớn hơn hoặc bằng chỉ số cũ!')
+      return
+    }
+
+    const hasAnyInvalidWater =
+      !isWaterPerPerson &&
+      editableRooms.some((r) => {
+        if (r.newWater.trim() === '') return false
+        const wNum = Number(r.newWater)
+        return isNaN(wNum) || wNum < r.oldWater
+      })
     if (hasAnyInvalidWater) {
       showToast('Chỉ số nước mới phải lớn hơn hoặc bằng chỉ số cũ!')
       return
     }
 
-    const validRooms = editableRooms.filter((r) => {
+    const roomsWithElectric = editableRooms.filter((r) => {
       const eNum = Number(r.newElectric)
       return r.newElectric.trim() !== '' && !isNaN(eNum) && eNum >= r.oldElectric
     })
 
+    const missingWaterRooms = isWaterPerPerson
+      ? []
+      : roomsWithElectric.filter((r) => r.newWater.trim() === '')
+
+    if (missingWaterRooms.length > 0) {
+      const missingNames = missingWaterRooms.map((r) => r.roomNumber).join(', ')
+      showToast(`Vui lòng nhập chỉ số nước mới cho: ${missingNames}`)
+      return
+    }
+
+    const validRooms = roomsWithElectric.filter((r) => {
+      if (isWaterPerPerson) return true
+      const wNum = Number(r.newWater)
+      return r.newWater.trim() !== '' && !isNaN(wNum) && wNum >= r.oldWater
+    })
+
     if (validRooms.length === 0) {
-      showToast('Vui lòng nhập chỉ số điện mới hợp lệ cho ít nhất 1 phòng chưa lập HĐ!')
+      showToast(
+        isWaterPerPerson
+          ? 'Vui lòng nhập chỉ số điện mới hợp lệ cho ít nhất 1 phòng chưa lập HĐ!'
+          : 'Vui lòng nhập đủ chỉ số điện và nước mới cho ít nhất 1 phòng chưa lập HĐ!'
+      )
       return
     }
 
@@ -322,7 +357,9 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
     try {
       for (const item of validRooms) {
         const newE = Number(item.newElectric)
-        const newW = item.newWater.trim() !== '' ? Number(item.newWater) : item.oldWater
+        const newW = isWaterPerPerson
+          ? Math.max(0, Number(item.newWater) || 0)
+          : Number(item.newWater)
         const dueDate = buildDefaultDueDate(batchYear, batchMonth)
 
         await addBill({
@@ -422,18 +459,18 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
           ? 1 + (Array.isArray(activeTenantForAction.roommates) ? activeTenantForAction.roommates.length : 0)
           : 1
 
+        const roomObj = myRooms.find((r) => r.roomNumber.toLowerCase() === rNum.toLowerCase())
         const lastBill = getLastBillForRoom(rNum)
         if (lastBill) {
           setFormOldElectric(String(lastBill.newElectricMeter))
           setFormOldWater(isWaterPerPerson ? '0' : String(lastBill.newWaterMeter))
         } else {
-          setFormOldElectric('0')
-          setFormOldWater('0')
+          setFormOldElectric(String(roomObj?.initialElectricMeter ?? 0))
+          setFormOldWater(isWaterPerPerson ? '0' : String(roomObj?.initialWaterMeter ?? 0))
         }
         setFormNewElectric('')
         setFormNewWater(isWaterPerPerson ? String(occupantCount) : '')
 
-        const roomObj = myRooms.find((r) => r.roomNumber.toLowerCase() === rNum.toLowerCase())
         const baseWater = roomObj?.waterRate != null ? roomObj.waterRate : utilitySettings.waterRate
         const baseNet = roomObj?.internetFee != null ? roomObj.internetFee : utilitySettings.internetFee
         const baseTrash = roomObj?.trashFee != null ? roomObj.trashFee : utilitySettings.trashFee
@@ -588,8 +625,8 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       setFormOldElectric(String(lastBill.newElectricMeter))
       setFormOldWater(isWaterPerPerson ? '0' : String(lastBill.newWaterMeter))
     } else {
-      setFormOldElectric('0')
-      setFormOldWater('0')
+      setFormOldElectric(String(roomObj?.initialElectricMeter ?? 0))
+      setFormOldWater(isWaterPerPerson ? '0' : String(roomObj?.initialWaterMeter ?? 0))
     }
     setFormNewElectric('')
     setFormNewWater(isWaterPerPerson ? String(occupantCount) : '')
@@ -690,11 +727,15 @@ export default function BillsScreen({ onNavigateTab, initialAction }: BillsScree
       showToast('Vui lòng nhập chỉ số điện mới!')
       return
     }
+    if (!isWaterPerPerson && !formNewWater.trim()) {
+      showToast('Vui lòng nhập chỉ số nước mới!')
+      return
+    }
 
     const oldE = Number(formOldElectric) || 0
     const newE = Number(formNewElectric)
     const oldW = Number(formOldWater) || 0
-    const newW = formNewWater.trim() !== '' ? Number(formNewWater) : oldW
+    const newW = isWaterPerPerson ? 0 : Number(formNewWater)
 
     if (isNaN(newE) || newE < oldE) {
       showToast('Chỉ số điện mới phải lớn hơn hoặc bằng chỉ số cũ!')
@@ -1474,7 +1515,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                 <View style={styles.formRow}>
                   <View style={{ flex: 1, marginRight: 8 }}>
                     <Text style={styles.fieldSubLabel}>
-                      Chỉ số cũ {formHasPrevBill ? '(Kỳ trước)' : ''}
+                      Chỉ số cũ {editingBill ? '' : formHasPrevBill ? '(Kỳ trước)' : '(Ban đầu)'}
                     </Text>
                     <TextInput
                       style={[styles.formInput, formHasPrevBill && styles.formInputLocked]}
@@ -1528,7 +1569,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                   <View style={styles.formRow}>
                     <View style={{ flex: 1, marginRight: 8 }}>
                       <Text style={styles.fieldSubLabel}>
-                        Chỉ số cũ {formHasPrevBill ? '(Kỳ trước)' : ''}
+                        Chỉ số cũ {editingBill ? '' : formHasPrevBill ? '(Kỳ trước)' : '(Ban đầu)'}
                       </Text>
                       <TextInput
                         style={[styles.formInput, formHasPrevBill && styles.formInputLocked]}
@@ -1543,7 +1584,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                       <TextInput
                         style={styles.formInput}
                         keyboardType="number-pad"
-                        placeholder="Để trống = số cũ"
+                        placeholder="Nhập số mới"
                         placeholderTextColor="#94a3b8"
                         value={formNewWater}
                         onChangeText={setFormNewWater}
@@ -2201,6 +2242,7 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                     const wNum = Number(item.newWater)
                     const hasValidW = item.newWater.trim() !== '' && !isNaN(wNum) && wNum >= item.oldWater
                     const hasInvalidW = !item.isLocked && item.newWater.trim() !== '' && !isNaN(wNum) && wNum < item.oldWater
+                    const needsWaterInput = !item.isLocked && !isWaterPerPerson && hasValidE && item.newWater.trim() === ''
                     const wUsage = hasValidW ? wNum - item.oldWater : 0
                     const wAmount = wUsage * item.waterRate
 
@@ -2328,29 +2370,35 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                                   styles.batchNewMeterInput,
                                   styles.batchNewCol,
                                   item.isLocked && styles.batchInputLocked,
+                                  needsWaterInput && styles.batchInputWarn,
                                   hasInvalidW && styles.batchInputError,
                                 ]}
                                 value={item.newWater}
                                 onChangeText={(val) => handleBatchRoomChange(idx, 'newWater', val)}
                                 keyboardType="numeric"
-                                placeholderTextColor="#94a3b8"
+                                placeholder={item.isLocked ? '' : 'Nhập số'}
+                                placeholderTextColor={needsWaterInput ? '#d97706' : '#94a3b8'}
                                 editable={!item.isLocked}
                               />
 
                               <View style={styles.batchResultCol}>
                                 <Text style={[styles.batchResultValue, hasValidW && { color: '#0f172a' }]} numberOfLines={1}>
-                                  {hasValidW ? `${wUsage} m³` : '0 m³'}
+                                  {hasValidW ? `${wUsage} m³` : '—'}
                                 </Text>
                                 {hasValidW && (
                                   <Text style={styles.batchResultAmount} numberOfLines={1}>{formatVND(wAmount)}</Text>
                                 )}
                               </View>
                             </View>
-                            {hasInvalidW && (
+                            {hasInvalidW ? (
                               <Text style={styles.batchErrorHint}>
                                 Số nước mới phải ≥ {item.oldWater}
                               </Text>
-                            )}
+                            ) : needsWaterInput ? (
+                              <Text style={styles.batchWarnHint}>
+                                Đã có số điện • Vui lòng nhập chỉ số nước mới
+                              </Text>
+                            ) : null}
                           </>
                         )}
                       </View>
@@ -2367,8 +2415,20 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                     r.newElectric.trim() !== '' &&
                     !isNaN(Number(r.newElectric)) &&
                     Number(r.newElectric) >= r.oldElectric &&
-                    (r.newWater.trim() === '' || (!isNaN(Number(r.newWater)) && Number(r.newWater) >= r.oldWater))
+                    (isWaterPerPerson ||
+                      (r.newWater.trim() !== '' && !isNaN(Number(r.newWater)) && Number(r.newWater) >= r.oldWater))
                 ).length
+                const missingWaterCount = isWaterPerPerson
+                  ? 0
+                  : batchRooms.filter(
+                      (r) =>
+                        !r.isLocked &&
+                        r.newElectric.trim() !== '' &&
+                        !isNaN(Number(r.newElectric)) &&
+                        Number(r.newElectric) >= r.oldElectric &&
+                        r.newWater.trim() === ''
+                    ).length
+                const canPressSubmit = !isSavingBatch && (pendingValidCount > 0 || missingWaterCount > 0)
                 return (
                   <View style={styles.batchModalFooter}>
                     <TouchableOpacity
@@ -2383,17 +2443,20 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
                     <TouchableOpacity
                       style={[
                         styles.batchSubmitBtn,
-                        (isSavingBatch || pendingValidCount === 0) && { opacity: 0.5 },
+                        !canPressSubmit && { opacity: 0.5 },
+                        missingWaterCount > 0 && styles.batchSubmitBtnWarn,
                       ]}
                       onPress={handleSaveBatchMeters}
-                      disabled={isSavingBatch || pendingValidCount === 0}
+                      disabled={!canPressSubmit}
                       activeOpacity={0.8}
                     >
                       {isSavingBatch ? (
                         <ActivityIndicator size="small" color="#ffffff" />
                       ) : (
                         <Text style={styles.batchSubmitBtnText}>
-                          Lưu & Lập hóa đơn ({pendingValidCount} phòng)
+                          {missingWaterCount > 0
+                            ? `Còn thiếu số nước (${missingWaterCount} phòng)`
+                            : `Lưu & Lập hóa đơn (${pendingValidCount} phòng)`}
                         </Text>
                       )}
                     </TouchableOpacity>
@@ -2512,6 +2575,11 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
         }}
         onApplyReadings={(entries) => {
           const mapById = new Map(entries.map((e) => [String(e.roomId), e.newElectric]))
+          const missingWaterAfterScan = isWaterPerPerson
+            ? 0
+            : batchRooms.filter(
+                (item) => !item.isLocked && mapById.has(String(item.roomId)) && item.newWater.trim() === ''
+              ).length
           setBatchRooms((prev) =>
             prev.map((item) => {
               if (item.isLocked) return item
@@ -2519,7 +2587,13 @@ Hạn đóng tiền: ${bill.dueDate}${qrSection}`
               return nextVal !== undefined ? { ...item, newElectric: nextVal } : item
             })
           )
-          showToast(`Đã tự điền số điện cho ${entries.length} phòng từ ảnh công tơ!`)
+          if (missingWaterAfterScan > 0) {
+            showToast(
+              `Đã điền số điện cho ${entries.length} phòng — vui lòng nhập thêm số nước mới cho ${missingWaterAfterScan} phòng!`
+            )
+          } else {
+            showToast(`Đã tự điền số điện cho ${entries.length} phòng từ ảnh công tơ!`)
+          }
         }}
       />
 
@@ -4067,6 +4141,10 @@ const styles = StyleSheet.create({
     borderColor: '#ef4444',
     backgroundColor: '#fef2f2',
   },
+  batchInputWarn: {
+    borderColor: '#f59e0b',
+    backgroundColor: '#fffbeb',
+  },
   batchResultValue: {
     fontSize: 12,
     fontWeight: '700',
@@ -4081,6 +4159,13 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#dc2626',
     marginTop: 2,
+    marginLeft: 56,
+  },
+  batchWarnHint: {
+    fontSize: 10.5,
+    color: '#b45309',
+    fontWeight: '600',
+    marginTop: 4,
     marginLeft: 56,
   },
   batchModalFooter: {
@@ -4113,6 +4198,9 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  batchSubmitBtnWarn: {
+    backgroundColor: '#b45309',
   },
   batchSubmitBtnText: {
     fontSize: 13,

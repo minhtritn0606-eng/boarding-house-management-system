@@ -10,6 +10,7 @@ async function getPool() {
     const password = process.env.DB_PASSWORD || '';
     const database = process.env.DB_NAME || 'boarding_house_db';
     const port = Number(process.env.DB_PORT || 3306);
+    const useSsl = String(process.env.DB_SSL || '').toLowerCase() === 'true';
 
     pool = mysql.createPool({
       host,
@@ -20,6 +21,7 @@ async function getPool() {
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
+      ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     });
   }
 

@@ -1,0 +1,15 @@
+{$APP_DOMAIN} {
+	root * /srv
+	encode gzip zstd
+	try_files {path} /index.html
+	file_server
+}
+
+api.{$APP_DOMAIN} {
+	request_body {
+		max_size 55MB
+	}
+	reverse_proxy backend:5000 {
+		flush_interval -1
+	}
+}

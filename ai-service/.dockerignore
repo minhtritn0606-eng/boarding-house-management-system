@@ -1,0 +1,12 @@
+.venv
+venv
+__pycache__
+*.pyc
+*.pyo
+.ipynb_checkpoints
+notebooks
+runs_meter
+dataset/meter_region
+dataset/meter_digits
+yolov8n.pt
+*.cache

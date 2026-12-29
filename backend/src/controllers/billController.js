@@ -10,12 +10,37 @@ const { isAdmin, checkBillOwnership } = require('../utils/ownershipHelper');
 const { ensureLandlordRecord } = require('../utils/userResolver');
 const { batchReadMetersWithLocalAI } = require('../services/localAiService');
 
+function validateBillMeterReadings(payload) {
+  const { oldElectricMeter, newElectricMeter, oldWaterMeter, newWaterMeter } = payload || {};
+  if (newElectricMeter !== undefined && oldElectricMeter !== undefined) {
+    const oldE = Number(oldElectricMeter);
+    const newE = Number(newElectricMeter);
+    if (!Number.isFinite(oldE) || !Number.isFinite(newE) || oldE < 0 || newE < oldE) {
+      return 'Chỉ số điện mới phải lớn hơn hoặc bằng chỉ số điện cũ';
+    }
+  }
+  if (newWaterMeter !== undefined && oldWaterMeter !== undefined) {
+    const oldW = Number(oldWaterMeter);
+    const newW = Number(newWaterMeter);
+    if (!Number.isFinite(oldW) || !Number.isFinite(newW) || oldW < 0 || newW < oldW) {
+      return 'Chỉ số nước mới phải lớn hơn hoặc bằng chỉ số nước cũ';
+    }
+  }
+  return null;
+}
+
 async function createBillHandler(req, res) {
   try {
     const userId = req.user?.id;
     if (!userId) {
       return res.status(401).json({ message: 'Vui lòng đăng nhập để lập hóa đơn' });
     }
+
+    const meterErr = validateBillMeterReadings(req.body);
+    if (meterErr) {
+      return res.status(400).json({ message: meterErr });
+    }
+
     const pool = await getPool();
     const landlordId = await ensureLandlordRecord(pool, {
       userId,
@@ -42,6 +67,11 @@ async function updateBillHandler(req, res) {
     }
     if (!ownership.allowed) {
       return res.status(403).json({ message: 'Bạn không có quyền chỉnh sửa hóa đơn này' });
+    }
+
+    const meterErr = validateBillMeterReadings(req.body);
+    if (meterErr) {
+      return res.status(400).json({ message: meterErr });
     }
 
     const updatedBill = await updateBill(billId, req.body);

@@ -22,6 +22,8 @@ async function ensureRoomsTable() {
       water_rate DECIMAL(10,2) DEFAULT NULL,
       internet_fee DECIMAL(10,2) DEFAULT NULL,
       trash_fee DECIMAL(10,2) DEFAULT NULL,
+      initial_electric_meter INT NOT NULL DEFAULT 0,
+      initial_water_meter INT NOT NULL DEFAULT 0,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
@@ -36,6 +38,17 @@ async function ensureRoomsTable() {
         ADD COLUMN water_rate DECIMAL(10,2) DEFAULT NULL,
         ADD COLUMN internet_fee DECIMAL(10,2) DEFAULT NULL,
         ADD COLUMN trash_fee DECIMAL(10,2) DEFAULT NULL
+      `);
+    }
+  } catch (err) {}
+
+  try {
+    const [meterCols] = await pool.query("SHOW COLUMNS FROM rooms LIKE 'initial_electric_meter'");
+    if (meterCols.length === 0) {
+      await pool.query(`
+        ALTER TABLE rooms
+        ADD COLUMN initial_electric_meter INT NOT NULL DEFAULT 0,
+        ADD COLUMN initial_water_meter INT NOT NULL DEFAULT 0
       `);
     }
   } catch (err) {}
@@ -69,18 +82,22 @@ async function createRoom({
   waterRate = null,
   internetFee = null,
   trashFee = null,
+  initialElectricMeter = 0,
+  initialWaterMeter = 0,
 }) {
   await ensureRoomsTable();
   const pool = await getPool();
   const hasAmenitiesCol = await hasRoomAmenitiesCol(pool);
+  const safeInitElectric = Math.max(0, Math.round(Number(initialElectricMeter) || 0));
+  const safeInitWater = Math.max(0, Math.round(Number(initialWaterMeter) || 0));
 
   let result;
   if (hasAmenitiesCol) {
     [result] = await pool.query(
       `INSERT INTO rooms (
         boarding_house_id, title, description, price, room_type, area, floor, amenities, is_published,
-        electric_rate, water_rate, internet_fee, trash_fee
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        electric_rate, water_rate, internet_fee, trash_fee, initial_electric_meter, initial_water_meter
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         boardingHouseId,
         title,
@@ -95,14 +112,16 @@ async function createRoom({
         waterRate != null ? Number(waterRate) : null,
         internetFee != null ? Number(internetFee) : null,
         trashFee != null ? Number(trashFee) : null,
+        safeInitElectric,
+        safeInitWater,
       ]
     );
   } else {
     [result] = await pool.query(
       `INSERT INTO rooms (
         boarding_house_id, title, description, price, room_type, area, floor, is_published,
-        electric_rate, water_rate, internet_fee, trash_fee
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        electric_rate, water_rate, internet_fee, trash_fee, initial_electric_meter, initial_water_meter
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         boardingHouseId,
         title,
@@ -116,6 +135,8 @@ async function createRoom({
         waterRate != null ? Number(waterRate) : null,
         internetFee != null ? Number(internetFee) : null,
         trashFee != null ? Number(trashFee) : null,
+        safeInitElectric,
+        safeInitWater,
       ]
     );
   }
@@ -200,6 +221,8 @@ async function findRoomById(id) {
     waterRate: row.water_rate != null ? Number(row.water_rate) : undefined,
     internetFee: row.internet_fee != null ? Number(row.internet_fee) : undefined,
     trashFee: row.trash_fee != null ? Number(row.trash_fee) : undefined,
+    initialElectricMeter: row.initial_electric_meter != null ? Number(row.initial_electric_meter) : 0,
+    initialWaterMeter: row.initial_water_meter != null ? Number(row.initial_water_meter) : 0,
     postedDate: row.created_at ? new Date(row.created_at).toISOString().split('T')[0] : '2026-08-01',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -267,6 +290,14 @@ async function updateRoom(id, updates) {
   if (updates.trashFee !== undefined) {
     fields.push('trash_fee = ?');
     values.push(updates.trashFee != null ? Number(updates.trashFee) : null);
+  }
+  if (updates.initialElectricMeter !== undefined) {
+    fields.push('initial_electric_meter = ?');
+    values.push(Math.max(0, Math.round(Number(updates.initialElectricMeter) || 0)));
+  }
+  if (updates.initialWaterMeter !== undefined) {
+    fields.push('initial_water_meter = ?');
+    values.push(Math.max(0, Math.round(Number(updates.initialWaterMeter) || 0)));
   }
   if (updates.amenities !== undefined) {
     const hasAmenitiesCol = await hasRoomAmenitiesCol(pool);
@@ -436,6 +467,8 @@ async function listPublishedRooms(filters = {}) {
       waterRate: row.water_rate != null ? Number(row.water_rate) : undefined,
       internetFee: row.internet_fee != null ? Number(row.internet_fee) : undefined,
       trashFee: row.trash_fee != null ? Number(row.trash_fee) : undefined,
+      initialElectricMeter: row.initial_electric_meter != null ? Number(row.initial_electric_meter) : 0,
+      initialWaterMeter: row.initial_water_meter != null ? Number(row.initial_water_meter) : 0,
       postedDate: row.created_at ? new Date(row.created_at).toISOString().split('T')[0] : '2026-08-01',
       createdAt: row.created_at,
       updatedAt: row.updated_at,

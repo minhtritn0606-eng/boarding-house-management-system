@@ -489,6 +489,7 @@ async function trackPostViewHandler(req, res) {
 // ================= AMENITIES & ROOM TYPES HANDLERS =================
 async function listAmenitiesHandler(req, res) {
   try {
+    res.set('Cache-Control', 'no-store');
     const amenities = await listAllAmenities();
     return res.json({ amenities });
   } catch (err) {
@@ -498,6 +499,7 @@ async function listAmenitiesHandler(req, res) {
 
 async function listRoomTypesHandler(req, res) {
   try {
+    res.set('Cache-Control', 'no-store');
     const { ensureAdminSystemTables } = require('../models/adminSystemModel');
     await ensureAdminSystemTables();
     const pool = await getPool();

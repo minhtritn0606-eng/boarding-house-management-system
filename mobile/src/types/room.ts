@@ -23,6 +23,8 @@ export interface MobileRoom {
   waterRate?: number
   internetFee?: number
   trashFee?: number
+  initialElectricMeter?: number
+  initialWaterMeter?: number
 }
 
 export interface HouseBranch {

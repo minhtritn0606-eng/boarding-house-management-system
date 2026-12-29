@@ -32,6 +32,8 @@ async function createRoomHandler(req, res) {
       waterRate,
       internetFee,
       trashFee,
+      initialElectricMeter,
+      initialWaterMeter,
     } = req.body;
 
     if (!title || price === undefined) {
@@ -121,6 +123,17 @@ async function createRoomHandler(req, res) {
     const parseOptionalNum = (val) =>
       val !== undefined && val !== null && val !== '' && !isNaN(Number(val)) ? Number(val) : null;
 
+    const parseNonNegativeInt = (val) => {
+      if (val === undefined || val === null || val === '') return 0;
+      const num = Number(val);
+      return Number.isFinite(num) && num >= 0 ? Math.round(num) : null;
+    };
+    const parsedInitElectric = parseNonNegativeInt(initialElectricMeter);
+    const parsedInitWater = parseNonNegativeInt(initialWaterMeter);
+    if (parsedInitElectric === null || parsedInitWater === null) {
+      return res.status(400).json({ message: 'Chỉ số điện/nước ban đầu phải là số không âm' });
+    }
+
     const room = await createRoom({
       boardingHouseId: targetHouseId,
       title,
@@ -136,6 +149,8 @@ async function createRoomHandler(req, res) {
       waterRate: parseOptionalNum(waterRate),
       internetFee: parseOptionalNum(internetFee),
       trashFee: parseOptionalNum(trashFee),
+      initialElectricMeter: parsedInitElectric,
+      initialWaterMeter: parsedInitWater,
     });
 
     return res.status(201).json({ message: 'Room created successfully', room });
@@ -154,6 +169,15 @@ async function updateRoomHandler(req, res) {
     }
     if (!ownership.allowed) {
       return res.status(403).json({ message: 'Bạn không có quyền chỉnh sửa phòng này' });
+    }
+
+    if (
+      (req.body?.initialElectricMeter !== undefined &&
+        (isNaN(Number(req.body.initialElectricMeter)) || Number(req.body.initialElectricMeter) < 0)) ||
+      (req.body?.initialWaterMeter !== undefined &&
+        (isNaN(Number(req.body.initialWaterMeter)) || Number(req.body.initialWaterMeter) < 0))
+    ) {
+      return res.status(400).json({ message: 'Chỉ số điện/nước ban đầu phải là số không âm' });
     }
 
     const updatedRoom = await updateRoom(roomId, req.body);

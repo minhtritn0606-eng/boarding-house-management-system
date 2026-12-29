@@ -435,12 +435,12 @@ export const mobilePaymentApi = {
 export const mobileCatalogApi = {
   getRoomTypes: async () => {
     return await mobileRequest<{ roomTypes: Array<{ id: number; code: string; name: string; description?: string }> }>(
-      '/posts/room-types/list'
+      `/posts/room-types/list?_t=${Date.now()}`
     )
   },
   getAmenities: async () => {
     return await mobileRequest<{ amenities: Array<{ id: number; name: string; category?: string }> }>(
-      '/posts/amenities/list'
+      `/posts/amenities/list?_t=${Date.now()}`
     )
   },
 }

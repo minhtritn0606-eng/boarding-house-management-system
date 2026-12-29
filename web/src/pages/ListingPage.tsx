@@ -14,7 +14,7 @@ type PriceRange = 'all' | 'under1.5' | '1.5-2.5' | '2.5-4' | 'above4'
 type ViewMode = 'cards' | 'map'
 
 const FALLBACK_AMENITIES = [
-  'Wifi tốc độ cao',
+  'Wifi',
   'Điều hòa',
   'Máy giặt',
   'Bình nóng lạnh',

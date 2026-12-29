@@ -1,7 +1,7 @@
 const { getPool } = require('../config/database');
 
 const DEFAULT_AMENITIES_LIST = [
-  { id: 1, name: 'Wifi tốc độ cao', code: 'wifi', icon: 'wifi' },
+  { id: 1, name: 'Wifi', code: 'wifi', icon: 'wifi' },
   { id: 2, name: 'Điều hòa', code: 'ac', icon: 'wind' },
   { id: 3, name: 'Máy giặt', code: 'washing_machine', icon: 'disc' },
   { id: 4, name: 'Bình nóng lạnh', code: 'water_heater', icon: 'droplet' },
@@ -61,15 +61,25 @@ async function ensureAmenitiesTable() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `).catch(() => {});
 
-  // Tự động seed đầy đủ 24 tiện ích chuẩn
+  // Chỉ seed 24 tiện ích mặc định khi bảng amenities đang trống (không ghi đè tên admin/CSDL đã sửa hoặc khôi phục mục đã xóa)
   try {
-    for (const item of DEFAULT_AMENITIES_LIST) {
-      await pool.query(
-        'INSERT INTO amenities (id, name, code, icon) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name), icon = VALUES(icon)',
-        [item.id, item.name, item.code, item.icon]
-      ).catch(() => {});
+    const [countRows] = await pool.query('SELECT COUNT(*) AS cnt FROM amenities');
+    if (Number(countRows[0]?.cnt || 0) === 0) {
+      for (const item of DEFAULT_AMENITIES_LIST) {
+        await pool.query(
+          'INSERT IGNORE INTO amenities (id, name, code, icon) VALUES (?, ?, ?, ?)',
+          [item.id, item.name, item.code, item.icon]
+        ).catch(() => {});
+      }
     }
   } catch {}
+}
+
+function findMatchingAmenity(all, norm) {
+  return (
+    all.find((a) => normalizeStr(a.name) === norm || normalizeStr(a.code) === norm) ||
+    all.find((a) => normalizeStr(a.name).includes(norm) || norm.includes(normalizeStr(a.name)))
+  );
 }
 
 async function listAllAmenities() {
@@ -109,13 +119,7 @@ async function syncPostAmenities(postId, amenitiesInput) {
     const [all] = await pool.query('SELECT id, name, code FROM amenities');
     for (const item of list) {
       const norm = normalizeStr(item);
-      let match = all.find(
-        (a) =>
-          normalizeStr(a.name) === norm ||
-          normalizeStr(a.code) === norm ||
-          normalizeStr(a.name).includes(norm) ||
-          norm.includes(normalizeStr(a.name))
-      );
+      let match = findMatchingAmenity(all, norm);
 
       // Nếu chưa có tiện ích này trong DB, tự động tạo mới để không bị sót
       if (!match) {
@@ -161,13 +165,7 @@ async function syncRoomAmenities(roomId, amenitiesInput) {
     const [all] = await pool.query('SELECT id, name, code FROM amenities');
     for (const item of list) {
       const norm = normalizeStr(item);
-      let match = all.find(
-        (a) =>
-          normalizeStr(a.name) === norm ||
-          normalizeStr(a.code) === norm ||
-          normalizeStr(a.name).includes(norm) ||
-          norm.includes(normalizeStr(a.name))
-      );
+      let match = findMatchingAmenity(all, norm);
 
       // Nếu chưa có trong DB, tự động tạo mới
       if (!match) {

@@ -222,12 +222,12 @@ export const postApi = {
   },
 
   getAmenities: async () => {
-    return await request<{ amenities: any[] }>('/posts/amenities/list')
+    return await request<{ amenities: any[] }>(`/posts/amenities/list?_t=${Date.now()}`)
   },
 
   getRoomTypes: async () => {
     return await request<{ roomTypes: Array<{ id: number; code: string; name: string; description?: string }> }>(
-      '/posts/room-types/list'
+      `/posts/room-types/list?_t=${Date.now()}`
     )
   },
 }

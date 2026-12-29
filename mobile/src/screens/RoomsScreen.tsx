@@ -29,7 +29,7 @@ import type { MobileRoom, RoomType } from '../types/room'
 import type { TabType } from '../components/BottomTabBar'
 
 const ALL_AMENITIES = [
-  'Wifi tốc độ cao',
+  'Wifi',
   'Điều hòa',
   'Máy giặt',
   'Bình nóng lạnh',
@@ -75,12 +75,27 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
 
   const [isRefreshing, setIsRefreshing] = useState(false)
 
+  const fetchLatestAmenities = async () => {
+    try {
+      const res = await mobileCatalogApi.getAmenities()
+      const names = (res?.amenities || [])
+        .map((a) => String(a?.name || '').trim())
+        .filter(Boolean)
+      if (names.length > 0) {
+        setAvailableAmenities(names)
+      }
+    } catch {
+      setAvailableAmenities((prev) => (prev.length > 0 ? prev : ALL_AMENITIES))
+    }
+  }
+
   const handleRefresh = async () => {
     setIsRefreshing(true)
     try {
       const [, freshTypes] = await Promise.all([
         refreshRooms ? refreshRooms() : Promise.resolve(),
         loadRoomTypeOptions(true),
+        fetchLatestAmenities(),
       ])
       if (freshTypes && freshTypes.length > 0) {
         setRoomTypeOptions(freshTypes)
@@ -97,7 +112,7 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   const [isFloorModalOpen, setIsFloorModalOpen] = useState(false)
   const [expandedRoomIds, setExpandedRoomIds] = useState<Record<string, boolean>>({})
   const [roomTypeOptions, setRoomTypeOptions] = useState<RoomTypeOption[]>(getCachedRoomTypeOptions)
-  const [availableAmenities, setAvailableAmenities] = useState<string[]>(ALL_AMENITIES)
+  const [availableAmenities, setAvailableAmenities] = useState<string[]>([])
 
   useEffect(() => {
     let mounted = true
@@ -115,7 +130,11 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
           setAvailableAmenities(names)
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (mounted) {
+          setAvailableAmenities((prev) => (prev.length > 0 ? prev : ALL_AMENITIES))
+        }
+      })
 
     return () => {
       mounted = false
@@ -211,6 +230,8 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
   const [formWaterRate, setFormWaterRate] = useState('')
   const [formInternetFee, setFormInternetFee] = useState('')
   const [formTrashFee, setFormTrashFee] = useState('')
+  const [formInitialElectric, setFormInitialElectric] = useState('')
+  const [formInitialWater, setFormInitialWater] = useState('')
 
   // Floor Filter Logic
   const availableFloors = useMemo(() => {
@@ -267,8 +288,11 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
     setFormWaterRate(String(utilitySettings.waterRate))
     setFormInternetFee(String(utilitySettings.internetFee))
     setFormTrashFee(String(utilitySettings.trashFee))
+    setFormInitialElectric('')
+    setFormInitialWater('')
     setEditingRoom(null)
     setIsAddModalOpen(true)
+    fetchLatestAmenities()
   }
 
   const openEditModal = (room: MobileRoom) => {
@@ -285,7 +309,10 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
     setFormWaterRate(String(room.waterRate ?? utilitySettings.waterRate))
     setFormInternetFee(String(room.internetFee ?? utilitySettings.internetFee))
     setFormTrashFee(String(room.trashFee ?? utilitySettings.trashFee))
+    setFormInitialElectric(String(room.initialElectricMeter ?? 0))
+    setFormInitialWater(String(room.initialWaterMeter ?? 0))
     setIsAddModalOpen(true)
+    fetchLatestAmenities()
   }
 
   const handleToggleAmenity = (amenity: string) => {
@@ -316,6 +343,8 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
     const waterRateNum = parseNonNegativeNumber(formWaterRate, utilitySettings.waterRate)
     const internetFeeNum = parseNonNegativeNumber(formInternetFee, utilitySettings.internetFee)
     const trashFeeNum = parseNonNegativeNumber(formTrashFee, utilitySettings.trashFee)
+    const initialElectricNum = Math.round(parseNonNegativeNumber(formInitialElectric, 0))
+    const initialWaterNum = Math.round(parseNonNegativeNumber(formInitialWater, 0))
 
     if (editingRoom) {
       updateRoom(editingRoom.id, {
@@ -332,6 +361,8 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
         waterRate: waterRateNum,
         internetFee: internetFeeNum,
         trashFee: trashFeeNum,
+        initialElectricMeter: initialElectricNum,
+        initialWaterMeter: initialWaterNum,
       })
       showToast('Đã cập nhật thông tin phòng trọ!')
     } else {
@@ -351,6 +382,8 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
         waterRate: waterRateNum,
         internetFee: internetFeeNum,
         trashFee: trashFeeNum,
+        initialElectricMeter: initialElectricNum,
+        initialWaterMeter: initialWaterNum,
       })
       showToast('Đã thêm phòng trọ mới vào hệ thống!')
     }
@@ -987,6 +1020,32 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                     />
                   </View>
                 </View>
+
+                <View style={{ borderTopWidth: 1, borderTopColor: '#e2e8f0', marginTop: 6, paddingTop: 10 }}>
+                  <Text style={styles.utilitySectionTitle}>Chỉ số công tơ ban đầu</Text>
+                  <View style={styles.formRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.formSubLabel}>Số điện ban đầu (kWh)</Text>
+                      <TextInput
+                        style={styles.formInput}
+                        keyboardType="numeric"
+                        value={formInitialElectric}
+                        onChangeText={(val) => setFormInitialElectric(val.replace(/[^0-9]/g, ''))}
+                      />
+                    </View>
+                    {utilitySettings.waterUnit !== 'person' && (
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.formSubLabel}>Số nước ban đầu (m³)</Text>
+                        <TextInput
+                          style={styles.formInput}
+                          keyboardType="numeric"
+                          value={formInitialWater}
+                          onChangeText={(val) => setFormInitialWater(val.replace(/[^0-9]/g, ''))}
+                        />
+                      </View>
+                    )}
+                  </View>
+                </View>
               </View>
 
               {/* Amenities */}
@@ -1009,7 +1068,6 @@ export default function RoomsScreen({ onNavigateTab, initialAction }: RoomsScree
                           isChecked && styles.amenitySelectTextActive,
                         ]}
                       >
-                        {isChecked ? '✓ ' : '+ '}
                         {item}
                       </Text>
                     </TouchableOpacity>
@@ -1704,11 +1762,11 @@ const styles = StyleSheet.create({
   },
   amenitySelectText: {
     fontSize: 12,
+    fontWeight: '500',
     color: '#475569',
   },
   amenitySelectTextActive: {
     color: '#1d4ed8',
-    fontWeight: '700',
   },
   modalFooter: {
     flexDirection: 'row',

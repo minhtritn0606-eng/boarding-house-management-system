@@ -10,7 +10,9 @@ build/
 # Environment files
 .env
 .env.local
+.env.prod
 .env.*.local
+backup_prod.sql
 
 # Python & AI Service
 .venv/

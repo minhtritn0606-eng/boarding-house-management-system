@@ -3,8 +3,9 @@
  * Không phụ thuộc API bên thứ 3 (Gemini / OpenAI).
  */
 const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
+const DEFAULT_CHAT_TIMEOUT_MS = Number(process.env.AI_CHAT_TIMEOUT_MS) || 6000;
 
-async function postJson(path, body, timeoutMs = 3000) {
+async function postJson(path, body, timeoutMs = DEFAULT_CHAT_TIMEOUT_MS) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {

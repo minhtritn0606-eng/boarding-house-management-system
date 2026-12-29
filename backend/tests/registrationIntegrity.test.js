@@ -953,3 +953,169 @@ test('Thanh toán VietQR: dãy trọ chưa cấu hình ngân hàng trả chuỗi
     reloadModule('../src/models/paymentModel');
   }
 });
+
+test('Chỉ số công tơ ban đầu: createRoomHandler lưu initialElectricMeter/initialWaterMeter và từ chối giá trị âm (400)', async () => {
+  const originalGetPool = dbConfig.getPool;
+  const roomModel = require('../src/models/roomModel');
+  const origCreateRoom = roomModel.createRoom;
+  let capturedPayload = null;
+
+  dbConfig.getPool = async () => ({
+    async query(sql) {
+      const s = String(sql);
+      if (s.includes('FROM users WHERE id = ?')) {
+        return [[{ id: 100020, full_name: 'Chủ Trọ Test', email: 'ct@test.vn', role: 'landlord' }]];
+      }
+      if (s.includes('SELECT id FROM landlords WHERE user_id = ?')) {
+        return [[{ id: 200020 }]];
+      }
+      if (s.includes('SELECT id FROM boarding_houses WHERE id = ? AND landlord_id = ?')) {
+        return [[{ id: 300001 }]];
+      }
+      return [[]];
+    },
+  });
+  roomModel.createRoom = async (payload) => {
+    capturedPayload = payload;
+    return { id: 889, ...payload };
+  };
+
+  try {
+    const { createRoomHandler } = reloadModule('../src/controllers/roomController');
+
+    const okRes = createMockRes();
+    await createRoomHandler(
+      {
+        user: { id: 100020, role: 'landlord' },
+        body: {
+          boardingHouseId: 300001,
+          title: '201 - Phòng 201',
+          price: 2600000,
+          roomType: 'private',
+          initialElectricMeter: 1245,
+          initialWaterMeter: 82,
+        },
+      },
+      okRes
+    );
+    assert.equal(okRes.statusCode, 201);
+    assert.equal(capturedPayload.initialElectricMeter, 1245);
+    assert.equal(capturedPayload.initialWaterMeter, 82);
+
+    const badRes = createMockRes();
+    await createRoomHandler(
+      {
+        user: { id: 100020, role: 'landlord' },
+        body: {
+          boardingHouseId: 300001,
+          title: '202 - Phòng 202',
+          price: 2600000,
+          roomType: 'private',
+          initialElectricMeter: -10,
+        },
+      },
+      badRes
+    );
+    assert.equal(badRes.statusCode, 400);
+    assert.match(badRes.body?.message || '', /chỉ số điện\/nước ban đầu/i);
+  } finally {
+    dbConfig.getPool = originalGetPool;
+    roomModel.createRoom = origCreateRoom;
+    reloadModule('../src/controllers/roomController');
+  }
+});
+
+test('Ràng buộc chỉ số hóa đơn: createBillHandler và updateBillHandler chặn chỉ số điện/nước mới nhỏ hơn chỉ số cũ (400)', async () => {
+  const ownershipHelper = require('../src/utils/ownershipHelper');
+  const origCheckBillOwnership = ownershipHelper.checkBillOwnership;
+  ownershipHelper.checkBillOwnership = async () => ({ exists: true, allowed: true });
+
+  try {
+    const { createBillHandler, updateBillHandler } = reloadModule('../src/controllers/billController');
+
+    const badElecRes = createMockRes();
+    await createBillHandler(
+      {
+        user: { id: 100020, role: 'landlord' },
+        body: {
+          roomNumber: '101',
+          oldElectricMeter: 150,
+          newElectricMeter: 140,
+          oldWaterMeter: 20,
+          newWaterMeter: 25,
+        },
+      },
+      badElecRes
+    );
+    assert.equal(badElecRes.statusCode, 400);
+    assert.match(badElecRes.body?.message || '', /chỉ số điện mới/i);
+
+    const badWaterRes = createMockRes();
+    await createBillHandler(
+      {
+        user: { id: 100020, role: 'landlord' },
+        body: {
+          roomNumber: '101',
+          oldElectricMeter: 150,
+          newElectricMeter: 180,
+          oldWaterMeter: 20,
+          newWaterMeter: 15,
+        },
+      },
+      badWaterRes
+    );
+    assert.equal(badWaterRes.statusCode, 400);
+    assert.match(badWaterRes.body?.message || '', /chỉ số nước mới/i);
+
+    const badUpdateRes = createMockRes();
+    await updateBillHandler(
+      {
+        user: { id: 100020, role: 'landlord' },
+        params: { id: '501' },
+        body: {
+          oldWaterMeter: 30,
+          newWaterMeter: 25,
+        },
+      },
+      badUpdateRes
+    );
+    assert.equal(badUpdateRes.statusCode, 400);
+    assert.match(badUpdateRes.body?.message || '', /chỉ số nước mới/i);
+  } finally {
+    ownershipHelper.checkBillOwnership = origCheckBillOwnership;
+    reloadModule('../src/controllers/billController');
+  }
+});
+
+test('Danh mục tiện ích: listAllAmenities không ghi đè tên tiện ích đã sửa trong CSDL khi bảng đã có dữ liệu', async () => {
+  const originalGetPool = dbConfig.getPool;
+  let executedInsertIntoAmenities = false;
+
+  dbConfig.getPool = async () => ({
+    async query(sql) {
+      const s = String(sql);
+      if (s.includes('SELECT COUNT(*) AS cnt FROM amenities')) {
+        return [[{ cnt: 24 }]];
+      }
+      if (s.includes('INSERT INTO amenities') || s.includes('INSERT IGNORE INTO amenities')) {
+        executedInsertIntoAmenities = true;
+        return [{ affectedRows: 1 }];
+      }
+      if (s.includes('SELECT * FROM amenities ORDER BY id ASC')) {
+        return [[{ id: 1, name: 'Wifi', code: 'wifi', icon: 'wifi' }]];
+      }
+      return [[]];
+    },
+  });
+
+  try {
+    const { listAllAmenities } = reloadModule('../src/models/amenityModel');
+    const rows = await listAllAmenities();
+    assert.equal(executedInsertIntoAmenities, false);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].name, 'Wifi');
+  } finally {
+    dbConfig.getPool = originalGetPool;
+    reloadModule('../src/models/amenityModel');
+  }
+});

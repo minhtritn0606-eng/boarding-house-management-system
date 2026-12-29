@@ -128,6 +128,18 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
           waterRate: r.waterRate != null ? Number(r.waterRate) : undefined,
           internetFee: r.internetFee != null ? Number(r.internetFee) : undefined,
           trashFee: r.trashFee != null ? Number(r.trashFee) : undefined,
+          initialElectricMeter:
+            r.initialElectricMeter != null
+              ? Number(r.initialElectricMeter)
+              : r.initial_electric_meter != null
+                ? Number(r.initial_electric_meter)
+                : 0,
+          initialWaterMeter:
+            r.initialWaterMeter != null
+              ? Number(r.initialWaterMeter)
+              : r.initial_water_meter != null
+                ? Number(r.initial_water_meter)
+                : 0,
         }))
         setAllRooms(mapped)
       } else {
@@ -293,6 +305,8 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
         waterRate: roomData.waterRate,
         internetFee: roomData.internetFee,
         trashFee: roomData.trashFee,
+        initialElectricMeter: roomData.initialElectricMeter ?? 0,
+        initialWaterMeter: roomData.initialWaterMeter ?? 0,
       })
       if (res && res.room) {
         await refreshRooms(effectiveHouseId || undefined)

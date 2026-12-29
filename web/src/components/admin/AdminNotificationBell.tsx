@@ -21,6 +21,7 @@ interface AdminNotificationBellProps {
 }
 
 const READ_STORAGE_KEY = 'admin_read_notifications_v1'
+export const DELETED_STORAGE_KEY = 'admin_deleted_notifications_v1'
 
 function formatRelativeTime(dateStr?: string): string {
   if (!dateStr) return ''
@@ -46,6 +47,16 @@ function formatRelativeTime(dateStr?: string): string {
 function getStoredReadIds(): string[] {
   try {
     const raw = localStorage.getItem(READ_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+export function getStoredDeletedAdminNotifIds(): string[] {
+  try {
+    const raw = localStorage.getItem(DELETED_STORAGE_KEY)
     const parsed = raw ? JSON.parse(raw) : []
     return Array.isArray(parsed) ? parsed : []
   } catch {
@@ -89,6 +100,7 @@ export default function AdminNotificationBell({
 }: AdminNotificationBellProps) {
   const [items, setItems] = useState<AdminNotificationItem[]>([])
   const [readIds, setReadIds] = useState<string[]>(() => getStoredReadIds())
+  const [deletedIds, setDeletedIds] = useState<string[]>(() => getStoredDeletedAdminNotifIds())
   const [isOpen, setIsOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [activeFilter, setActiveFilter] = useState<'all' | 'user_registration' | 'post_review'>('all')
@@ -111,12 +123,15 @@ export default function AdminNotificationBell({
     // Dự phòng đồng bộ ngầm mỗi 2 phút (cập nhật tức thì đã có luồng SSE)
     const interval = setInterval(fetchAdminNotifs, 120000)
     const syncRead = () => setReadIds(getStoredReadIds())
+    const syncDeleted = () => setDeletedIds(getStoredDeletedAdminNotifIds())
     const handleRealtimeAdminNotif = () => fetchAdminNotifs()
     window.addEventListener('admin-notifications-read-updated', syncRead)
+    window.addEventListener('admin-notifications-deleted-updated', syncDeleted)
     window.addEventListener('admin-notification-updated', handleRealtimeAdminNotif)
     return () => {
       clearInterval(interval)
       window.removeEventListener('admin-notifications-read-updated', syncRead)
+      window.removeEventListener('admin-notifications-deleted-updated', syncDeleted)
       window.removeEventListener('admin-notification-updated', handleRealtimeAdminNotif)
     }
   }, [refreshTrigger])
@@ -142,24 +157,38 @@ export default function AdminNotificationBell({
     } catch {}
   }
 
+  const saveDeletedIds = (nextIds: string[]) => {
+    const trimmed = nextIds.slice(-300)
+    setDeletedIds(trimmed)
+    try {
+      localStorage.setItem(DELETED_STORAGE_KEY, JSON.stringify(trimmed))
+      window.dispatchEvent(new Event('admin-notifications-deleted-updated'))
+    } catch {}
+  }
+
+  const visibleItems = useMemo(
+    () => items.filter((item) => !deletedIds.includes(item.id)),
+    [items, deletedIds]
+  )
+
   const unreadCount = useMemo(
-    () => items.filter((item) => !readIds.includes(item.id)).length,
-    [items, readIds]
+    () => visibleItems.filter((item) => !readIds.includes(item.id)).length,
+    [visibleItems, readIds]
   )
 
   const counts = useMemo(
     () => ({
-      all: items.length,
-      user_registration: items.filter((i) => i.category === 'user_registration').length,
-      post_review: items.filter((i) => i.category === 'post_review').length,
+      all: visibleItems.length,
+      user_registration: visibleItems.filter((i) => i.category === 'user_registration').length,
+      post_review: visibleItems.filter((i) => i.category === 'post_review').length,
     }),
-    [items]
+    [visibleItems]
   )
 
   const filteredItems = useMemo(() => {
-    if (activeFilter === 'all') return items
-    return items.filter((i) => i.category === activeFilter)
-  }, [items, activeFilter])
+    if (activeFilter === 'all') return visibleItems
+    return visibleItems.filter((i) => i.category === activeFilter)
+  }, [visibleItems, activeFilter])
 
   const handleClickItem = (item: AdminNotificationItem) => {
     if (!readIds.includes(item.id)) {
@@ -173,8 +202,15 @@ export default function AdminNotificationBell({
   }
 
   const handleMarkAllAsRead = () => {
-    const allIds = Array.from(new Set([...readIds, ...items.map((i) => i.id)]))
+    const allIds = Array.from(new Set([...readIds, ...visibleItems.map((i) => i.id)]))
     saveReadIds(allIds)
+  }
+
+  const handleDeleteItem = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation()
+    if (!deletedIds.includes(id)) {
+      saveDeletedIds([...deletedIds, id])
+    }
   }
 
   const getItemMeta = (item: AdminNotificationItem) => {
@@ -332,7 +368,18 @@ export default function AdminNotificationBell({
                         <p className="item-message">{item.message}</p>
                       </div>
 
-                      {isUnread && <span className="unread-dot" title="Chưa đọc" />}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                        {isUnread && <span className="unread-dot" title="Chưa đọc" />}
+                        <button
+                          type="button"
+                          className="admin-notif-delete-inline"
+                          title="Xóa thông báo"
+                          aria-label="Xóa thông báo"
+                          onClick={(e) => handleDeleteItem(e, item.id)}
+                        >
+                          ×
+                        </button>
+                      </div>
                     </div>
                   )
                 })}

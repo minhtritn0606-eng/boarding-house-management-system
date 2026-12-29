@@ -99,6 +99,7 @@ export default function AdminPostsTab({
             type="text"
             className="admin-input"
             aria-label="Tìm kiếm bài đăng"
+            placeholder="Tìm theo tiêu đề bài đăng, địa chỉ hoặc chủ trọ..."
             value={roomSearch}
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && onSearchSubmit()}
@@ -136,6 +137,7 @@ export default function AdminPostsTab({
             <option value="needs_review">Cần xem xét</option>
             <option value="needs_revision">Yêu cầu chỉnh sửa</option>
             <option value="rejected">Từ chối</option>
+            <option value="rented">Đã cho thuê</option>
             <option value="hidden">Đã ẩn</option>
             <option value="expired">Đã hết hạn</option>
           </select>
@@ -169,11 +171,11 @@ export default function AdminPostsTab({
               style={{ width: '100%', minWidth: '940px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}
             >
               <colgroup>
-                <col style={{ width: '32%' }} />
-                <col style={{ width: '17%' }} />
-                <col style={{ width: '13%' }} />
-                <col style={{ width: '13%' }} />
-                <col style={{ width: '11%' }} />
+                <col style={{ width: '30%' }} />
+                <col style={{ width: '16%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '16%' }} />
+                <col style={{ width: '12%' }} />
                 <col style={{ width: '14%' }} />
               </colgroup>
               <thead>

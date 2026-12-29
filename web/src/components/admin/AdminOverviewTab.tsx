@@ -73,10 +73,21 @@ export default function AdminOverviewTab({
     { label: 'Bài đăng cảnh báo', value: aiFlaggedPosts, sub: 'Giá / ảnh / spam bất thường', tab: 'rooms', color: aiFlaggedPosts > 0 ? '#d97706' : '#059669', preset: { roomStatus: 'all', roomAiStatus: 'pending_review' } },
   ]
 
-  const approvedPct = totalPosts > 0 ? Math.round((approvedPosts / totalPosts) * 100) : 0
-  const reviewPct = totalPosts > 0 ? Math.round((totalPendingReviewPosts / totalPosts) * 100) : 0
-  const rejectedPct = totalPosts > 0 ? Math.round((rejectedPosts / totalPosts) * 100) : 0
-  const otherPostsPct = Math.max(0, 100 - approvedPct - reviewPct - rejectedPct)
+  const otherPosts = Math.max(0, totalPosts - approvedPosts - totalPendingReviewPosts - rejectedPosts)
+  const [approvedPct, reviewPct, rejectedPct, otherPostsPct] = (() => {
+    if (totalPosts <= 0) return [0, 0, 0, 0]
+    const counts = [approvedPosts, totalPendingReviewPosts, rejectedPosts, otherPosts]
+    const raw = counts.map((c) => (c / totalPosts) * 100)
+    const floors = raw.map((v) => Math.floor(v))
+    const remainder = 100 - floors.reduce((sum, v) => sum + v, 0)
+    const order = raw
+      .map((v, idx) => ({ idx, count: counts[idx], frac: v - floors[idx] }))
+      .sort((a, b) => (Math.abs(b.frac - a.frac) > 1e-9 ? b.frac - a.frac : a.count - b.count))
+    for (let i = 0; i < remainder; i++) {
+      floors[order[i % order.length].idx] += 1
+    }
+    return floors
+  })()
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>

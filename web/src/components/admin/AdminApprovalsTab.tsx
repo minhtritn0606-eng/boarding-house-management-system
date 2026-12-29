@@ -18,16 +18,13 @@ export default function AdminApprovalsTab({
   onPreviewImage,
 }: AdminApprovalsTabProps) {
   return (
-    <div className="admin-card">
-      <div className="admin-toolbar">
-        <span style={{ fontSize: '0.84rem', color: '#64748b' }}>
-          Tự động kích hoạt tài khoản và gửi email thông báo khi phê duyệt.
-        </span>
+    <div className="admin-card" style={{ padding: '16px 20px' }}>
+      <div className="admin-toolbar" style={{ marginBottom: '12px' }}>
         <span
           style={{
             background: '#f8fafc',
             border: '1px solid #e2e8f0',
-            padding: '5px 12px',
+            padding: '4px 10px',
             borderRadius: '6px',
             fontSize: '0.8rem',
             fontWeight: '700',
@@ -46,7 +43,7 @@ export default function AdminApprovalsTab({
         <div
           style={{
             textAlign: 'center',
-            padding: '48px 20px',
+            padding: '40px 20px',
             background: '#f8fafc',
             borderRadius: '8px',
             border: '1px dashed #cbd5e1',
@@ -61,26 +58,37 @@ export default function AdminApprovalsTab({
         </div>
       ) : (
         <div style={{ overflowX: 'auto' }}>
-          <table className="admin-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
+          <table
+            className="admin-table"
+            style={{ width: '100%', minWidth: '880px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem', lineHeight: 1.3 }}
+          >
+            <colgroup>
+              <col style={{ width: '20%' }} />
+              <col style={{ width: '20%' }} />
+              <col style={{ width: '10%' }} />
+              <col />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '20%' }} />
+            </colgroup>
             <thead>
               <tr>
-                <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Họ và tên</th>
-                <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Email & SĐT</th>
-                <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Vai trò</th>
-                <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Cơ sở nhà trọ</th>
-                <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Ngày đăng ký</th>
-                <th style={{ padding: '11px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>Thao tác</th>
+                <th style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>Họ và tên</th>
+                <th style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>Email & SĐT</th>
+                <th style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>Vai trò</th>
+                <th style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>Cơ sở nhà trọ</th>
+                <th style={{ padding: '9px 12px', whiteSpace: 'nowrap' }}>Ngày đăng ký</th>
+                <th style={{ padding: '9px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>Thao tác</th>
               </tr>
             </thead>
             <tbody>
               {pendingUsersList.map((u) => (
                 <tr key={u.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <td style={{ padding: '8px 12px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
                       <div
                         style={{
-                          width: '34px',
-                          height: '34px',
+                          width: '30px',
+                          height: '30px',
                           borderRadius: '50%',
                           background: '#2563eb',
                           color: '#ffffff',
@@ -88,53 +96,64 @@ export default function AdminApprovalsTab({
                           alignItems: 'center',
                           justifyContent: 'center',
                           fontWeight: '700',
-                          fontSize: '0.76rem',
+                          fontSize: '0.73rem',
                           letterSpacing: '0.02em',
                           flexShrink: 0,
                         }}
                       >
                         {getInitials(u.full_name || u.email)}
                       </div>
-                      <div>
-                        <div style={{ fontWeight: '700', color: '#0f172a' }}>{u.full_name}</div>
-                        <div style={{ fontSize: '0.74rem', color: '#94a3b8' }}>ID: #{u.id}</div>
+                      <div style={{ minWidth: 0, lineHeight: 1.3 }}>
+                        <div title={u.full_name} style={{ fontWeight: '700', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {u.full_name}
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: '#94a3b8' }}>ID: #{u.id}</div>
                       </div>
                     </div>
                   </td>
-                  <td style={{ padding: '12px', maxWidth: '210px' }}>
-                    <div style={{ fontWeight: '600', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <td style={{ padding: '8px 12px', lineHeight: 1.3 }}>
+                    <div title={u.email} style={{ fontWeight: '600', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {u.email}
                     </div>
-                    <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{u.phone || 'Chưa có SĐT'}</div>
+                    <div style={{ fontSize: '0.76rem', color: '#64748b' }}>{u.phone || 'Chưa có SĐT'}</div>
                   </td>
-                  <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
-                    <span style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #e2e8f0', padding: '3px 9px', borderRadius: '4px', fontWeight: '700', fontSize: '0.76rem' }}>
+                  <td style={{ padding: '8px 12px', whiteSpace: 'nowrap' }}>
+                    <span style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #e2e8f0', padding: '3px 9px', borderRadius: '4px', fontWeight: '700', fontSize: '0.75rem' }}>
                       {u.role === 'admin' ? 'Người quản trị' : u.role === 'landlord' ? 'Chủ trọ' : 'Người đăng bài'}
                     </span>
                   </td>
-                  <td style={{ padding: '12px', maxWidth: '240px' }}>
+                  <td style={{ padding: '8px 12px', lineHeight: 1.3 }}>
                     {u.role === 'landlord' ? (
                       <div>
-                        <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '0.84rem' }}>{u.property_name || 'Chưa đặt tên'}</div>
-                        <div style={{ fontSize: '0.76rem', color: '#64748b' }}>{u.property_address || 'Chưa có địa chỉ'}</div>
-                        {u.property_image && (
-                          <button
-                            type="button"
-                            onClick={() => onPreviewImage(u.property_image)}
-                            style={{ marginTop: '4px', background: 'none', border: 'none', padding: 0, color: '#0f172a', fontSize: '0.75rem', fontWeight: '700', textDecoration: 'underline', cursor: 'pointer' }}
-                          >
-                            Xem ảnh cơ sở
-                          </button>
-                        )}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: '700', color: '#0f172a', fontSize: '0.84rem' }}>
+                            {u.property_name || 'Chưa đặt tên'}
+                          </span>
+                          {u.property_image && (
+                            <button
+                              type="button"
+                              onClick={() => onPreviewImage(u.property_image)}
+                              style={{ background: 'none', border: 'none', padding: 0, color: '#2563eb', fontSize: '0.74rem', fontWeight: '600', textDecoration: 'underline', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                            >
+                              Xem ảnh
+                            </button>
+                          )}
+                        </div>
+                        <div
+                          title={u.property_address || ''}
+                          style={{ fontSize: '0.76rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                        >
+                          {u.property_address || 'Chưa có địa chỉ'}
+                        </div>
                       </div>
                     ) : (
                       <span style={{ color: '#94a3b8', fontSize: '0.8rem' }}>—</span>
                     )}
                   </td>
-                  <td style={{ padding: '12px', color: '#64748b', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                  <td style={{ padding: '8px 12px', color: '#64748b', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
                     {formatDateVN(u.created_at)}
                   </td>
-                  <td style={{ padding: '12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  <td style={{ padding: '8px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'inline-flex', gap: '6px' }}>
                       <button
                         type="button"

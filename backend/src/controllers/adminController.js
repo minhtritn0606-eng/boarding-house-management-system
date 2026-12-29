@@ -50,10 +50,10 @@ async function getAdminStats(req, res) {
       const [posts] = await pool.query(`
         SELECT
           COUNT(*) AS total_posts,
-          SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_posts,
-          SUM(CASE WHEN status IN ('pending', 'needs_review', 'needs_revision') THEN 1 ELSE 0 END) AS pending_posts,
+          SUM(CASE WHEN status IN ('active', 'available') AND (ai_review_status IS NULL OR ai_review_status != 'pending_review') THEN 1 ELSE 0 END) AS active_posts,
+          SUM(CASE WHEN status IN ('pending', 'needs_review', 'needs_revision') OR (status NOT IN ('rejected', 'hidden', 'expired', 'rented') AND ai_review_status = 'pending_review') THEN 1 ELSE 0 END) AS pending_posts,
           SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected_posts,
-          SUM(CASE WHEN COALESCE(ai_risk_score, 0) >= 35 THEN 1 ELSE 0 END) AS ai_flagged_posts
+          SUM(CASE WHEN status NOT IN ('rejected', 'hidden', 'expired', 'rented') AND ai_review_status = 'pending_review' THEN 1 ELSE 0 END) AS ai_flagged_posts
         FROM posts
       `);
       if (posts.length > 0) {
@@ -282,7 +282,7 @@ async function updateUserApproval(req, res) {
       actionType: status === 'approved' ? 'approve_user' : 'reject_user',
       targetType: 'user',
       targetId: userId,
-      targetLabel: targetUser.full_name,
+      targetLabel: `User #${userId}`,
       details: status === 'approved' ? 'Phê duyệt hồ sơ tài khoản' : `Từ chối hồ sơ: ${reason || 'Không đạt yêu cầu'}`,
     });
 
@@ -336,7 +336,7 @@ async function updateUserRole(req, res) {
       actionType: 'update_role',
       targetType: 'user',
       targetId: userId,
-      targetLabel: `Tài khoản #${userId}`,
+      targetLabel: `User #${userId}`,
       details: `Cập nhật vai trò tài khoản sang "${role}"`,
     }).catch(() => {});
 
@@ -368,7 +368,7 @@ async function deleteUser(req, res) {
       actionType: 'delete_user',
       targetType: 'user',
       targetId: userId,
-      targetLabel: existing[0]?.full_name || existing[0]?.email || `Tài khoản #${userId}`,
+      targetLabel: `User #${userId}`,
       details: `Xóa tài khoản #${userId}${existing[0]?.email ? ` (${existing[0].email})` : ''}`,
     }).catch(() => {});
 
@@ -432,7 +432,9 @@ async function getAllRoomsAdmin(req, res) {
 
     if (status && status !== 'all') {
       if (status === 'pending_queue') {
-        query += ` AND p.status IN ('pending', 'needs_review', 'needs_revision')`;
+        query += ` AND (p.status IN ('pending', 'needs_review', 'needs_revision') OR (p.status NOT IN ('rejected', 'hidden', 'expired', 'rented') AND p.ai_review_status = 'pending_review'))`;
+      } else if (status === 'active') {
+        query += ` AND p.status IN ('active', 'available') AND (p.ai_review_status IS NULL OR p.ai_review_status != 'pending_review')`;
       } else {
         query += ` AND p.status = ?`;
         params.push(status);
@@ -440,8 +442,12 @@ async function getAllRoomsAdmin(req, res) {
     }
 
     if (aiReviewStatus && aiReviewStatus !== 'all') {
-      query += ` AND p.ai_review_status = ?`;
-      params.push(aiReviewStatus);
+      if (aiReviewStatus === 'pending_review') {
+        query += ` AND p.ai_review_status = 'pending_review' AND p.status NOT IN ('rejected', 'hidden', 'expired', 'rented')`;
+      } else {
+        query += ` AND p.ai_review_status = ?`;
+        params.push(aiReviewStatus);
+      }
     }
 
     if (isPublished !== undefined && isPublished !== 'all') {

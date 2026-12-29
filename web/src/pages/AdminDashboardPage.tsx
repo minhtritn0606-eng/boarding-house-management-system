@@ -539,6 +539,7 @@ export default function AdminDashboardPage() {
               onNavigateTab={(tab) => setActiveTab(tab)}
               onOpenPost={(postId) => setDetailPostId(postId)}
               onOpenUser={(userId) => setDetailUserId(userId)}
+              onNotify={showNotification}
             />
           )}
 

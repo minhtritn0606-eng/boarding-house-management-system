@@ -117,3 +117,55 @@ test('Web Nhóm 1: Admin pending_queue lọc gộp pending/needs_review/needs_re
     reloadModule('../src/controllers/adminController');
   }
 });
+
+test('Admin Portal: getCatalogItemsAdmin(room_type) dùng COLLATE an toàn & getAdminNotifications bỏ qua bài đã duyệt', async () => {
+  const originalGetPool = dbConfig.getPool;
+  const executed = [];
+
+  dbConfig.getPool = async () => ({
+    query: async (sql, params) => {
+      const sqlStr = String(sql);
+      executed.push({ sql: sqlStr, params: params || [] });
+      if (sqlStr.includes('SELECT COUNT(*) AS cnt FROM room_types')) return [[{ cnt: 4 }]];
+      if (sqlStr.includes('SELECT DISTINCT')) return [[{ code: 'private' }]];
+      if (sqlStr.includes('SELECT code FROM room_types')) return [[{ code: 'private' }, { code: 'shared' }, { code: 'studio' }, { code: 'house' }]];
+      if (sqlStr.includes('FROM room_types c')) {
+        return [[{ id: 1, category_type: 'room_type', name: 'Phòng trọ', code: 'private', extra_info: 'Tiêu chuẩn', posts_count: 5, rooms_count: 3 }]];
+      }
+      return [[]];
+    },
+  });
+
+  try {
+    reloadModule('../src/models/adminSystemModel');
+    const { getCatalogItemsAdmin, getAdminNotifications, updatePostModerationStatusAdmin } = reloadModule(
+      '../src/controllers/adminExtendedController'
+    );
+
+    const resCat = createMockRes();
+    await getCatalogItemsAdmin({ query: { type: 'room_type' } }, resCat);
+    assert.equal(resCat.statusCode, 200);
+    assert.equal(resCat.body?.items?.length, 1);
+    const roomTypeQuery = executed.find((q) => q.sql.includes('FROM room_types c'));
+    assert.ok(roomTypeQuery);
+    assert.match(roomTypeQuery.sql, /COLLATE utf8mb4_unicode_ci/);
+
+    const resNotif = createMockRes();
+    await getAdminNotifications({}, resNotif);
+    assert.equal(resNotif.statusCode, 200);
+    const notifPostQuery = executed.find((q) => q.sql.includes('FROM posts') && q.sql.includes('ai_review_status'));
+    assert.ok(notifPostQuery);
+    assert.doesNotMatch(notifPostQuery.sql, /COALESCE\(ai_risk_score, 0\) >= 35/);
+
+    const resHide = createMockRes();
+    await updatePostModerationStatusAdmin({ params: { id: '620' }, body: { status: 'hidden', note: 'Tạm ẩn' }, user: { id: 1, fullName: 'Admin' } }, resHide);
+    assert.equal(resHide.statusCode, 200);
+    const hideUpdate = executed.find((q) => q.sql.includes('UPDATE posts SET status = ?, ai_review_status = ?'));
+    assert.ok(hideUpdate);
+    assert.equal(hideUpdate.params[1], 'approved');
+  } finally {
+    dbConfig.getPool = originalGetPool;
+    reloadModule('../src/models/adminSystemModel');
+    reloadModule('../src/controllers/adminExtendedController');
+  }
+});

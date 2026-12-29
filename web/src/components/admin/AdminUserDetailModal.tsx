@@ -173,7 +173,7 @@ export default function AdminUserDetailModal({
                       required
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#fff' }}
+                      style={{ width: '100%', height: '38px', boxSizing: 'border-box', padding: '0 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#fff' }}
                     />
                   </div>
                   <div>
@@ -182,7 +182,7 @@ export default function AdminUserDetailModal({
                       type="text"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#fff' }}
+                      style={{ width: '100%', height: '38px', boxSizing: 'border-box', padding: '0 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#fff' }}
                     />
                   </div>
                   <div>
@@ -190,7 +190,7 @@ export default function AdminUserDetailModal({
                     <select
                       value={role}
                       onChange={(e) => setRole(e.target.value)}
-                      style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#fff' }}
+                      style={{ width: '100%', height: '38px', boxSizing: 'border-box', padding: '0 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#fff' }}
                     >
                       <option value="admin">Người quản trị</option>
                       <option value="landlord">Chủ trọ</option>

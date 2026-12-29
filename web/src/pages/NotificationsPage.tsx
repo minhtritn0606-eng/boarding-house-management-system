@@ -347,7 +347,7 @@ function SwipeableNotificationItem({
         <div
           style={{
             fontSize: '0.88rem',
-            fontWeight: isUnread ? 700 : 600,
+            fontWeight: 600,
             color: '#0f172a',
             marginBottom: '4px',
             lineHeight: 1.35,

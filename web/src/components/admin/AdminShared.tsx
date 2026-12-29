@@ -155,20 +155,23 @@ export const postStatusMeta = (status?: string, aiReviewStatus?: string) => {
   if (status === 'rejected') {
     return { label: 'Từ chối', bg: '#fef2f2', color: '#dc2626', border: '#fecaca' }
   }
-  if (status === 'needs_revision') {
-    return { label: 'Yêu cầu sửa', bg: '#fff7ed', color: '#c2410c', border: '#fed7aa' }
-  }
-  if (status === 'needs_review' || (status === 'pending' && aiReviewStatus === 'pending_review')) {
-    return { label: 'Cần xem xét', bg: '#fef3c7', color: '#b45309', border: '#fde68a' }
-  }
-  if (status === 'pending') {
-    return { label: 'Chờ duyệt', bg: '#fef3c7', color: '#b45309', border: '#fde68a' }
-  }
   if (status === 'hidden') {
     return { label: 'Đã ẩn', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' }
   }
   if (status === 'expired') {
     return { label: 'Đã hết hạn', bg: '#f1f5f9', color: '#64748b', border: '#e2e8f0' }
+  }
+  if (status === 'rented') {
+    return { label: 'Đã cho thuê', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' }
+  }
+  if (status === 'needs_revision') {
+    return { label: 'Yêu cầu sửa', bg: '#fff7ed', color: '#c2410c', border: '#fed7aa' }
+  }
+  if (status === 'needs_review' || aiReviewStatus === 'pending_review') {
+    return { label: 'Cần xem xét', bg: '#fef3c7', color: '#b45309', border: '#fde68a' }
+  }
+  if (status === 'pending') {
+    return { label: 'Chờ duyệt', bg: '#fef3c7', color: '#b45309', border: '#fde68a' }
   }
   return { label: 'Đã duyệt', bg: '#f0fdf4', color: '#059669', border: '#bbf7d0' }
 }

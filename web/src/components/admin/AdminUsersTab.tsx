@@ -49,6 +49,7 @@ export default function AdminUsersTab({
             type="text"
             className="admin-input"
             aria-label="Tìm kiếm người dùng"
+            placeholder="Tìm theo họ tên, email hoặc số điện thoại..."
             value={userSearch}
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && onSearchSubmit()}
@@ -97,15 +98,15 @@ export default function AdminUsersTab({
           <div style={{ overflowX: 'auto' }}>
             <table
               className="admin-table"
-              style={{ width: '100%', minWidth: '940px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}
+              style={{ width: '100%', minWidth: '880px', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}
             >
               <colgroup>
                 <col style={{ width: '21%' }} />
-                <col style={{ width: '21%' }} />
+                <col style={{ width: '20%' }} />
                 <col style={{ width: '12%' }} />
-                <col style={{ width: '11%' }} />
-                <col style={{ width: '13%' }} />
-                <col style={{ width: '22%' }} />
+                <col style={{ width: '10%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '25%' }} />
               </colgroup>
               <thead>
                 <tr>

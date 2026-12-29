@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { adminApi } from '../../services/api'
-import { formatDateTimeVN } from './AdminShared'
-import { type AdminNotificationItem } from './AdminNotificationBell'
+import { ConfirmActionModal, formatDateTimeVN } from './AdminShared'
+import {
+  DELETED_STORAGE_KEY,
+  getStoredDeletedAdminNotifIds,
+  type AdminNotificationItem,
+} from './AdminNotificationBell'
 
 const READ_STORAGE_KEY = 'admin_read_notifications_v1'
 
@@ -41,6 +45,7 @@ interface AdminNotificationsTabProps {
   onNavigateTab: (tab: 'approvals' | 'rooms') => void
   onOpenPost: (postId: number) => void
   onOpenUser: (userId: number) => void
+  onNotify?: (msg: string, type?: 'success' | 'error') => void
 }
 
 export default function AdminNotificationsTab({
@@ -48,13 +53,16 @@ export default function AdminNotificationsTab({
   onNavigateTab,
   onOpenPost,
   onOpenUser,
+  onNotify,
 }: AdminNotificationsTabProps) {
   const [items, setItems] = useState<AdminNotificationItem[]>([])
   const [readIds, setReadIds] = useState<string[]>(() => getStoredReadIds())
+  const [deletedIds, setDeletedIds] = useState<string[]>(() => getStoredDeletedAdminNotifIds())
   const [loading, setLoading] = useState(false)
   const [filter, setFilter] = useState<'all' | 'unread' | 'user_registration' | 'post_review'>('all')
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [confirmClearAllOpen, setConfirmClearAllOpen] = useState(false)
 
   const fetchItems = async () => {
     try {
@@ -62,9 +70,11 @@ export default function AdminNotificationsTab({
       const res = await adminApi.getNotifications()
       const list: AdminNotificationItem[] = res.items || []
       setItems(list)
+      const hidden = getStoredDeletedAdminNotifIds()
+      const visible = list.filter((i) => !hidden.includes(i.id))
       setSelectedId((prev) => {
-        if (prev && list.some((i) => i.id === prev)) return prev
-        return list.length > 0 ? list[0].id : null
+        if (prev && visible.some((i) => i.id === prev)) return prev
+        return visible.length > 0 ? visible[0].id : null
       })
     } catch (err) {
       console.error('Lỗi tải thông báo quản trị:', err)
@@ -79,11 +89,14 @@ export default function AdminNotificationsTab({
 
   useEffect(() => {
     const syncRead = () => setReadIds(getStoredReadIds())
+    const syncDeleted = () => setDeletedIds(getStoredDeletedAdminNotifIds())
     const handleRealtimeAdminNotif = () => fetchItems()
     window.addEventListener('admin-notifications-read-updated', syncRead)
+    window.addEventListener('admin-notifications-deleted-updated', syncDeleted)
     window.addEventListener('admin-notification-updated', handleRealtimeAdminNotif)
     return () => {
       window.removeEventListener('admin-notifications-read-updated', syncRead)
+      window.removeEventListener('admin-notifications-deleted-updated', syncDeleted)
       window.removeEventListener('admin-notification-updated', handleRealtimeAdminNotif)
     }
   }, [])
@@ -96,6 +109,22 @@ export default function AdminNotificationsTab({
       window.dispatchEvent(new Event('admin-notifications-read-updated'))
     } catch {}
   }
+
+  const saveDeletedIds = (nextIds: string[]) => {
+    const trimmed = nextIds.slice(-300)
+    setDeletedIds(trimmed)
+    try {
+      localStorage.setItem(DELETED_STORAGE_KEY, JSON.stringify(trimmed))
+      window.dispatchEvent(new Event('admin-notifications-deleted-updated'))
+    } catch {}
+  }
+
+  const visibleItems = useMemo(
+    () => items.filter((i) => !deletedIds.includes(i.id)),
+    [items, deletedIds]
+  )
+
+  const hiddenCount = items.length - visibleItems.length
 
   const markAsRead = (id: string) => {
     if (!readIds.includes(id)) {
@@ -111,21 +140,42 @@ export default function AdminNotificationsTab({
     }
   }
 
-  const markAllAsRead = () => {
-    const allIds = Array.from(new Set([...readIds, ...items.map((i) => i.id)]))
-    saveReadIds(allIds)
+  const handleDeleteNotification = (id: string) => {
+    const nextDeleted = Array.from(new Set([...deletedIds, id]))
+    saveDeletedIds(nextDeleted)
+    if (selectedId === id) {
+      const remaining = visibleItems.filter((i) => i.id !== id)
+      setSelectedId(remaining.length > 0 ? remaining[0].id : null)
+    }
+    onNotify?.('Đã xóa thông báo khỏi danh sách')
+  }
+
+  const handleClearAllNotifications = () => {
+    const nextDeleted = Array.from(new Set([...deletedIds, ...visibleItems.map((i) => i.id)]))
+    saveDeletedIds(nextDeleted)
+    setSelectedId(null)
+    setConfirmClearAllOpen(false)
+    onNotify?.('Đã xóa tất cả thông báo khỏi danh sách')
+  }
+
+  const handleRestoreDeleted = () => {
+    const currentItemIds = new Set(items.map((i) => i.id))
+    const nextDeleted = deletedIds.filter((id) => !currentItemIds.has(id))
+    saveDeletedIds(nextDeleted)
+    if (items.length > 0) setSelectedId(items[0].id)
+    onNotify?.('Đã khôi phục thông báo')
   }
 
   const counts = useMemo(() => {
-    const unread = items.filter((i) => !readIds.includes(i.id)).length
-    const user_registration = items.filter((i) => i.category === 'user_registration').length
-    const post_review = items.filter((i) => i.category === 'post_review').length
-    return { all: items.length, unread, user_registration, post_review }
-  }, [items, readIds])
+    const unread = visibleItems.filter((i) => !readIds.includes(i.id)).length
+    const user_registration = visibleItems.filter((i) => i.category === 'user_registration').length
+    const post_review = visibleItems.filter((i) => i.category === 'post_review').length
+    return { all: visibleItems.length, unread, user_registration, post_review }
+  }, [visibleItems, readIds])
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return items.filter((item) => {
+    return visibleItems.filter((item) => {
       if (filter === 'unread' && readIds.includes(item.id)) return false
       if (filter === 'user_registration' && item.category !== 'user_registration') return false
       if (filter === 'post_review' && item.category !== 'post_review') return false
@@ -135,7 +185,7 @@ export default function AdminNotificationsTab({
       }
       return true
     })
-  }, [items, filter, search, readIds])
+  }, [visibleItems, filter, search, readIds])
 
   const selectedItem = useMemo(() => {
     if (!filteredItems.length) return null
@@ -209,9 +259,14 @@ export default function AdminNotificationsTab({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          {counts.unread > 0 && (
-            <button type="button" className="admin-btn" onClick={markAllAsRead} style={{ padding: '8px 12px' }}>
-              Đánh dấu tất cả đã đọc
+          {visibleItems.length > 0 && (
+            <button
+              type="button"
+              className="admin-btn admin-btn-danger-outline"
+              onClick={() => setConfirmClearAllOpen(true)}
+              style={{ height: '38px', padding: '0 12px' }}
+            >
+              Xóa tất cả
             </button>
           )}
         </div>
@@ -224,7 +279,17 @@ export default function AdminNotificationsTab({
             <div className="admin-notif-empty">Đang tải danh sách thông báo...</div>
           ) : filteredItems.length === 0 ? (
             <div className="admin-notif-empty">
-              Không có thông báo nào phù hợp với bộ lọc hiện tại.
+              <div>Không có thông báo nào phù hợp với bộ lọc hiện tại.</div>
+              {hiddenCount > 0 && (
+                <button
+                  type="button"
+                  className="admin-btn"
+                  onClick={handleRestoreDeleted}
+                  style={{ marginTop: '12px' }}
+                >
+                  Khôi phục {hiddenCount} thông báo đã xóa
+                </button>
+              )}
             </div>
           ) : (
             filteredItems.map((item) => {
@@ -256,7 +321,21 @@ export default function AdminNotificationsTab({
                         {tag.label}
                       </span>
                     </div>
-                    <span className="admin-notif-time">{formatRelativeTime(item.createdAt)}</span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <span className="admin-notif-time">{formatRelativeTime(item.createdAt)}</span>
+                      <button
+                        type="button"
+                        className="admin-notif-delete-inline"
+                        title="Xóa thông báo"
+                        aria-label="Xóa thông báo"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleDeleteNotification(item.id)
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
 
                   <div className="admin-notif-row-title">{item.title}</div>
@@ -392,14 +471,24 @@ export default function AdminNotificationsTab({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      className="admin-btn"
-                      style={{ padding: '8px 12px', fontSize: '0.8rem' }}
-                      onClick={() => toggleRead(selectedItem.id)}
-                    >
-                      {isUnread ? 'Đánh dấu đã đọc' : 'Đánh dấu chưa đọc'}
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="admin-btn"
+                        style={{ padding: '8px 12px', fontSize: '0.8rem' }}
+                        onClick={() => toggleRead(selectedItem.id)}
+                      >
+                        {isUnread ? 'Đánh dấu đã đọc' : 'Đánh dấu chưa đọc'}
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-danger-outline"
+                        style={{ padding: '8px 12px', fontSize: '0.8rem' }}
+                        onClick={() => handleDeleteNotification(selectedItem.id)}
+                      >
+                        Xóa thông báo
+                      </button>
+                    </div>
                   </div>
                 </div>
               )
@@ -407,6 +496,16 @@ export default function AdminNotificationsTab({
           )}
         </div>
       </div>
+
+      <ConfirmActionModal
+        open={confirmClearAllOpen}
+        title="Xác nhận xóa tất cả thông báo"
+        message={`Bạn có chắc chắn muốn xóa toàn bộ ${visibleItems.length} thông báo hiện tại khỏi danh sách quản trị không? Các hồ sơ và bài đăng chờ duyệt vẫn được giữ nguyên ở các phân hệ tương ứng.`}
+        confirmLabel="Xóa tất cả"
+        tone="danger"
+        onCancel={() => setConfirmClearAllOpen(false)}
+        onConfirm={handleClearAllNotifications}
+      />
     </div>
   )
 }

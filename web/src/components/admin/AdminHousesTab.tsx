@@ -35,6 +35,7 @@ export default function AdminHousesTab({
             type="text"
             className="admin-input"
             aria-label="Tìm kiếm cơ sở nhà trọ"
+            placeholder="Tìm theo tên dãy trọ, địa chỉ hoặc chủ sở hữu..."
             value={houseSearch}
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && onSearchSubmit()}

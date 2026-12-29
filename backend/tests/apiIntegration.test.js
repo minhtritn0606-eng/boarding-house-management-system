@@ -7,6 +7,7 @@ const {
   mergeCriteriaWithContext,
   applyCriteriaFilter,
   describeActiveCriteria,
+  hasExplicitRoomSearchSignal,
 } = require('../src/controllers/chatbotController');
 
 function startServer() {
@@ -66,6 +67,95 @@ test('Chatbot Query: lọc chuẩn giá "trên 4 triệu" và trả về 0 phòn
   const filtered = applyCriteriaFilter(sampleRooms, merged);
   assert.equal(filtered.length, 0);
   assert.match(describeActiveCriteria(merged), /≥ 4 triệu/);
+});
+
+test('Chatbot v2.0: hiểu giá tiếng Việt tự nhiên ("2tr5", "2 triệu rưỡi", "tầm 2tr"), tên đường, tiện ích mở rộng và sắp xếp', () => {
+  // 1. Dạng "dưới 2tr5"
+  const q1 = analyzeQuery('tìm phòng dưới 2tr5 có wifi và nóng lạnh ở đường Lê Trung Đình');
+  assert.equal(q1.maxPrice, 2500000);
+  assert.equal(q1.minPrice, null);
+  assert.equal(q1.locationKeyword, 'lê trung đình');
+  assert.ok(q1.amenities.includes('Wifi'));
+  assert.ok(q1.amenities.includes('Nóng lạnh'));
+  assert.equal(q1.isGeneralFaq, false);
+
+  // 2. Dạng "khoảng 2 triệu rưỡi" -> tạo cửa sổ giá 2tr - 3tr
+  const q2 = analyzeQuery('phòng khoảng 2 triệu rưỡi ở Hải Châu');
+  assert.equal(q2.approxPrice, 2500000);
+  assert.equal(q2.minPrice, 2000000);
+  assert.equal(q2.maxPrice, 3000000);
+  assert.equal(q2.district, 'Hải Châu');
+
+  // 3. Dạng khoảng "từ 1tr5 đến 2tr8"
+  const q3 = analyzeQuery('phòng từ 1tr5 đến 2tr8 có bếp và wc riêng');
+  assert.equal(q3.minPrice, 1500000);
+  assert.equal(q3.maxPrice, 2800000);
+  assert.ok(q3.amenities.includes('Bếp'));
+  assert.ok(q3.amenities.includes('WC riêng'));
+
+  // 4. Dạng sắp xếp "rẻ nhất" & loại phòng "nhà nguyên căn"
+  const q4 = analyzeQuery('phòng nào rẻ nhất ở Ngũ Hành Sơn');
+  assert.equal(q4.sortBy, 'price_asc');
+  assert.equal(q4.district, 'Ngũ Hành Sơn');
+  assert.equal(q4.maxPrice, null);
+
+  const q5 = analyzeQuery('tìm nhà nguyên căn rộng nhất');
+  assert.equal(q5.roomType, 'house');
+  assert.equal(q5.sortBy, 'area_desc');
+
+  const rooms = [
+    { id: 1, title: 'Phòng A', price: 2800000, area: 25, house_district: 'Ngũ Hành Sơn', house_address: '30 Lê Trung Đình', amenities: 'Wifi tốc độ cao, Nóng lạnh', room_type: 'private' },
+    { id: 2, title: 'Phòng B', price: 1800000, area: 15, house_district: 'Ngũ Hành Sơn', house_address: '10 Mỹ An', amenities: 'Điều hòa', room_type: 'private' },
+    { id: 3, title: 'Phòng C', price: 2200000, area: 20, house_district: 'Ngũ Hành Sơn', house_address: '26 Lê Trung Đình', amenities: 'Wifi, Bình nóng lạnh', room_type: 'private' },
+  ];
+
+  // Lọc theo tên đường + giá dưới 2tr5 + tiện ích
+  const matchedStreet = applyCriteriaFilter(rooms, q1);
+  assert.deepEqual(matchedStreet.map((r) => r.id), [3]);
+
+  // Lọc + sắp xếp rẻ nhất trước
+  const sortedCheapest = applyCriteriaFilter(rooms, q4);
+  assert.deepEqual(sortedCheapest.map((r) => r.id), [2, 3, 1]);
+});
+
+test('Chatbot v2.0: chặn câu hỏi ngoài phạm vi (out_of_scope) không trả phòng ngẫu nhiên', () => {
+  const oos1 = analyzeQuery('hôm nay thời tiết đà nẵng thế nào');
+  assert.equal(hasExplicitRoomSearchSignal('hôm nay thời tiết đà nẵng thế nào', oos1), false);
+  assert.equal(oos1.isGeneralFaq, false);
+
+  const oos2 = analyzeQuery('viết code python giúp tôi');
+  assert.equal(hasExplicitRoomSearchSignal('viết code python giúp tôi', oos2), false);
+
+  const inScope = analyzeQuery('phòng có wifi ở Hải Châu');
+  assert.equal(hasExplicitRoomSearchSignal('phòng có wifi ở Hải Châu', inScope), true);
+  assert.equal(inScope.isGeneralFaq, false);
+});
+
+test('Chatbot v2.0: lệnh "tìm mới" chỉ đặt lại bộ lọc (context={}) và KHÔNG trả danh sách phòng chung', async () => {
+  const { handleChatbotMessage } = require('../src/controllers/chatbotController');
+  let statusCode = 0;
+  let payload = null;
+  const mockRes = {
+    status(code) {
+      statusCode = code;
+      return this;
+    },
+    json(data) {
+      payload = data;
+      return this;
+    },
+  };
+
+  await handleChatbotMessage(
+    { body: { message: 'tìm mới', context: { district: 'Hải Châu', maxPrice: 2000000 } } },
+    mockRes
+  );
+
+  assert.equal(statusCode, 200);
+  assert.equal(payload.intent, 'reset_filter');
+  assert.deepEqual(payload.suggestedRooms, []);
+  assert.deepEqual(payload.context, {});
+  assert.match(payload.reply, /đặt lại bộ lọc/i);
 });
 
 test('API Integration: kiểm tra quy định mật khẩu đăng ký (>= 8 ký tự, chữ + số, khớp xác nhận)', async () => {

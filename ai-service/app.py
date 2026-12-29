@@ -8,6 +8,7 @@ Chạy độc lập 100% cục bộ (không phụ thuộc Gemini/OpenAI API):
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
 import time
 import unicodedata
 from typing import Any, Dict, List
@@ -17,6 +18,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
+from sklearn.pipeline import FeatureUnion
 from meter_ocr import BatchMeterOcrPipeline, match_batch_to_rooms
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -36,10 +38,11 @@ app = FastAPI(title="Boarding House Self-Trained AI Service", version="1.0.0")
 
 
 def normalize_vi_text(text: str) -> str:
-    text = str(text or "").strip().lower()
-    nfkd = unicodedata.normalize("NFD", text)
+    cleaned = re.sub(r"[^\w\s.,]", " ", str(text or "").strip().lower())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    nfkd = unicodedata.normalize("NFD", cleaned)
     no_accent = "".join(c for c in nfkd if unicodedata.category(c) != "Mn").replace("đ", "d")
-    return f"{text} {no_accent}"
+    return f"{cleaned} {no_accent}".strip()
 
 
 def load_models():
@@ -115,40 +118,59 @@ def health():
 def analyze_chat(req: ChatAnalyzeRequest):
     norm_query = normalize_vi_text(req.message)
 
-    # 1. Phân loại ý định bằng Calibrated LinearSVC
+    # 1. Phân loại ý định bằng Word+Char TF-IDF + Calibrated LinearSVC (v2.0, 9 lớp gồm out_of_scope)
     probs = intent_model.predict_proba([norm_query])[0]
     classes = list(intent_model.classes_)
-    best_idx = int(probs.argmax())
+    sorted_indices = probs.argsort()[::-1]
+    best_idx = int(sorted_indices[0])
+    second_idx = int(sorted_indices[1]) if len(sorted_indices) > 1 else best_idx
     intent = str(classes[best_idx])
     confidence = float(probs[best_idx])
+    second_intent = str(classes[second_idx])
+    second_confidence = float(probs[second_idx])
 
-    # 2. Xếp hạng phòng tương đồng ngữ nghĩa bằng TF-IDF + Cosine Similarity
+    # 2. Xếp hạng phòng tương đồng ngữ nghĩa bằng Word + Char-wb TF-IDF Cosine (ưu tiên tiêu đề, địa chỉ, tiện ích)
     ranked_room_ids: List[int] = []
+    ranked_scores: Dict[int, float] = {}
     if req.rooms:
         corpus = [
             normalize_vi_text(
-                f"{r.title} {r.description} {r.district} {r.address} {r.amenities} {int(r.price)} {int(r.area)}m2"
+                f"{r.title} {r.title} {r.district} {r.district} {r.address} {r.address} "
+                f"{r.amenities} {r.amenities} {r.description} {int(r.price)} {int(r.area)}m2"
             )
             for r in req.rooms
         ]
         try:
-            vec = TfidfVectorizer(ngram_range=(1, 2), min_df=1)
-            matrix = vec.fit_transform(corpus + [norm_query])
+            ranker = FeatureUnion(
+                transformer_list=[
+                    ("word", TfidfVectorizer(analyzer="word", ngram_range=(1, 2), sublinear_tf=True, min_df=1)),
+                    ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, min_df=1)),
+                ],
+                transformer_weights={"word": 1.3, "char": 0.7},
+            )
+            matrix = ranker.fit_transform(corpus + [norm_query])
             sims = cosine_similarity(matrix[-1], matrix[:-1])[0]
             scored = sorted(
                 [(req.rooms[i].id, float(sims[i])) for i in range(len(req.rooms))],
                 key=lambda x: x[1],
                 reverse=True,
             )
-            ranked_room_ids = [rid for rid, score in scored[: req.topK] if score > 0.03]
+            for rid, score in scored[: req.topK]:
+                if score > 0.04:
+                    ranked_room_ids.append(rid)
+                    ranked_scores[rid] = round(score, 4)
         except Exception:
             ranked_room_ids = []
 
+    selected_model = (model_metrics.get("intent_model") or {}).get("selected_model", "CalibratedLinearSVC")
     return {
         "intent": intent,
         "confidence": round(confidence, 4),
+        "secondIntent": second_intent,
+        "secondConfidence": round(second_confidence, 4),
         "rankedRoomIds": ranked_room_ids,
-        "modelVersion": "SelfTrained-NLP-v1.0 (Char-TFIDF LinearSVC + Cosine Similarity)",
+        "rankedScores": ranked_scores,
+        "modelVersion": f"SelfTrained-NLP-v2.0 (Word+Char TF-IDF {selected_model} + Semantic Ranking)",
     }
 
 

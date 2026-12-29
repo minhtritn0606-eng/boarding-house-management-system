@@ -92,10 +92,11 @@
 
 /* Form controls */
 .admin-input {
-  padding: 9px 12px;
+  height: 38px;
+  padding: 0 12px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: #0f172a;
   background: #ffffff;
   box-sizing: border-box;
@@ -103,17 +104,23 @@
   transition: border-color 0.15s ease;
 }
 
+.admin-input::placeholder {
+  color: #94a3b8;
+}
+
 .admin-input:focus {
   border-color: #0f172a;
 }
 
 .admin-select {
-  padding: 9px 12px;
+  height: 38px;
+  padding: 0 12px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
   font-size: 0.84rem;
   color: #0f172a;
   background: #ffffff;
+  box-sizing: border-box;
   cursor: pointer;
 }
 
@@ -141,14 +148,20 @@
 }
 
 .admin-btn-primary {
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: #0f172a;
   color: #ffffff;
   border: none;
-  padding: 9px 16px;
+  padding: 0 16px;
   border-radius: 6px;
   font-size: 0.85rem;
   font-weight: 600;
+  box-sizing: border-box;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .admin-btn-primary:hover:not(:disabled) {
@@ -185,11 +198,11 @@
   background: #b91c1c;
 }
 
-/* Thông báo Toast nổi */
+/* Thông báo Toast nổi (đặt dưới thanh header cố định để không che chuông thông báo) */
 .admin-toast {
   position: fixed;
-  top: 20px;
-  right: 20px;
+  top: 72px;
+  right: 24px;
   z-index: 9999999;
   padding: 12px 18px;
   border-radius: 10px;
@@ -447,10 +460,6 @@
   margin-bottom: 4px;
 }
 
-.admin-notif-row.unread .admin-notif-row-title {
-  font-weight: 700;
-}
-
 .admin-notif-row-excerpt {
   font-size: 0.78rem;
   color: #64748b;
@@ -549,6 +558,38 @@
   text-align: center;
   font-size: 0.85rem;
   color: #94a3b8;
+}
+
+.admin-notif-delete-inline {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 1rem;
+  line-height: 1;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.admin-notif-delete-inline:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.admin-btn-danger-outline {
+  color: #dc2626;
+  border-color: #fecaca;
+}
+
+.admin-btn-danger-outline:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fca5a5;
 }
 
 @media (max-width: 960px) {

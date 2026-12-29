@@ -131,12 +131,13 @@ async function getAdminAnalytics(req, res) {
     // 5. Tỷ lệ trạng thái kiểm duyệt bài đăng (các nhóm loại trừ lẫn nhau, không đếm trùng)
     const [statusRows] = await pool.query(`
       SELECT
-        SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS approved,
+        SUM(CASE WHEN status IN ('active', 'available') AND (ai_review_status IS NULL OR ai_review_status != 'pending_review') THEN 1 ELSE 0 END) AS approved,
         SUM(CASE WHEN status = 'pending' AND (ai_review_status IS NULL OR ai_review_status != 'pending_review') THEN 1 ELSE 0 END) AS pending,
-        SUM(CASE WHEN status IN ('needs_review', 'needs_revision') OR (status = 'pending' AND ai_review_status = 'pending_review') THEN 1 ELSE 0 END) AS needs_review,
+        SUM(CASE WHEN status IN ('needs_review', 'needs_revision') OR (status NOT IN ('rejected', 'hidden', 'expired', 'rented') AND ai_review_status = 'pending_review') THEN 1 ELSE 0 END) AS needs_review,
         SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected,
         SUM(CASE WHEN status = 'hidden' THEN 1 ELSE 0 END) AS hidden,
-        SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END) AS expired
+        SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END) AS expired,
+        SUM(CASE WHEN status = 'rented' THEN 1 ELSE 0 END) AS rented
       FROM posts
     `);
 
@@ -154,7 +155,7 @@ async function getAdminAnalytics(req, res) {
       aiModelInfo: {
         version: 'RuleEngine-v5.0',
         moderationMode: 'Bộ luật đa tầng (DB Heuristic + Regex + SHA-256)',
-        chatbotModel: 'CalibratedLinearSVC (Char-TFIDF 2–5)',
+        chatbotModel: 'SelfTrained-NLP-v2.0 (Logistic Regression · Word+Char TF-IDF · 9 ý định)',
         meterOcrModel: liveMeterOcrModel,
         aiServiceOnline: aiHealth.online,
         meterOcrStatus: aiHealth.meterOcr,
@@ -276,7 +277,7 @@ async function updateUserInfoAdmin(req, res) {
       actionType: 'update_user',
       targetType: 'user',
       targetId: userId,
-      targetLabel: String(fullName).trim(),
+      targetLabel: `User #${userId}`,
       details: `Cập nhật thông tin tài khoản #${userId} (SĐT: ${phone || '—'}, vai trò: ${role || 'giữ nguyên'})`,
     });
 
@@ -321,7 +322,7 @@ async function toggleUserLockAdmin(req, res) {
       actionType: nextLocked ? 'lock_user' : 'unlock_user',
       targetType: 'user',
       targetId: userId,
-      targetLabel: rows[0].full_name,
+      targetLabel: `User #${userId}`,
       details: nextLocked ? 'Khóa tài khoản người dùng' : 'Mở khóa tài khoản người dùng',
     });
 
@@ -662,13 +663,13 @@ async function updatePostModerationStatusAdmin(req, res) {
     const postId = Number(req.params.id);
     const { status, note } = req.body || {};
 
-    const allowed = ['pending', 'active', 'rejected', 'needs_review', 'needs_revision', 'hidden', 'expired'];
+    const allowed = ['pending', 'active', 'rejected', 'needs_review', 'needs_revision', 'hidden', 'expired', 'rented'];
     if (!allowed.includes(status)) {
       return res.status(400).json({ message: 'Trạng thái bài đăng không hợp lệ' });
     }
 
     const aiReviewStatus =
-      status === 'active'
+      status === 'active' || status === 'hidden' || status === 'expired' || status === 'rented'
         ? 'approved'
         : status === 'rejected'
         ? 'rejected'
@@ -791,14 +792,14 @@ async function getCatalogItemsAdmin(req, res) {
 
     // 2. Danh mục phòng: đọc trực tiếp từ bảng `room_types` và đồng bộ mã room_type đang có trong `posts` & `rooms`
     if (type === 'room_type' || !type) {
-      // Lấy các mã room_type thực tế từ posts & rooms
+      // Lấy các mã room_type thực tế từ posts & rooms (ép đồng nhất collation để tránh lỗi MySQL 8)
       const [distinctRows] = await pool.query(`
-        SELECT DISTINCT room_type AS code FROM posts WHERE room_type IS NOT NULL AND room_type != ''
+        SELECT DISTINCT CAST(room_type AS CHAR) COLLATE utf8mb4_unicode_ci AS code FROM posts WHERE room_type IS NOT NULL AND room_type != ''
         UNION
-        SELECT DISTINCT room_type AS code FROM rooms WHERE room_type IS NOT NULL AND room_type != ''
+        SELECT DISTINCT CAST(room_type AS CHAR) COLLATE utf8mb4_unicode_ci AS code FROM rooms WHERE room_type IS NOT NULL AND room_type != ''
       `);
 
-      const codesToEnsure = new Set(['private', 'shared', 'studio']);
+      const codesToEnsure = new Set(['private', 'shared', 'studio', 'house']);
       distinctRows.forEach((r) => {
         if (r.code) codesToEnsure.add(String(r.code).trim());
       });
@@ -828,8 +829,8 @@ async function getCatalogItemsAdmin(req, res) {
           c.description AS extra_info,
           c.is_active,
           c.created_at,
-          (SELECT COUNT(*) FROM posts p WHERE p.room_type = c.code) AS posts_count,
-          (SELECT COUNT(*) FROM rooms r WHERE r.room_type = c.code) AS rooms_count
+          (SELECT COUNT(*) FROM posts p WHERE p.room_type COLLATE utf8mb4_unicode_ci = c.code COLLATE utf8mb4_unicode_ci) AS posts_count,
+          (SELECT COUNT(*) FROM rooms r WHERE r.room_type COLLATE utf8mb4_unicode_ci = c.code COLLATE utf8mb4_unicode_ci) AS rooms_count
         FROM room_types c
         ORDER BY c.id ASC
       `);
@@ -1118,21 +1119,20 @@ async function getAdminNotifications(req, res) {
       });
     }
 
-    // 2. Bài đăng chờ duyệt hoặc bị AI cảnh báo
+    // 2. Bài đăng chờ duyệt hoặc đang chờ Admin kiểm tra cảnh báo AI (bỏ qua bài đã duyệt / từ chối / ẩn / hết hạn / đã thuê)
     try {
       const [flaggedPosts] = await pool.query(`
         SELECT id, title, price, district, status, ai_review_status, COALESCE(ai_risk_score, 0) AS ai_risk_score, created_at
         FROM posts
-        WHERE status IN ('pending', 'needs_review')
-           OR ai_review_status = 'pending_review'
-           OR (status != 'rejected' AND COALESCE(ai_risk_score, 0) >= 35)
+        WHERE status IN ('pending', 'needs_review', 'needs_revision')
+           OR (status NOT IN ('rejected', 'hidden', 'expired', 'rented') AND ai_review_status = 'pending_review')
         ORDER BY id DESC
         LIMIT 25
       `);
 
       for (const p of flaggedPosts) {
         const risk = Number(p.ai_risk_score || 0);
-        const isAiAlert = risk >= 35 || p.ai_review_status === 'pending_review';
+        const isAiAlert = risk >= 30 || p.ai_review_status === 'pending_review';
         items.push({
           id: `post_review_${p.id}_${p.status}_${risk}`,
           category: 'post_review',

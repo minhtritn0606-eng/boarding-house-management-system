@@ -117,34 +117,34 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
   const aiModel = analytics?.aiModelInfo
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
       {/* Row 1: Change Password + Broadcast Notification + AI Engine */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '18px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '12px', alignItems: 'stretch' }}>
         {/* Đổi mật khẩu Admin */}
-        <div style={{ background: '#ffffff', padding: '22px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+        <div style={{ background: '#ffffff', padding: '18px 20px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column' }}>
           <h3 style={{ margin: '0 0 4px', fontSize: '0.96rem', color: '#0f172a', fontWeight: '800' }}>
             Đổi Mật Khẩu Quản Trị
           </h3>
-          <p style={{ margin: '0 0 14px', fontSize: '0.8rem', color: '#64748b' }}>
+          <p style={{ margin: '0 0 12px', fontSize: '0.8rem', color: '#64748b' }}>
             Tài khoản: <strong>{user?.email}</strong>
           </p>
-          <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Mật khẩu hiện tại</label>
-              <input type="password" required value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
+              <input type="password" required value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} style={{ width: '100%', height: '38px', boxSizing: 'border-box', padding: '0 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
             </div>
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Mật khẩu mới (tối thiểu 8 ký tự, gồm chữ và số)</label>
-              <input type="password" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
+              <input type="password" required minLength={8} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ width: '100%', height: '38px', boxSizing: 'border-box', padding: '0 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
             </div>
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Xác nhận mật khẩu mới</label>
-              <input type="password" required minLength={8} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
+              <input type="password" required minLength={8} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} style={{ width: '100%', height: '38px', boxSizing: 'border-box', padding: '0 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
             </div>
             <button
               type="submit"
               disabled={changingPassword}
-              style={{ background: '#0f172a', color: '#ffffff', border: 'none', padding: '9px 14px', borderRadius: '6px', fontSize: '0.84rem', fontWeight: '700', cursor: 'pointer', marginTop: '4px' }}
+              style={{ background: '#0f172a', color: '#ffffff', border: 'none', height: '38px', padding: '0 14px', borderRadius: '6px', fontSize: '0.84rem', fontWeight: '700', cursor: 'pointer', marginTop: 'auto' }}
             >
               {changingPassword ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
             </button>
@@ -152,14 +152,14 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
         </div>
 
         {/* Gửi thông báo hệ thống */}
-        <div style={{ background: '#ffffff', padding: '22px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-          <h3 style={{ margin: '0 0 4px', fontSize: '0.96rem', color: '#0f172a', fontWeight: '800' }}>
+        <div style={{ background: '#ffffff', padding: '18px 20px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column' }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: '0.96rem', color: '#0f172a', fontWeight: '800' }}>
             Gửi Thông Báo Hệ Thống
           </h3>
-          <form onSubmit={handleBroadcast} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <form onSubmit={handleBroadcast} style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Người nhận</label>
-              <select value={notifRole} onChange={(e) => setNotifRole(e.target.value)} style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem', background: '#fff' }}>
+              <select value={notifRole} onChange={(e) => setNotifRole(e.target.value)} style={{ width: '100%', height: '38px', boxSizing: 'border-box', padding: '0 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem', background: '#fff' }}>
                 <option value="all">Toàn bộ người dùng</option>
                 <option value="admin">Chỉ Người quản trị</option>
                 <option value="landlord">Chỉ Chủ trọ</option>
@@ -168,16 +168,16 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
             </div>
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Tiêu đề thông báo</label>
-              <input type="text" required value={notifTitle} onChange={(e) => setNotifTitle(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
+              <input type="text" required placeholder="VD: Thông báo bảo trì hệ thống..." value={notifTitle} onChange={(e) => setNotifTitle(e.target.value)} style={{ width: '100%', height: '38px', boxSizing: 'border-box', padding: '0 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem' }} />
             </div>
-            <div>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '700', color: '#334155', marginBottom: '4px' }}>Nội dung</label>
-              <textarea rows={2} required value={notifMessage} onChange={(e) => setNotifMessage(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem', fontFamily: 'inherit' }} />
+              <textarea rows={3} required placeholder="Nhập nội dung thông báo gửi tới người dùng..." value={notifMessage} onChange={(e) => setNotifMessage(e.target.value)} style={{ width: '100%', flex: 1, minHeight: '76px', boxSizing: 'border-box', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem', fontFamily: 'inherit', resize: 'vertical' }} />
             </div>
             <button
               type="submit"
               disabled={sendingNotif}
-              style={{ background: '#0f172a', color: '#ffffff', border: 'none', padding: '9px 14px', borderRadius: '6px', fontSize: '0.84rem', fontWeight: '700', cursor: 'pointer', marginTop: '4px' }}
+              style={{ background: '#0f172a', color: '#ffffff', border: 'none', height: '38px', padding: '0 14px', borderRadius: '6px', fontSize: '0.84rem', fontWeight: '700', cursor: 'pointer', marginTop: 'auto' }}
             >
               {sendingNotif ? 'Đang gửi...' : 'Gửi thông báo'}
             </button>
@@ -185,63 +185,52 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
         </div>
 
         {/* Theo dõi hệ thống kiểm duyệt & Dịch vụ AI nội bộ */}
-        <div style={{ background: '#ffffff', padding: '22px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div style={{ background: '#ffffff', padding: '18px 20px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <h3 style={{ margin: 0, fontSize: '0.96rem', color: '#0f172a', fontWeight: '800' }}>
-            Hệ Thống Kiểm Duyệt & Dịch Vụ AI Nội Bộ
+            Hệ Thống Kiểm Duyệt & AI Nội Bộ
           </h3>
-          <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-              <span style={{ color: '#64748b' }}>Kiểm duyệt bài đăng:</span>
+          <div style={{ background: '#f8fafc', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+              <span style={{ color: '#64748b', whiteSpace: 'nowrap', flexShrink: 0 }}>Kiểm duyệt bài đăng</span>
               <strong style={{ color: '#0f172a', textAlign: 'right' }}>{aiModel?.version || 'RuleEngine-v5.0'}</strong>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-              <span style={{ color: '#64748b' }}>Cơ chế kiểm duyệt:</span>
-              <strong style={{ color: '#0f172a', textAlign: 'right' }}>
-                {aiModel?.moderationMode || 'Bộ luật đa tầng (DB + Regex + SHA-256)'}
-              </strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-              <span style={{ color: '#64748b' }}>Chatbot Web (NLP):</span>
-              <strong style={{ color: '#0f172a', textAlign: 'right' }}>
-                {aiModel?.chatbotModel || 'CalibratedLinearSVC (Char-TFIDF 2–5)'}
-              </strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-              <span style={{ color: '#64748b' }}>OCR Công tơ điện:</span>
-              <strong style={{ color: '#0f172a', textAlign: 'right' }}>
-                {aiModel?.meterOcrModel || 'YOLOv8n-Region + Adaptive Hybrid v3.3 (11 lớp / TextRecognition)'}
-              </strong>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-              <span style={{ color: '#64748b' }}>Dịch vụ AI cục bộ:</span>
-              <strong style={{ color: aiModel?.aiServiceOnline ? '#059669' : '#b45309' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+              <span style={{ color: '#64748b', whiteSpace: 'nowrap', flexShrink: 0 }}>Dịch vụ AI cục bộ</span>
+              <strong style={{ color: aiModel?.aiServiceOnline ? '#059669' : '#b45309', whiteSpace: 'nowrap' }}>
                 {aiModel?.aiServiceOnline ? 'Đang hoạt động (:8000)' : 'Chưa khởi động'}
               </strong>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-              <span style={{ color: '#64748b' }}>Bảo vệ API Admin:</span>
-              <strong style={{ color: '#059669' }}>JWT + Role Admin</strong>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+              <span style={{ color: '#64748b', whiteSpace: 'nowrap', flexShrink: 0 }}>Bảo vệ API Admin</span>
+              <strong style={{ color: '#059669', whiteSpace: 'nowrap' }}>JWT + Role Admin</strong>
+            </div>
+            <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: '600' }}>Cơ chế kiểm duyệt</span>
+              <strong style={{ color: '#0f172a', lineHeight: 1.4 }}>
+                {aiModel?.moderationMode || 'Bộ luật đa tầng (DB Heuristic + Regex + SHA-256)'}
+              </strong>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: '600' }}>Chatbot Web (NLP)</span>
+              <strong style={{ color: '#0f172a', lineHeight: 1.4 }}>
+                {aiModel?.chatbotModel || 'SelfTrained-NLP-v2.0 (Logistic Regression · Word+Char TF-IDF · 9 ý định)'}
+              </strong>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+              <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: '600' }}>OCR Công tơ điện</span>
+              <strong style={{ color: '#0f172a', lineHeight: 1.4 }}>
+                {aiModel?.meterOcrModel || 'YOLOv8n-Region + Adaptive Hybrid v3.3 (11 lớp / TextRecognition)'}
+              </strong>
             </div>
           </div>
 
-          <div style={{ fontSize: '0.78rem', color: '#475569', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <div style={{ fontWeight: '700', color: '#0f172a' }}>Tiêu chí kiểm duyệt tự động đang áp dụng:</div>
-            {(aiModel?.checks || [
-              'Kiểm tra trùng lặp ảnh theo nội dung (SHA-256 image_hash + URL)',
-              'Phân tích giá thuê bất thường theo quận/huyện Đà Nẵng',
-              'Phát hiện trùng địa chỉ giữa các tài khoản khác nhau',
-              'Chống spam tần suất (10 phút) & trùng nội dung trong 24 giờ',
-              'Kiểm tra chất lượng bài đăng & bộ luật Regex chống lừa cọc/spam',
-            ]).map((c, idx) => (
-              <div key={idx}>- {c}</div>
-            ))}
-          </div>
+
         </div>
       </div>
 
       {/* Row 2: Nhật ký hoạt động & Kiểm duyệt */}
-      <div style={{ background: '#ffffff', padding: '22px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '10px' }}>
+      <div style={{ background: '#ffffff', padding: '18px 20px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
           <div>
             <h3 style={{ margin: '0 0 2px', fontSize: '0.98rem', color: '#0f172a', fontWeight: '800' }}>
               Nhật Ký Hoạt Động & Lịch Sử Kiểm Duyệt
@@ -252,9 +241,9 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
           </div>
 
           <select
+            className="admin-select"
             value={logFilter}
             onChange={(e) => setLogFilter(e.target.value)}
-            style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.84rem', background: '#fff' }}
           >
             <option value="all">Tất cả hoạt động</option>
             <option value="post">Kiểm duyệt bài đăng</option>
@@ -310,7 +299,9 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
                           </span>
                         </td>
                         <td style={{ padding: '10px 12px', whiteSpace: 'nowrap', color: '#1e293b', fontWeight: '600' }}>
-                          {l.target_label || (l.target_id ? `${l.target_type} #${l.target_id}` : l.target_type)}
+                          {l.target_type === 'user' && l.target_id
+                            ? `User #${l.target_id}`
+                            : l.target_label || (l.target_id ? `${l.target_type} #${l.target_id}` : l.target_type)}
                         </td>
                         <td style={{ padding: '10px 12px', color: '#475569', fontSize: '0.8rem' }}>
                           {l.details || '—'}
@@ -329,15 +320,14 @@ export default function AdminSystemTab({ user, analytics, onNotify }: AdminSyste
       <ConfirmActionModal
         open={confirmBroadcastOpen}
         title="Xác nhận gửi thông báo hệ thống"
-        message={`Bạn có chắc chắn muốn gửi thông báo "${notifTitle.trim()}" tới ${
-          notifRole === 'all'
+        message={`Bạn có chắc chắn muốn gửi thông báo "${notifTitle.trim()}" tới ${notifRole === 'all'
             ? 'toàn bộ người dùng'
             : notifRole === 'admin'
               ? 'nhóm Người quản trị'
               : notifRole === 'landlord'
                 ? 'nhóm Chủ trọ'
                 : 'nhóm Người đăng bài'
-        } không?`}
+          } không?`}
         confirmLabel="Gửi thông báo"
         tone="primary"
         loading={sendingNotif}

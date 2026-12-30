@@ -1,4 +1,4 @@
-import { formatDateVN, getInitials } from './AdminShared'
+import { AdminTableSkeleton, formatDateVN, getInitials, getRoleAvatarColors } from './AdminShared'
 
 interface AdminApprovalsTabProps {
   pendingUsersList: any[]
@@ -36,9 +36,7 @@ export default function AdminApprovalsTab({
       </div>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
-          Đang tải danh sách chờ duyệt...
-        </div>
+        <AdminTableSkeleton rows={4} cols={6} />
       ) : pendingUsersList.length === 0 ? (
         <div
           style={{
@@ -81,7 +79,9 @@ export default function AdminApprovalsTab({
               </tr>
             </thead>
             <tbody>
-              {pendingUsersList.map((u) => (
+              {pendingUsersList.map((u) => {
+                const avatarTone = getRoleAvatarColors(u.role)
+                return (
                 <tr key={u.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td style={{ padding: '8px 12px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
@@ -90,8 +90,9 @@ export default function AdminApprovalsTab({
                           width: '30px',
                           height: '30px',
                           borderRadius: '50%',
-                          background: '#2563eb',
-                          color: '#ffffff',
+                          background: avatarTone.bg,
+                          color: avatarTone.color,
+                          border: `1px solid ${avatarTone.border}`,
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -174,7 +175,8 @@ export default function AdminApprovalsTab({
                     </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>

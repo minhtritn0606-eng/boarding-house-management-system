@@ -1,4 +1,4 @@
-import { getInitials, PaginationBar } from './AdminShared'
+import { AdminTableSkeleton, getInitials, PaginationBar } from './AdminShared'
 
 interface AdminHousesTabProps {
   housesList: any[]
@@ -8,6 +8,7 @@ interface AdminHousesTabProps {
   pageSize: number
   onSearchChange: (val: string) => void
   onSearchSubmit: () => void
+  onResetFilters: () => void
   onPageChange: (page: number) => void
   onPreviewImage: (url: string) => void
   onViewPosts: (houseId: string) => void
@@ -21,11 +22,13 @@ export default function AdminHousesTab({
   pageSize,
   onSearchChange,
   onSearchSubmit,
+  onResetFilters,
   onPageChange,
   onPreviewImage,
   onViewPosts,
 }: AdminHousesTabProps) {
   const paginatedHouses = housesList.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const hasActiveFilters = houseSearch.trim() !== ''
 
   return (
     <div className="admin-card">
@@ -50,18 +53,33 @@ export default function AdminHousesTab({
             Tìm kiếm
           </button>
         </div>
-        <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600', whiteSpace: 'nowrap' }}>
-          Tổng số: <strong style={{ color: '#0f172a' }}>{housesList.length}</strong> cơ sở
-        </span>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600', whiteSpace: 'nowrap' }}>
+            Tổng số: <strong style={{ color: '#0f172a' }}>{housesList.length}</strong> cơ sở
+          </span>
+          {hasActiveFilters && (
+            <button type="button" className="admin-filter-clear-btn" onClick={onResetFilters}>
+              Xóa bộ lọc
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
-          Đang tải danh sách cơ sở...
-        </div>
+        <AdminTableSkeleton rows={5} cols={5} />
       ) : housesList.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
-          Chưa có cơ sở nhà trọ nào
+        <div style={{ textAlign: 'center', padding: '40px 20px', color: '#94a3b8' }}>
+          <div>{hasActiveFilters ? 'Không tìm thấy cơ sở nhà trọ phù hợp' : 'Chưa có cơ sở nhà trọ nào'}</div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="admin-filter-clear-btn"
+              onClick={onResetFilters}
+              style={{ marginTop: '12px' }}
+            >
+              Đặt lại bộ lọc
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -114,11 +132,11 @@ export default function AdminHousesTab({
                       </div>
                     </td>
                     <td style={{ padding: '13px 12px', whiteSpace: 'nowrap' }}>
-                      <div style={{ fontWeight: '600', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <div title={h.landlord_name || 'Chủ trọ'} style={{ fontWeight: '600', color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {h.landlord_name || 'Chủ trọ'}
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {h.landlord_phone || h.landlord_email || '—'}
+                      <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {h.landlord_user_id ? `ID: #${h.landlord_user_id}` : h.landlord_id ? `ID: #${h.landlord_id}` : '—'}
                       </div>
                     </td>
                     <td style={{ padding: '13px 12px', whiteSpace: 'nowrap' }}>

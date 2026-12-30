@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { adminApi, type AdminStats, type AdminAnalytics } from '../services/api'
-import { ConfirmActionModal } from '../components/admin/AdminShared'
+import { ConfirmActionModal, getInitials } from '../components/admin/AdminShared'
 import AdminOverviewTab from '../components/admin/AdminOverviewTab'
 import AdminApprovalsTab from '../components/admin/AdminApprovalsTab'
 import AdminUsersTab from '../components/admin/AdminUsersTab'
@@ -91,6 +91,7 @@ export default function AdminDashboardPage() {
 
   // Loading & Alert states
   const [loading, setLoading] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [actionLoadingId, setActionLoadingId] = useState<number | string | null>(null)
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
   const [previewImage, setPreviewImage] = useState<string | null>(null)
@@ -168,13 +169,13 @@ export default function AdminDashboardPage() {
     }
   }
 
-  const fetchUsers = async () => {
+  const fetchUsers = async (override?: { search?: string; role?: string; approvalStatus?: string }) => {
     try {
       setLoading(true)
       const res = await adminApi.getUsers({
-        search: userSearch,
-        role: userRoleFilter,
-        approvalStatus: userApprovalFilter,
+        search: override?.search !== undefined ? override.search : userSearch,
+        role: override?.role !== undefined ? override.role : userRoleFilter,
+        approvalStatus: override?.approvalStatus !== undefined ? override.approvalStatus : userApprovalFilter,
       })
       setUsersList(res.users || [])
       setUserPage(1)
@@ -199,14 +200,19 @@ export default function AdminDashboardPage() {
     }
   }
 
-  const fetchRooms = async () => {
+  const fetchRooms = async (override?: {
+    search?: string
+    houseId?: string
+    status?: string
+    aiReviewStatus?: string
+  }) => {
     try {
       setLoading(true)
       const res = await adminApi.getRooms({
-        search: roomSearch,
-        houseId: roomHouseFilter,
-        status: roomStatusFilter,
-        aiReviewStatus: roomAiStatusFilter,
+        search: override?.search !== undefined ? override.search : roomSearch,
+        houseId: override?.houseId !== undefined ? override.houseId : roomHouseFilter,
+        status: override?.status !== undefined ? override.status : roomStatusFilter,
+        aiReviewStatus: override?.aiReviewStatus !== undefined ? override.aiReviewStatus : roomAiStatusFilter,
       })
       setRoomsList(res.rooms || [])
       setRoomPage(1)
@@ -215,6 +221,51 @@ export default function AdminDashboardPage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleResetUserFilters = () => {
+    const filtersAlreadyDefault = userRoleFilter === 'all' && userApprovalFilter === 'all'
+    setUserSearch('')
+    setUserRoleFilter('all')
+    setUserApprovalFilter('all')
+    if (filtersAlreadyDefault) {
+      fetchUsers({ search: '', role: 'all', approvalStatus: 'all' })
+    }
+  }
+
+  const handleResetHouseFilters = () => {
+    setHouseSearch('')
+    fetchHouses('')
+  }
+
+  const handleResetRoomFilters = () => {
+    const filtersAlreadyDefault =
+      roomHouseFilter === 'all' && roomStatusFilter === 'all' && roomAiStatusFilter === 'all'
+    setRoomSearch('')
+    setRoomHouseFilter('all')
+    setRoomStatusFilter('all')
+    setRoomAiStatusFilter('all')
+    if (filtersAlreadyDefault) {
+      fetchRooms({ search: '', houseId: 'all', status: 'all', aiReviewStatus: 'all' })
+    }
+  }
+
+  const handleRefreshAll = async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    const minSpin = new Promise((r) => setTimeout(r, 420))
+    const tasks: Promise<unknown>[] = [fetchStatsAndAnalytics()]
+    setNotifRefreshTick((t) => t + 1)
+    if (activeTab === 'approvals') tasks.push(fetchPendingUsers())
+    if (activeTab === 'users') tasks.push(fetchUsers())
+    if (activeTab === 'houses') tasks.push(fetchHouses())
+    if (activeTab === 'rooms') tasks.push(fetchRooms())
+    if (activeTab === 'catalog' || activeTab === 'settings') {
+      setSubTabRefreshKey((k) => k + 1)
+    }
+    await Promise.all([...tasks, minSpin])
+    setRefreshing(false)
+    showNotification('Đã làm mới dữ liệu')
   }
 
   useEffect(() => {
@@ -538,22 +589,24 @@ export default function AdminDashboardPage() {
           <div className="admin-header-actions">
             <button
               type="button"
-              className="admin-btn"
-              onClick={() => {
-                fetchStatsAndAnalytics()
-                setNotifRefreshTick((t) => t + 1)
-                if (activeTab === 'approvals') fetchPendingUsers()
-                if (activeTab === 'users') fetchUsers()
-                if (activeTab === 'houses') fetchHouses()
-                if (activeTab === 'rooms') fetchRooms()
-                if (activeTab === 'catalog' || activeTab === 'settings') {
-                  setSubTabRefreshKey((k) => k + 1)
-                }
-                showNotification('Đã làm mới dữ liệu')
-              }}
-              style={{ padding: '7px 13px', fontSize: '0.82rem', borderRadius: '6px' }}
+              className={`admin-btn admin-refresh-btn ${refreshing ? 'spinning' : ''}`}
+              disabled={refreshing}
+              onClick={handleRefreshAll}
             >
-              Làm mới
+              <svg
+                className="admin-refresh-icon"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
+              <span>Làm mới</span>
             </button>
 
             <AdminNotificationBell
@@ -562,6 +615,18 @@ export default function AdminDashboardPage() {
               onOpenPost={(postId) => setDetailPostId(postId)}
               onOpenAllNotifications={() => handleSelectTab('notifications')}
             />
+
+            <span className="admin-header-divider" aria-hidden="true" />
+
+            <div className="admin-header-profile" title={user?.email || user?.name || 'Quản trị viên'}>
+              <span className="admin-header-avatar">
+                {getInitials(user?.name || user?.email || 'AD')}
+              </span>
+              <div className="admin-header-profile-meta">
+                <span className="admin-header-profile-name">{user?.name || 'Quản trị viên'}</span>
+                <span className="admin-header-profile-role">Quản trị viên</span>
+              </div>
+            </div>
           </div>
         </header>
 
@@ -626,7 +691,8 @@ export default function AdminDashboardPage() {
               onSearchChange={setUserSearch}
               onRoleFilterChange={setUserRoleFilter}
               onApprovalFilterChange={setUserApprovalFilter}
-              onSearchSubmit={fetchUsers}
+              onSearchSubmit={() => fetchUsers()}
+              onResetFilters={handleResetUserFilters}
               onPageChange={setUserPage}
               onOpenDetail={setDetailUserId}
               onToggleLock={handleToggleLockUser}
@@ -644,6 +710,7 @@ export default function AdminDashboardPage() {
               pageSize={PAGE_SIZE}
               onSearchChange={setHouseSearch}
               onSearchSubmit={() => fetchHouses()}
+              onResetFilters={handleResetHouseFilters}
               onPageChange={setHousePage}
               onPreviewImage={setPreviewImage}
               onViewPosts={(hId) => {
@@ -664,13 +731,28 @@ export default function AdminDashboardPage() {
               roomHouseFilter={roomHouseFilter}
               roomStatusFilter={roomStatusFilter}
               roomAiStatusFilter={roomAiStatusFilter}
+              quickCounts={{
+                all: Number(stats?.posts?.total_posts ?? stats?.rooms?.total_rooms ?? 0),
+                pending:
+                  analytics?.postStatusBreakdown != null
+                    ? Number(analytics.postStatusBreakdown.pending || 0) + Number(analytics.postStatusBreakdown.needs_review || 0)
+                    : Number(stats?.posts?.pending_posts ?? 0),
+                aiFlagged: Number(stats?.posts?.ai_flagged_posts || 0),
+                approved: Number(analytics?.postStatusBreakdown?.approved ?? stats?.posts?.active_posts ?? 0),
+                rejected: Number(analytics?.postStatusBreakdown?.rejected ?? stats?.posts?.rejected_posts ?? 0),
+              }}
               currentPage={roomPage}
               pageSize={PAGE_SIZE}
               onSearchChange={setRoomSearch}
               onHouseFilterChange={setRoomHouseFilter}
               onStatusFilterChange={setRoomStatusFilter}
               onAiStatusFilterChange={setRoomAiStatusFilter}
-              onSearchSubmit={fetchRooms}
+              onSelectQuickTab={(status, aiStatus) => {
+                setRoomStatusFilter(status)
+                setRoomAiStatusFilter(aiStatus)
+              }}
+              onSearchSubmit={() => fetchRooms()}
+              onResetFilters={handleResetRoomFilters}
               onPageChange={setRoomPage}
               onOpenDetail={setDetailPostId}
               onDelete={handleDeleteRoom}

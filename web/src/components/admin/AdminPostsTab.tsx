@@ -1,8 +1,16 @@
 import { useState, useMemo } from 'react'
-import { formatDateVN, formatVND, PaginationBar, postStatusMeta } from './AdminShared'
+import { AdminTableSkeleton, formatDateVN, formatVND, PaginationBar, postStatusMeta } from './AdminShared'
 
 type PostSortField = 'created_at' | 'price' | 'ai_risk_score'
 type SortDir = 'asc' | 'desc'
+
+interface PostQuickCounts {
+  all: number
+  pending: number
+  aiFlagged: number
+  approved: number
+  rejected: number
+}
 
 interface AdminPostsTabProps {
   roomsList: any[]
@@ -13,13 +21,16 @@ interface AdminPostsTabProps {
   roomHouseFilter: string
   roomStatusFilter: string
   roomAiStatusFilter: string
+  quickCounts?: PostQuickCounts
   currentPage: number
   pageSize: number
   onSearchChange: (val: string) => void
   onHouseFilterChange: (val: string) => void
   onStatusFilterChange: (val: string) => void
   onAiStatusFilterChange: (val: string) => void
+  onSelectQuickTab: (status: string, aiStatus: string) => void
   onSearchSubmit: () => void
+  onResetFilters: () => void
   onPageChange: (page: number) => void
   onOpenDetail: (postId: number) => void
   onDelete: (postId: number, title: string) => void
@@ -34,13 +45,16 @@ export default function AdminPostsTab({
   roomHouseFilter,
   roomStatusFilter,
   roomAiStatusFilter,
+  quickCounts,
   currentPage,
   pageSize,
   onSearchChange,
   onHouseFilterChange,
   onStatusFilterChange,
   onAiStatusFilterChange,
+  onSelectQuickTab,
   onSearchSubmit,
+  onResetFilters,
   onPageChange,
   onOpenDetail,
   onDelete,
@@ -91,9 +105,81 @@ export default function AdminPostsTab({
     )
   }
 
+  const hasActiveFilters =
+    roomSearch.trim() !== '' ||
+    roomHouseFilter !== 'all' ||
+    roomStatusFilter !== 'all' ||
+    roomAiStatusFilter !== 'all'
+
+  const quickTabs = [
+    {
+      id: 'all',
+      label: 'Tất cả',
+      status: 'all',
+      ai: 'all',
+      count: quickCounts?.all,
+      active: roomStatusFilter === 'all' && roomAiStatusFilter === 'all',
+    },
+    {
+      id: 'pending',
+      label: 'Chờ duyệt',
+      status: 'pending_queue',
+      ai: 'all',
+      count: quickCounts?.pending,
+      dot: (quickCounts?.pending || 0) > 0 ? '#d97706' : undefined,
+      active: roomStatusFilter === 'pending_queue' && roomAiStatusFilter === 'all',
+    },
+    {
+      id: 'ai',
+      label: 'Cảnh báo AI',
+      status: 'all',
+      ai: 'pending_review',
+      count: quickCounts?.aiFlagged,
+      dot: (quickCounts?.aiFlagged || 0) > 0 ? '#dc2626' : undefined,
+      active: roomAiStatusFilter === 'pending_review',
+    },
+    {
+      id: 'approved',
+      label: 'Đã duyệt',
+      status: 'active',
+      ai: 'all',
+      count: quickCounts?.approved,
+      active: roomStatusFilter === 'active' && roomAiStatusFilter === 'all',
+    },
+    {
+      id: 'rejected',
+      label: 'Từ chối',
+      status: 'rejected',
+      ai: 'all',
+      count: quickCounts?.rejected,
+      active: roomStatusFilter === 'rejected' && roomAiStatusFilter === 'all',
+    },
+  ]
+
   return (
     <div className="admin-card">
-      <div className="admin-toolbar">
+      <div className="admin-quick-tabs" role="tablist" aria-label="Lọc nhanh bài đăng">
+        {quickTabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={tab.active}
+            className={`admin-quick-tab ${tab.active ? 'active' : ''}`}
+            onClick={() => onSelectQuickTab(tab.status, tab.ai)}
+          >
+            {tab.dot && !tab.active && (
+              <span className="admin-quick-tab-dot" style={{ background: tab.dot }} />
+            )}
+            <span>{tab.label}</span>
+            {tab.count !== undefined && (
+              <span className="admin-quick-tab-count">{tab.count}</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      <div className="admin-toolbar" style={{ marginBottom: '12px' }}>
         <div style={{ display: 'flex', gap: '8px', flex: '1 1 260px', minWidth: 0 }}>
           <input
             type="text"
@@ -155,13 +241,32 @@ export default function AdminPostsTab({
         </div>
       </div>
 
+      <div className="admin-result-bar">
+        <span>
+          Tổng số: <strong style={{ color: '#0f172a' }}>{sortedRooms.length}</strong> bài đăng
+        </span>
+        {hasActiveFilters && (
+          <button type="button" className="admin-filter-clear-btn" onClick={onResetFilters}>
+            Xóa bộ lọc
+          </button>
+        )}
+      </div>
+
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
-          Đang tải danh sách bài đăng...
-        </div>
+        <AdminTableSkeleton rows={5} cols={6} />
       ) : sortedRooms.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
-          Không có bài đăng nào phù hợp
+        <div style={{ textAlign: 'center', padding: '40px 20px', color: '#94a3b8' }}>
+          <div>Không có bài đăng nào phù hợp</div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="admin-filter-clear-btn"
+              onClick={onResetFilters}
+              style={{ marginTop: '12px' }}
+            >
+              Đặt lại bộ lọc
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -249,8 +354,12 @@ export default function AdminPostsTab({
                         </div>
                       </td>
                       <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
-                        <div style={{ fontWeight: '700', color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.landlord_name}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.landlord_phone || r.landlord_email || '—'}</div>
+                        <div title={r.landlord_name} style={{ fontWeight: '700', color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {r.landlord_name}
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {r.landlord_user_id ? `ID: #${r.landlord_user_id}` : r.landlord_id ? `ID: #${r.landlord_id}` : '—'}
+                        </div>
                       </td>
                       <td style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
                         <div style={{ fontWeight: '800', color: '#0f172a' }}>{formatVND(r.price)}</div>
@@ -294,7 +403,7 @@ export default function AdminPostsTab({
                           </button>
                           <button
                             type="button"
-                            className="admin-btn"
+                            className="admin-btn admin-btn-danger-hover"
                             disabled={actionLoadingId === r.id}
                             onClick={() => onDelete(r.id, r.title)}
                           >

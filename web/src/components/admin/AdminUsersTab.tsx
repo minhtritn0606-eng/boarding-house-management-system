@@ -1,4 +1,4 @@
-import { formatDateVN, getInitials, PaginationBar } from './AdminShared'
+import { AdminTableSkeleton, formatDateVN, getInitials, getRoleAvatarColors, PaginationBar } from './AdminShared'
 
 interface AdminUsersTabProps {
   usersList: any[]
@@ -14,6 +14,7 @@ interface AdminUsersTabProps {
   onRoleFilterChange: (val: string) => void
   onApprovalFilterChange: (val: string) => void
   onSearchSubmit: () => void
+  onResetFilters: () => void
   onPageChange: (page: number) => void
   onOpenDetail: (userId: number) => void
   onToggleLock: (userId: number, userName: string, isLocked: boolean) => void
@@ -34,16 +35,19 @@ export default function AdminUsersTab({
   onRoleFilterChange,
   onApprovalFilterChange,
   onSearchSubmit,
+  onResetFilters,
   onPageChange,
   onOpenDetail,
   onToggleLock,
   onDelete,
 }: AdminUsersTabProps) {
   const paginatedUsers = usersList.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const hasActiveFilters =
+    userSearch.trim() !== '' || userRoleFilter !== 'all' || userApprovalFilter !== 'all'
 
   return (
     <div className="admin-card">
-      <div className="admin-toolbar">
+      <div className="admin-toolbar" style={{ marginBottom: '12px' }}>
         <div style={{ display: 'flex', gap: '8px', flex: '1 1 260px', minWidth: 0 }}>
           <input
             type="text"
@@ -85,13 +89,32 @@ export default function AdminUsersTab({
         </div>
       </div>
 
+      <div className="admin-result-bar">
+        <span>
+          Tổng số: <strong style={{ color: '#0f172a' }}>{usersList.length}</strong> người dùng
+        </span>
+        {hasActiveFilters && (
+          <button type="button" className="admin-filter-clear-btn" onClick={onResetFilters}>
+            Xóa bộ lọc
+          </button>
+        )}
+      </div>
+
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
-          Đang tải danh sách người dùng...
-        </div>
+        <AdminTableSkeleton rows={5} cols={6} />
       ) : usersList.length === 0 ? (
-        <div style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>
-          Không tìm thấy người dùng phù hợp
+        <div style={{ textAlign: 'center', padding: '40px 20px', color: '#94a3b8' }}>
+          <div>Không tìm thấy người dùng phù hợp</div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="admin-filter-clear-btn"
+              onClick={onResetFilters}
+              style={{ marginTop: '12px' }}
+            >
+              Đặt lại bộ lọc
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -121,6 +144,7 @@ export default function AdminUsersTab({
               <tbody>
                 {paginatedUsers.map((u) => {
                   const isLocked = Number(u.is_locked) === 1
+                  const avatarTone = getRoleAvatarColors(u.role)
                   return (
                     <tr key={u.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '11px 12px' }}>
@@ -130,8 +154,9 @@ export default function AdminUsersTab({
                               width: '34px',
                               height: '34px',
                               borderRadius: '50%',
-                              background: '#2563eb',
-                              color: '#ffffff',
+                              background: avatarTone.bg,
+                              color: avatarTone.color,
+                              border: `1px solid ${avatarTone.border}`,
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -212,7 +237,7 @@ export default function AdminUsersTab({
                               </button>
                               <button
                                 type="button"
-                                className="admin-btn"
+                                className="admin-btn admin-btn-danger-hover"
                                 disabled={actionLoadingId === u.id || isSelf}
                                 title={isSelf ? 'Không thể tự xóa tài khoản đang đăng nhập' : undefined}
                                 onClick={() => onDelete(u.id, u.full_name)}

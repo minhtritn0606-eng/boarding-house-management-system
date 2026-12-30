@@ -175,9 +175,13 @@ export default function AdminOverviewTab({
             {postsByMonth.map((m) => {
               const barH = Math.max(6, Math.round((m.count / maxPostsMonth) * 64))
               return (
-                <div key={m.ym} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                <div key={m.ym} className="admin-chart-col">
+                  <span className="admin-chart-tooltip">
+                    {m.label}: {m.count} bài đăng
+                  </span>
                   <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1d4ed8', lineHeight: 1 }}>{m.count}</span>
                   <div
+                    className="admin-chart-bar"
                     style={{
                       width: '100%',
                       maxWidth: '34px',
@@ -207,9 +211,13 @@ export default function AdminOverviewTab({
             {usersByMonth.map((m) => {
               const barH = Math.max(6, Math.round((m.count / maxUsersMonth) * 64))
               return (
-                <div key={m.ym} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                <div key={m.ym} className="admin-chart-col">
+                  <span className="admin-chart-tooltip">
+                    {m.label}: {m.count} tài khoản mới
+                  </span>
                   <span style={{ fontSize: '0.72rem', fontWeight: '700', color: '#047857', lineHeight: 1 }}>{m.count}</span>
                   <div
+                    className="admin-chart-bar"
                     style={{
                       width: '100%',
                       maxWidth: '34px',
@@ -236,12 +244,12 @@ export default function AdminOverviewTab({
           {roomsByDistrict.length === 0 ? (
             <div style={{ fontSize: '0.8rem', color: '#94a3b8', padding: '12px 0' }}>Chưa có dữ liệu khu vực</div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
               {roomsByDistrict.map((d, idx) => {
                 const pct = d.count > 0 ? Math.max(6, Math.round((d.count / maxDistrict) * 100)) : 0
                 const barColor = districtColors[idx % districtColors.length]
                 return (
-                  <div key={d.district}>
+                  <div key={d.district} className="admin-bar-row" title={`${d.district}: ${d.count} bài đăng`}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', marginBottom: '2px' }}>
                       <span style={{ color: '#334155', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                         <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: barColor, flexShrink: 0 }} />
@@ -250,7 +258,7 @@ export default function AdminOverviewTab({
                       <strong style={{ color: d.count > 0 ? '#0f172a' : '#94a3b8' }}>{d.count} tin</strong>
                     </div>
                     <div style={{ width: '100%', height: '5px', background: '#f1f5f9', borderRadius: '999px', overflow: 'hidden' }}>
-                      <div style={{ width: `${pct}%`, height: '100%', background: barColor, borderRadius: '999px' }} />
+                      <div style={{ width: `${pct}%`, height: '100%', background: barColor, borderRadius: '999px', transition: 'width 0.35s ease' }} />
                     </div>
                   </div>
                 )
@@ -264,12 +272,12 @@ export default function AdminOverviewTab({
           <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '0.86rem', marginBottom: '10px' }}>
             Phân Bố Mức Giá Bài Đăng
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             {priceDistribution.map((b, idx) => {
               const pct = Math.round((b.count / maxPriceBucket) * 100)
               const tierColor = priceColors[idx % priceColors.length]
               return (
-                <div key={b.label}>
+                <div key={b.label} className="admin-bar-row" title={`${b.label}: ${b.count} bài đăng`}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: '3px' }}>
                     <span style={{ color: '#334155', fontWeight: '600', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                       <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: tierColor, flexShrink: 0 }} />
@@ -278,7 +286,7 @@ export default function AdminOverviewTab({
                     <strong style={{ color: '#0f172a' }}>{b.count} bài</strong>
                   </div>
                   <div style={{ width: '100%', height: '6px', background: '#f1f5f9', borderRadius: '999px', overflow: 'hidden' }}>
-                    <div style={{ width: `${pct}%`, height: '100%', background: tierColor, borderRadius: '999px' }} />
+                    <div style={{ width: `${pct}%`, height: '100%', background: tierColor, borderRadius: '999px', transition: 'width 0.35s ease' }} />
                   </div>
                 </div>
               )

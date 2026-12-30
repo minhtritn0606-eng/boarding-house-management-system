@@ -3,17 +3,31 @@ import { useNavigate, useParams } from 'react-router-dom'
 import flowsMarkdown from '../data/defenseDocs/HUONG_DAN_LUONG_CHUC_NANG_BAO_VE.md?raw'
 import aiModelsMarkdown from '../data/defenseDocs/MO_TA_CHI_TIET_CAC_MODEL_AI_BAO_VE.md?raw'
 import aiFilesMarkdown from '../data/defenseDocs/GIAI_THICH_FILE_TRAIN_VA_XU_LY_AI.md?raw'
+import {
+  ALL_FLOW_DIAGRAMS,
+  FlowDiagramCard,
+  getEmbeddedDiagramForMermaid,
+  type FlowDiagramSpec,
+} from '../components/DefenseFlowDiagrams'
 import '../styles/defenseDocs.css'
 
+type DocId = 'so-do' | 'luong' | 'ai-models' | 'ai-files'
+
 interface DocDefinition {
-  id: 'luong' | 'ai-models' | 'ai-files'
+  id: DocId
   shortTitle: string
   fullTitle: string
   aliases: string[]
-  content: string
+  content?: string
 }
 
 const DOCS: DocDefinition[] = [
+  {
+    id: 'so-do',
+    shortTitle: 'Sơ đồ luồng (10)',
+    fullTitle: '10 Sơ đồ trực quan các luồng hoạt động hệ thống',
+    aliases: ['so-do', 'sodo', 'diagrams', 'diagram'],
+  },
   {
     id: 'luong',
     shortTitle: 'Luồng chức năng',
@@ -54,14 +68,15 @@ type BlockNode =
   | { type: 'table'; headers: string[]; rows: string[][] }
 
 function slugifyHeading(raw: string, used: Map<string, number>): string {
-  const base = raw
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'muc'
+  const base =
+    raw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'muc'
   const count = used.get(base) || 0
   used.set(base, count + 1)
   return count === 0 ? base : `${base}-${count + 1}`
@@ -129,7 +144,6 @@ function parseMarkdownBlocks(markdown: string): { blocks: BlockNode[]; toc: TocI
       continue
     }
 
-    // Fenced code / mermaid block
     if (trimmed.startsWith('```')) {
       const lang = trimmed.slice(3).trim().toLowerCase()
       const codeLines: string[] = []
@@ -143,7 +157,6 @@ function parseMarkdownBlocks(markdown: string): { blocks: BlockNode[]; toc: TocI
       continue
     }
 
-    // Display math block $$...$$
     if (trimmed.startsWith('$$')) {
       let expr = trimmed.slice(2)
       if (expr.endsWith('$$') && expr.length >= 2) {
@@ -166,14 +179,12 @@ function parseMarkdownBlocks(markdown: string): { blocks: BlockNode[]; toc: TocI
       continue
     }
 
-    // Horizontal rule
     if (/^[-*_]{3,}$/.test(trimmed)) {
       blocks.push({ type: 'hr' })
       i += 1
       continue
     }
 
-    // Headings
     const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/)
     if (headingMatch) {
       const level = headingMatch[1].length as 1 | 2 | 3 | 4
@@ -187,7 +198,6 @@ function parseMarkdownBlocks(markdown: string): { blocks: BlockNode[]; toc: TocI
       continue
     }
 
-    // Table
     if (trimmed.startsWith('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
       const headers = parseTableRow(trimmed)
       i += 2
@@ -200,7 +210,6 @@ function parseMarkdownBlocks(markdown: string): { blocks: BlockNode[]; toc: TocI
       continue
     }
 
-    // Blockquote
     if (trimmed.startsWith('>')) {
       const quoteLines: string[] = []
       while (i < lines.length && lines[i].trim().startsWith('>')) {
@@ -211,7 +220,6 @@ function parseMarkdownBlocks(markdown: string): { blocks: BlockNode[]; toc: TocI
       continue
     }
 
-    // Unordered or Ordered list
     const ulMatch = line.match(/^\s*[-*]\s+(.+)$/)
     const olMatch = line.match(/^\s*\d+\.\s+(.+)$/)
     if (ulMatch || olMatch) {
@@ -225,7 +233,6 @@ function parseMarkdownBlocks(markdown: string): { blocks: BlockNode[]; toc: TocI
           i += 1
           continue
         }
-        // Indented continuation or nested bullet line
         if (/^\s{2,}\S/.test(cur) && items.length > 0) {
           items[items.length - 1] += `\n${cur.trim()}`
           i += 1
@@ -237,10 +244,10 @@ function parseMarkdownBlocks(markdown: string): { blocks: BlockNode[]; toc: TocI
       continue
     }
 
-    // Paragraph
     const paraLines: string[] = []
     while (i < lines.length) {
-      const curTrim = lines[i].trim()
+      const curRaw = lines[i]
+      const curTrim = curRaw.trim()
       if (
         !curTrim ||
         curTrim.startsWith('#') ||
@@ -249,15 +256,16 @@ function parseMarkdownBlocks(markdown: string): { blocks: BlockNode[]; toc: TocI
         curTrim.startsWith('>') ||
         /^[-*_]{3,}$/.test(curTrim) ||
         (curTrim.startsWith('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) ||
-        /^\s*[-*]\s+/.test(lines[i]) ||
-        /^\s*\d+\.\s+/.test(lines[i])
+        /^\s*[-*]\s+/.test(curRaw) ||
+        /^\s*\d+\.\s+/.test(curRaw)
       ) {
         break
       }
-      paraLines.push(curTrim)
+      const hasHardBreak = /\s{2,}$/.test(curRaw)
+      paraLines.push(hasHardBreak ? `${curTrim}<br />` : curTrim)
       i += 1
     }
-    blocks.push({ type: 'paragraph', text: paraLines.join(' ') })
+    blocks.push({ type: 'paragraph', text: paraLines.join(' ').replace(/<br \/>\s*/g, '<br />') })
   }
 
   return { blocks, toc }
@@ -289,8 +297,7 @@ function renderInline(text: string, query: string): ReactNode[] {
     if (segIdx > 0) {
       output.push(<br key={`br-${segIdx}`} />)
     }
-    const tokenRegex =
-      /(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\$[^$]+\$)/g
+    const tokenRegex = /(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\$[^$]+\$)/g
     let lastIndex = 0
     let match: RegExpExecArray | null
     let tokIdx = 0
@@ -362,63 +369,6 @@ function renderInline(text: string, query: string): ReactNode[] {
   return output
 }
 
-function renderMermaidAsSteps(code: string, query: string): ReactNode {
-  const nodeLabels = new Map<string, string>()
-  const edges: Array<{ from: string; label: string; to: string }> = []
-
-  for (const rawLine of code.split('\n')) {
-    const line = rawLine.trim()
-    if (!line || line.startsWith('flowchart') || line.startsWith('subgraph') || line === 'end') {
-      continue
-    }
-    const defRegex = /([A-Za-z0-9_]+)\s*(?:\[\("([^"]+)"\)\]|\[(?:"([^"]+)")\])/g
-    let dm: RegExpExecArray | null
-    while ((dm = defRegex.exec(line)) !== null) {
-      const id = dm[1]
-      const lbl = (dm[2] || dm[3] || '').replace(/\\n/g, ' · ')
-      if (lbl) nodeLabels.set(id, lbl)
-    }
-
-    const edgeMatch = line.match(
-      /([A-Za-z0-9_]+)(?:\[\("[^"]*"\)\]|\[[^\]]*\])?\s*(?:-->|-\.->)(?:\|"([^"]+)"\|)?\s*([A-Za-z0-9_]+)/
-    )
-    if (edgeMatch) {
-      edges.push({
-        from: edgeMatch[1],
-        label: (edgeMatch[2] || '').replace(/\\n/g, ' · '),
-        to: edgeMatch[3],
-      })
-    }
-  }
-
-  if (edges.length === 0) {
-    return <pre className="dd-pre">{code}</pre>
-  }
-
-  return (
-    <div className="dd-diagram">
-      <div className="dd-diagram-head">Sơ đồ luồng hoạt động</div>
-      <div className="dd-diagram-flow">
-        {edges.map((e, idx) => {
-          const fromLabel = nodeLabels.get(e.from) || e.from
-          const toLabel = nodeLabels.get(e.to) || e.to
-          return (
-            <div key={idx} className="dd-diagram-step">
-              <div>
-                <strong>{highlightText(fromLabel, query)}</strong>
-              </div>
-              <div className="dd-diagram-edge">
-                ↓ {e.label ? highlightText(e.label, query) : 'Chuyển tiếp tới'}
-              </div>
-              <div>{highlightText(toLabel, query)}</div>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
 function blockMatchesQuery(block: BlockNode, normalizedQuery: string): boolean {
   if (!normalizedQuery) return true
   const check = (s: string) => s.toLowerCase().includes(normalizedQuery)
@@ -439,6 +389,66 @@ function blockMatchesQuery(block: BlockNode, normalizedQuery: string): boolean {
     case 'hr':
       return false
   }
+}
+
+function diagramMatchesQuery(spec: FlowDiagramSpec, normalizedQuery: string): boolean {
+  if (!normalizedQuery) return true
+  const hay = [
+    spec.number,
+    spec.title,
+    spec.subtitle,
+    spec.takeaway,
+    ...spec.steps.flatMap((s) => {
+      if (s.kind === 'node') return [s.node.badge || '', s.node.title, s.node.detail || '']
+      if (s.kind === 'row') return s.nodes.flatMap((n) => [n.badge || '', n.title, n.detail || ''])
+      if (s.kind === 'arrow') return [s.label || '']
+      return [s.question, ...s.branches.flatMap((b) => [b.condition, b.title, b.detail])]
+    }),
+  ]
+    .join(' ')
+    .toLowerCase()
+  return hay.includes(normalizedQuery)
+}
+
+function renderQuoteLines(lines: string[], searchQuery: string): ReactNode {
+  const output: ReactNode[] = []
+  let i = 0
+  while (i < lines.length) {
+    const raw = lines[i].trim()
+    if (!raw) {
+      i += 1
+      continue
+    }
+    const ulMatch = raw.match(/^[-*]\s+(.+)$/)
+    const olMatch = raw.match(/^\d+\.\s+(.+)$/)
+    if (ulMatch || olMatch) {
+      const ordered = Boolean(olMatch)
+      const items: string[] = []
+      while (i < lines.length) {
+        const cur = lines[i].trim()
+        const m = ordered ? cur.match(/^\d+\.\s+(.+)$/) : cur.match(/^[-*]\s+(.+)$/)
+        if (!m) break
+        items.push(m[1].trim())
+        i += 1
+      }
+      const Tag = ordered ? 'ol' : 'ul'
+      output.push(
+        <Tag key={`ql-${i}`} className={ordered ? 'dd-ol' : 'dd-ul'}>
+          {items.map((it, idx) => (
+            <li key={idx}>{renderInline(it, searchQuery)}</li>
+          ))}
+        </Tag>
+      )
+      continue
+    }
+    output.push(
+      <p key={`qp-${i}`} className="dd-p">
+        {renderInline(raw, searchQuery)}
+      </p>
+    )
+    i += 1
+  }
+  return output
 }
 
 export default function DefenseDocsPage() {
@@ -494,13 +504,33 @@ export default function DefenseDocsPage() {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
-  const { blocks, toc } = useMemo(() => parseMarkdownBlocks(activeDoc.content), [activeDoc.content])
+  const isDiagramsTab = activeDoc.id === 'so-do'
+
+  const { blocks, toc } = useMemo(() => {
+    if (isDiagramsTab) {
+      return {
+        blocks: [] as BlockNode[],
+        toc: ALL_FLOW_DIAGRAMS.map((d) => ({
+          id: `diagram-${d.id}`,
+          level: 2 as const,
+          text: `${d.number}: ${d.title}`,
+        })),
+      }
+    }
+    return parseMarkdownBlocks(activeDoc.content || '')
+  }, [activeDoc, isDiagramsTab])
 
   const normalizedQuery = searchQuery.trim().toLowerCase()
+
   const visibleBlocks = useMemo(() => {
     if (!normalizedQuery) return blocks
     return blocks.filter((b) => blockMatchesQuery(b, normalizedQuery))
   }, [blocks, normalizedQuery])
+
+  const visibleDiagrams = useMemo(() => {
+    if (!normalizedQuery) return ALL_FLOW_DIAGRAMS
+    return ALL_FLOW_DIAGRAMS.filter((d) => diagramMatchesQuery(d, normalizedQuery))
+  }, [normalizedQuery])
 
   const jumpToHeading = (id: string) => {
     setTocMobileOpen(false)
@@ -511,7 +541,7 @@ export default function DefenseDocsPage() {
     }, 30)
   }
 
-  const handleSelectDoc = (docId: DocDefinition['id']) => {
+  const handleSelectDoc = (docId: DocId) => {
     setSearchQuery('')
     setTocMobileOpen(false)
     navigate(`/docs/${docId}`)
@@ -570,7 +600,7 @@ export default function DefenseDocsPage() {
             <input
               type="search"
               className="dd-search-input"
-              placeholder="Tìm nhanh trong tài liệu (VD: dHash, Hungarian, Logistic, 93,37%)..."
+              placeholder="Tìm nhanh (VD: dHash, Hungarian, VietQR, SSE, 93,37%)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -601,7 +631,7 @@ export default function DefenseDocsPage() {
           </ul>
         </aside>
 
-        <div>
+        <div className="dd-main-col">
           <div className="dd-toc-mobile">
             <button
               type="button"
@@ -629,167 +659,197 @@ export default function DefenseDocsPage() {
             )}
           </div>
 
-          <article className="dd-article" style={{ fontSize: `${fontSize}px` }}>
-            {normalizedQuery && (
-              <div className="dd-search-summary">
-                Tìm thấy {visibleBlocks.length} đoạn chứa từ khóa “{searchQuery.trim()}” trong {activeDoc.shortTitle}.
+          {isDiagramsTab ? (
+            <div style={{ fontSize: `${fontSize}px` }}>
+              <div className="dd-diagrams-intro">
+                <h1>10 Sơ Đồ Luồng Hoạt Động Toàn Hệ Thống</h1>
+                <p>
+                  Trình bày trực quan theo từng bước & nhánh rẽ điều kiện — nhìn nhanh để nắm chắc luồng
+                  trước khi trình bày trước Hội đồng.
+                </p>
+                <div className="dd-legend">
+                  <span className="dd-legend-chip dd-tone-client">Giao diện / Proxy</span>
+                  <span className="dd-legend-chip dd-tone-backend">Backend Node.js</span>
+                  <span className="dd-legend-chip dd-tone-ai">AI / OCR / NLP</span>
+                  <span className="dd-legend-chip dd-tone-db">CSDL MySQL</span>
+                  <span className="dd-legend-chip dd-tone-success">Hoàn tất / Duyệt</span>
+                  <span className="dd-legend-chip dd-tone-danger">Bảo vệ / Cảnh báo</span>
+                </div>
               </div>
-            )}
 
-            {visibleBlocks.length === 0 ? (
-              <p className="dd-p" style={{ color: 'var(--dd-muted)' }}>
-                Không tìm thấy nội dung phù hợp trong tài liệu này. Hãy thử chuyển sang 2 tab còn lại ở phía trên.
-              </p>
-            ) : (
-              visibleBlocks.map((block, idx) => {
-                if (block.type === 'heading') {
-                  if (block.level === 1) {
+              {normalizedQuery && (
+                <div className="dd-search-summary">
+                  Tìm thấy {visibleDiagrams.length} / {ALL_FLOW_DIAGRAMS.length} sơ đồ khớp từ khóa “
+                  {searchQuery.trim()}”.
+                </div>
+              )}
+
+              {visibleDiagrams.length === 0 ? (
+                <div className="dd-article">
+                  <p className="dd-p" style={{ color: 'var(--dd-muted)' }}>
+                    Không tìm thấy sơ đồ nào khớp từ khóa này. Bạn có thể chuyển sang các tab tài liệu chi
+                    tiết ở trên.
+                  </p>
+                </div>
+              ) : (
+                <div className="dd-diagrams-stack">
+                  {visibleDiagrams.map((spec) => (
+                    <FlowDiagramCard key={spec.id} spec={spec} />
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <article className="dd-article" style={{ fontSize: `${fontSize}px` }}>
+              {normalizedQuery && (
+                <div className="dd-search-summary">
+                  Tìm thấy {visibleBlocks.length} đoạn chứa từ khóa “{searchQuery.trim()}” trong{' '}
+                  {activeDoc.shortTitle}.
+                </div>
+              )}
+
+              {visibleBlocks.length === 0 ? (
+                <p className="dd-p" style={{ color: 'var(--dd-muted)' }}>
+                  Không tìm thấy nội dung phù hợp trong tài liệu này. Hãy thử chuyển sang tab khác ở phía
+                  trên.
+                </p>
+              ) : (
+                visibleBlocks.map((block, idx) => {
+                  if (block.type === 'heading') {
+                    if (block.level === 1) {
+                      return (
+                        <h1 key={idx} id={block.id} className="dd-h1">
+                          {renderInline(block.text, searchQuery)}
+                        </h1>
+                      )
+                    }
+                    if (block.level === 2) {
+                      return (
+                        <h2 key={idx} id={block.id} className="dd-h2">
+                          {renderInline(block.text, searchQuery)}
+                        </h2>
+                      )
+                    }
+                    if (block.level === 3) {
+                      return (
+                        <h3 key={idx} id={block.id} className="dd-h3">
+                          {renderInline(block.text, searchQuery)}
+                        </h3>
+                      )
+                    }
                     return (
-                      <h1 key={idx} id={block.id} className="dd-h1">
+                      <h4 key={idx} id={block.id} className="dd-h4">
                         {renderInline(block.text, searchQuery)}
-                      </h1>
+                      </h4>
                     )
                   }
-                  if (block.level === 2) {
+
+                  if (block.type === 'paragraph') {
                     return (
-                      <h2 key={idx} id={block.id} className="dd-h2">
+                      <p key={idx} className="dd-p">
                         {renderInline(block.text, searchQuery)}
-                      </h2>
+                      </p>
                     )
                   }
-                  if (block.level === 3) {
+
+                  if (block.type === 'hr') {
+                    return <hr key={idx} className="dd-hr" />
+                  }
+
+                  if (block.type === 'math') {
                     return (
-                      <h3 key={idx} id={block.id} className="dd-h3">
-                        {renderInline(block.text, searchQuery)}
-                      </h3>
+                      <div key={idx} className="dd-math-block">
+                        {highlightText(formatMathUnicode(block.expr), searchQuery)}
+                      </div>
                     )
                   }
-                  return (
-                    <h4 key={idx} id={block.id} className="dd-h4">
-                      {renderInline(block.text, searchQuery)}
-                    </h4>
-                  )
-                }
 
-                if (block.type === 'paragraph') {
-                  return (
-                    <p key={idx} className="dd-p">
-                      {renderInline(block.text, searchQuery)}
-                    </p>
-                  )
-                }
-
-                if (block.type === 'hr') {
-                  return <hr key={idx} className="dd-hr" />
-                }
-
-                if (block.type === 'math') {
-                  return (
-                    <div key={idx} className="dd-math-block">
-                      {highlightText(formatMathUnicode(block.expr), searchQuery)}
-                    </div>
-                  )
-                }
-
-                if (block.type === 'code') {
-                  if (block.lang === 'mermaid') {
-                    return <Fragment key={idx}>{renderMermaidAsSteps(block.code, searchQuery)}</Fragment>
+                  if (block.type === 'code') {
+                    if (block.lang === 'mermaid') {
+                      const matchedDiagram = getEmbeddedDiagramForMermaid(block.code)
+                      if (matchedDiagram) {
+                        return <FlowDiagramCard key={idx} spec={matchedDiagram} />
+                      }
+                    }
+                    return (
+                      <pre key={idx} className="dd-pre">
+                        {highlightText(block.code, searchQuery)}
+                      </pre>
+                    )
                   }
-                  return (
-                    <pre key={idx} className="dd-pre">
-                      {highlightText(block.code, searchQuery)}
-                    </pre>
-                  )
-                }
 
-                if (block.type === 'quote') {
-                  const nested = parseMarkdownBlocks(block.lines.join('\n')).blocks
-                  return (
-                    <blockquote key={idx} className="dd-quote">
-                      {nested.map((nb, nIdx) => {
-                        if (nb.type === 'list') {
-                          const Tag = nb.ordered ? 'ol' : 'ul'
+                  if (block.type === 'quote') {
+                    return (
+                      <blockquote key={idx} className="dd-quote">
+                        {renderQuoteLines(block.lines, searchQuery)}
+                      </blockquote>
+                    )
+                  }
+
+                  if (block.type === 'list') {
+                    const Tag = block.ordered ? 'ol' : 'ul'
+                    return (
+                      <Tag key={idx} className={block.ordered ? 'dd-ol' : 'dd-ul'}>
+                        {block.items.map((item, itIdx) => {
+                          const subLines = item.split('\n')
                           return (
-                            <Tag key={nIdx} className={nb.ordered ? 'dd-ol' : 'dd-ul'}>
-                              {nb.items.map((it, itIdx) => (
-                                <li key={itIdx}>{renderInline(it, searchQuery)}</li>
-                              ))}
-                            </Tag>
+                            <li key={itIdx}>
+                              {renderInline(subLines[0], searchQuery)}
+                              {subLines.length > 1 && (
+                                <ul className="dd-ul">
+                                  {subLines.slice(1).map((sub, sIdx) => (
+                                    <li key={sIdx}>
+                                      {renderInline(
+                                        sub.replace(/^[-*]\s+/, '').replace(/^\d+\.\s+/, ''),
+                                        searchQuery
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </li>
                           )
-                        }
-                        if (nb.type === 'paragraph') {
-                          return (
-                            <p key={nIdx} className="dd-p">
-                              {renderInline(nb.text, searchQuery)}
-                            </p>
-                          )
-                        }
-                        return null
-                      })}
-                    </blockquote>
-                  )
-                }
+                        })}
+                      </Tag>
+                    )
+                  }
 
-                if (block.type === 'list') {
-                  const Tag = block.ordered ? 'ol' : 'ul'
-                  return (
-                    <Tag key={idx} className={block.ordered ? 'dd-ol' : 'dd-ul'}>
-                      {block.items.map((item, itIdx) => {
-                        const subLines = item.split('\n')
-                        return (
-                          <li key={itIdx}>
-                            {renderInline(subLines[0], searchQuery)}
-                            {subLines.length > 1 && (
-                              <ul className="dd-ul">
-                                {subLines.slice(1).map((sub, sIdx) => (
-                                  <li key={sIdx}>
-                                    {renderInline(sub.replace(/^[-*]\s+/, '').replace(/^\d+\.\s+/, ''), searchQuery)}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </li>
-                        )
-                      })}
-                    </Tag>
-                  )
-                }
-
-                if (block.type === 'table') {
-                  return (
-                    <div key={idx} className="dd-table-wrap">
-                      <table className="dd-table">
-                        <thead>
-                          <tr>
-                            {block.headers.map((h, hIdx) => (
-                              <th key={hIdx}>{renderInline(h, searchQuery)}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {block.rows.map((row, rIdx) => (
-                            <tr key={rIdx}>
-                              {block.headers.map((_, cIdx) => (
-                                <td key={cIdx}>{renderInline(row[cIdx] || '', searchQuery)}</td>
+                  if (block.type === 'table') {
+                    return (
+                      <div key={idx} className="dd-table-wrap">
+                        <table className="dd-table">
+                          <thead>
+                            <tr>
+                              {block.headers.map((h, hIdx) => (
+                                <th key={hIdx}>{renderInline(h, searchQuery)}</th>
                               ))}
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )
-                }
+                          </thead>
+                          <tbody>
+                            {block.rows.map((row, rIdx) => (
+                              <tr key={rIdx}>
+                                {block.headers.map((_, cIdx) => (
+                                  <td key={cIdx}>{renderInline(row[cIdx] || '', searchQuery)}</td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )
+                  }
 
-                return null
-              })
-            )}
-          </article>
+                  return null
+                })
+              )}
+            </article>
+          )}
         </div>
       </main>
 
       <footer className="dd-footer">
-        Đường dẫn nhanh: <strong>/docs/luong</strong> · <strong>/docs/ai-models</strong> ·{' '}
-        <strong>/docs/ai-files</strong>
+        Đường dẫn nhanh: <strong>/docs/so-do</strong> · <strong>/docs/luong</strong> ·{' '}
+        <strong>/docs/ai-models</strong> · <strong>/docs/ai-files</strong>
       </footer>
 
       {showTopBtn && (

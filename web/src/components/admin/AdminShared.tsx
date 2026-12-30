@@ -12,6 +12,66 @@ export function getInitials(name?: string): string {
   return clean.slice(0, 2).toUpperCase()
 }
 
+export function getRoleAvatarColors(role?: string): { bg: string; color: string; border: string } {
+  if (role === 'admin') {
+    return { bg: '#0f172a', color: '#ffffff', border: '#0f172a' }
+  }
+  if (role === 'landlord') {
+    return { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' }
+  }
+  return { bg: '#f1f5f9', color: '#334155', border: '#e2e8f0' }
+}
+
+export function AdminTableSkeleton({
+  rows = 5,
+  cols = 5,
+}: {
+  rows?: number
+  cols?: number
+}) {
+  const gridTemplateColumns =
+    cols === 6
+      ? '2fr 1.5fr 1fr 1fr 1fr 1.2fr'
+      : cols === 5
+      ? '2.2fr 1.4fr 1.1fr 1.1fr 1fr'
+      : `repeat(${cols}, minmax(0, 1fr))`
+
+  return (
+    <div className="admin-skeleton-wrap" aria-busy="true" aria-label="Đang tải dữ liệu">
+      <div className="admin-skeleton-header" style={{ gridTemplateColumns }}>
+        {Array.from({ length: cols }).map((_, i) => (
+          <div
+            key={i}
+            className="admin-skeleton-block"
+            style={{ width: i === 0 ? '55%' : '70%', height: '10px' }}
+          />
+        ))}
+      </div>
+      {Array.from({ length: rows }).map((_, rIdx) => (
+        <div key={rIdx} className="admin-skeleton-row" style={{ gridTemplateColumns }}>
+          {Array.from({ length: cols }).map((_, cIdx) => (
+            <div key={cIdx} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div
+                className="admin-skeleton-block"
+                style={{
+                  width: cIdx === 0 ? '78%' : cIdx === cols - 1 ? '62%' : '82%',
+                  marginLeft: cIdx === cols - 1 ? 'auto' : undefined,
+                }}
+              />
+              {cIdx <= 1 && (
+                <div
+                  className="admin-skeleton-block"
+                  style={{ width: cIdx === 0 ? '52%' : '58%', height: '9px', opacity: 0.7 }}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function formatDateTimeVN(value?: string | null): string {
   if (!value) return '—'
   const d = new Date(value)

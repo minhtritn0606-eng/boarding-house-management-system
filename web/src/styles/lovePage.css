@@ -1,0 +1,822 @@
+/* ============================================================================
+   STANDALONE ROMANTIC PAGE (/love)
+   Isolated styles — velvety twilight rose + living particle heart + mobile-first
+   ============================================================================ */
+
+.lv-root {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  overflow-x: clip;
+  background:
+    radial-gradient(circle at 20% 18%, rgba(244, 63, 94, 0.22), transparent 46%),
+    radial-gradient(circle at 82% 28%, rgba(236, 72, 153, 0.18), transparent 48%),
+    radial-gradient(circle at 50% 88%, rgba(251, 113, 133, 0.16), transparent 52%),
+    linear-gradient(165deg, #120512 0%, #1f081b 45%, #160618 100%);
+  color: #fff1f2;
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.lv-root *,
+.lv-root *::before,
+.lv-root *::after {
+  box-sizing: border-box;
+}
+
+/* Fullscreen ambient particle canvas */
+.lv-ambient-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Floating tap burst hearts layer */
+.lv-burst-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 40;
+}
+
+.lv-burst-heart {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: lv-burst-fly var(--dur, 1150ms) cubic-bezier(0.2, 0.75, 0.3, 1) forwards;
+  filter: drop-shadow(0 0 8px rgba(251, 113, 133, 0.65));
+}
+
+@keyframes lv-burst-fly {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(0px, 0px) scale(0.35) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, -120px)) scale(var(--sc, 1.15)) rotate(var(--rot, 16deg));
+  }
+}
+
+/* Top floating audio toggle */
+.lv-topbar {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lv-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(253, 164, 175, 0.32);
+  background: rgba(28, 10, 26, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #ffe4e6;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.2s ease, background-color 0.2s ease;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.lv-audio-btn:hover {
+  border-color: rgba(251, 113, 133, 0.65);
+  background: rgba(45, 14, 38, 0.85);
+}
+
+.lv-audio-btn:active {
+  transform: scale(0.95);
+}
+
+.lv-audio-waves {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.lv-audio-waves span {
+  width: 2.5px;
+  height: 4px;
+  border-radius: 2px;
+  background: #fda4af;
+  transition: height 0.2s ease;
+}
+
+.lv-audio-btn.playing .lv-audio-waves span {
+  animation: lv-wave 0.9s ease-in-out infinite;
+}
+
+.lv-audio-btn.playing .lv-audio-waves span:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.lv-audio-btn.playing .lv-audio-waves span:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes lv-wave {
+  0%, 100% { height: 4px; }
+  50% { height: 12px; }
+}
+
+/* ============================================================================
+   SCENE 1: OPENING WAX-SEALED ENVELOPE GATE
+   ============================================================================ */
+
+.lv-gate {
+  position: relative;
+  z-index: 10;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px;
+  text-align: center;
+}
+
+.lv-gate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(251, 113, 133, 0.14);
+  border: 1px solid rgba(253, 164, 175, 0.32);
+  color: #fecdd3;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-bottom: 22px;
+  animation: lv-fade-up 0.7s ease both;
+}
+
+.lv-gate-title {
+  margin: 0 0 10px;
+  font-size: clamp(1.65rem, 6vw, 2.35rem);
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  background: linear-gradient(135deg, #ffffff 0%, #fecdd3 55%, #fda4af 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: lv-fade-up 0.8s 0.08s ease both;
+}
+
+.lv-gate-sub {
+  margin: 0 0 34px;
+  max-width: 380px;
+  font-size: 0.93rem;
+  line-height: 1.6;
+  color: rgba(255, 228, 230, 0.78);
+  animation: lv-fade-up 0.85s 0.15s ease both;
+}
+
+/* Interactive Envelope */
+.lv-envelope-btn {
+  position: relative;
+  width: min(300px, 84vw);
+  height: 196px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  perspective: 900px;
+  animation: lv-float 3.4s ease-in-out infinite;
+}
+
+.lv-envelope-glow {
+  position: absolute;
+  inset: -18px;
+  border-radius: 28px;
+  background: radial-gradient(circle, rgba(244, 63, 94, 0.36) 0%, rgba(244, 63, 94, 0) 70%);
+  filter: blur(12px);
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.lv-envelope-body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  background: linear-gradient(160deg, #fff5f7 0%, #ffe4e6 100%);
+  border: 1.5px solid rgba(253, 164, 175, 0.65);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.45),
+    0 0 32px rgba(244, 63, 94, 0.25);
+  overflow: hidden;
+}
+
+.lv-envelope-paper {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  height: 145px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #fecdd3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 2;
+}
+
+.lv-envelope-btn.opening .lv-envelope-paper {
+  transform: translateY(-64px);
+}
+
+.lv-envelope-paper-line {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #9f1239;
+}
+
+.lv-envelope-paper-sub {
+  font-size: 0.72rem;
+  color: #be123c;
+  opacity: 0.75;
+  margin-top: 4px;
+}
+
+/* Front triangular pocket folds */
+.lv-envelope-pocket {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.lv-envelope-pocket::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, #fecdd3 0%, #ffe4e6 55%, #fda4af 100%);
+  clip-path: polygon(0 0, 50% 56%, 100% 0, 100% 100%, 0 100%);
+}
+
+.lv-envelope-pocket::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #fff1f2 0%, #fecdd3 100%);
+  clip-path: polygon(0 100%, 50% 48%, 100% 100%);
+}
+
+/* Top triangular flap */
+.lv-envelope-flap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 112px;
+  background: linear-gradient(180deg, #fda4af 0%, #fb7185 100%);
+  clip-path: polygon(0 0, 100% 0, 50% 94%);
+  transform-origin: top center;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 4;
+}
+
+.lv-envelope-btn.opening .lv-envelope-flap {
+  transform: rotateX(175deg);
+  z-index: 1;
+}
+
+/* Wax heart seal */
+.lv-wax-seal {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #fb7185 0%, #e11d48 58%, #9f1239 100%);
+  border: 2px solid rgba(255, 228, 230, 0.55);
+  box-shadow:
+    0 8px 22px rgba(159, 18, 57, 0.55),
+    0 0 0 6px rgba(244, 63, 94, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+  animation: lv-heartbeat 1.55s ease-in-out infinite;
+  transition: transform 0.35s ease, opacity 0.35s ease;
+}
+
+.lv-envelope-btn.opening .lv-wax-seal {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(1.45);
+}
+
+.lv-gate-hint {
+  margin-top: 26px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #fda4af;
+  letter-spacing: 0.02em;
+  animation: lv-pulse-soft 2s ease-in-out infinite;
+}
+
+/* ============================================================================
+   SCENE 2+: MAIN ROMANTIC EXPERIENCE
+   ============================================================================ */
+
+.lv-main {
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 58px 18px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  animation: lv-fade-up 0.75s ease both;
+}
+
+/* Hero with Living Particle Heart Canvas */
+.lv-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: 4px;
+}
+
+.lv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.16);
+  border: 1px solid rgba(253, 164, 175, 0.35);
+  color: #fecdd3;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.lv-heart-stage {
+  position: relative;
+  width: min(320px, 86vw);
+  height: min(290px, 78vw);
+  margin: 6px auto 2px;
+  cursor: pointer;
+}
+
+.lv-heart-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.lv-heart-center-tag {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -56%);
+  pointer-events: none;
+  text-align: center;
+}
+
+.lv-heart-center-name {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 2px 16px rgba(244, 63, 94, 0.9);
+  letter-spacing: 0.02em;
+}
+
+.lv-heart-center-sub {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #fecdd3;
+  opacity: 0.9;
+  margin-top: 2px;
+}
+
+.lv-hero-title {
+  margin: 4px 0 10px;
+  font-size: clamp(1.6rem, 6vw, 2.35rem);
+  font-weight: 800;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  background: linear-gradient(135deg, #ffffff 10%, #fecdd3 55%, #fda4af 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lv-hero-quote {
+  margin: 0;
+  max-width: 500px;
+  font-size: 0.95rem;
+  line-height: 1.65;
+  color: rgba(255, 228, 230, 0.84);
+}
+
+.lv-tap-tip {
+  margin-top: 12px;
+  font-size: 0.76rem;
+  color: rgba(253, 164, 175, 0.75);
+}
+
+/* Glass Card Base */
+.lv-card {
+  position: relative;
+  border-radius: 22px;
+  padding: 24px 20px;
+  background: linear-gradient(155deg, rgba(44, 14, 38, 0.72) 0%, rgba(26, 8, 24, 0.82) 100%);
+  border: 1px solid rgba(253, 164, 175, 0.22);
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.lv-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.lv-card-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #fff1f2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lv-card-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.16);
+  border: 1px solid rgba(253, 164, 175, 0.28);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+/* Optional Together Counter */
+.lv-counter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lv-counter-box {
+  background: rgba(255, 241, 242, 0.05);
+  border: 1px solid rgba(253, 164, 175, 0.18);
+  border-radius: 14px;
+  padding: 12px 6px;
+  text-align: center;
+}
+
+.lv-counter-num {
+  font-size: clamp(1.25rem, 5vw, 1.6rem);
+  font-weight: 800;
+  color: #fda4af;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lv-counter-label {
+  font-size: 0.7rem;
+  color: rgba(255, 228, 230, 0.72);
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+/* Love Letter */
+.lv-letter-body {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  font-size: 0.96rem;
+  line-height: 1.75;
+  color: rgba(255, 241, 242, 0.92);
+  user-select: text;
+}
+
+.lv-letter-para {
+  margin: 0;
+}
+
+.lv-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  background: #fb7185;
+  margin-left: 3px;
+  vertical-align: -2px;
+  animation: lv-blink 0.85s steps(1) infinite;
+}
+
+.lv-letter-sign {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(253, 164, 175, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lv-sign-text {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #fecdd3;
+  font-style: italic;
+}
+
+.lv-ghost-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(253, 164, 175, 0.28);
+  color: #fecdd3;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.lv-ghost-btn:hover {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: rgba(251, 113, 133, 0.6);
+}
+
+/* Love Jar / Interactive Reasons */
+.lv-jar-note {
+  min-height: 112px;
+  border-radius: 16px;
+  padding: 18px 18px;
+  background: linear-gradient(145deg, rgba(244, 63, 94, 0.16) 0%, rgba(236, 72, 153, 0.08) 100%);
+  border: 1px solid rgba(253, 164, 175, 0.3);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  animation: lv-pop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lv-jar-index {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+.lv-jar-text {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.6;
+  font-weight: 600;
+  color: #fff1f2;
+}
+
+.lv-jar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lv-jar-all {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lv-jar-mini {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(253, 164, 175, 0.16);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.81rem;
+  line-height: 1.5;
+  color: rgba(255, 241, 242, 0.88);
+}
+
+/* Primary Glowing Rose Button */
+.lv-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #fb7185 0%, #e11d48 100%);
+  color: #ffffff;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow:
+    0 10px 26px rgba(225, 29, 72, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.lv-primary-btn:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 14px 32px rgba(225, 29, 72, 0.55);
+}
+
+.lv-primary-btn:active {
+  transform: scale(0.95);
+}
+
+/* Send Hug / Heart Shower Section */
+.lv-hug-box {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.lv-hug-reply {
+  min-height: 24px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #fde68a;
+  animation: lv-pop 0.3s ease;
+}
+
+.lv-hug-count {
+  font-size: 0.8rem;
+  color: rgba(255, 228, 230, 0.72);
+}
+
+.lv-hug-count strong {
+  color: #fda4af;
+}
+
+/* Playful Promise Question Card */
+.lv-promise-box {
+  text-align: center;
+}
+
+.lv-promise-q {
+  margin: 0 0 16px;
+  font-size: 1.04rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #fff1f2;
+}
+
+.lv-promise-btns {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-height: 54px;
+}
+
+.lv-dodge-btn {
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(253, 164, 175, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 228, 230, 0.8);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.lv-promise-accepted {
+  padding: 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.24) 0%, rgba(251, 191, 36, 0.14) 100%);
+  border: 1px solid rgba(253, 164, 175, 0.45);
+  animation: lv-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lv-promise-accepted h4 {
+  margin: 0 0 6px;
+  font-size: 1.02rem;
+  color: #fde68a;
+}
+
+.lv-promise-accepted p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: #fff1f2;
+}
+
+/* Footer */
+.lv-footer {
+  text-align: center;
+  padding-top: 6px;
+  font-size: 0.78rem;
+  color: rgba(253, 164, 175, 0.62);
+}
+
+/* Keyframes */
+@keyframes lv-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+
+@keyframes lv-heartbeat {
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  14% { transform: translate(-50%, -50%) scale(1.12); }
+  28% { transform: translate(-50%, -50%) scale(1); }
+  42% { transform: translate(-50%, -50%) scale(1.08); }
+  62% { transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes lv-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lv-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lv-pulse-soft {
+  0%, 100% { opacity: 0.68; }
+  50% { opacity: 1; }
+}
+
+@keyframes lv-blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
+}
+
+@media (max-width: 560px) {
+  .lv-main {
+    padding: 54px 14px 68px;
+    gap: 18px;
+  }
+
+  .lv-card {
+    padding: 20px 16px;
+    border-radius: 18px;
+  }
+
+  .lv-jar-all {
+    grid-template-columns: 1fr;
+  }
+}

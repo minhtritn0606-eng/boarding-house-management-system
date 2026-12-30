@@ -2,7 +2,12 @@ const { getPool } = require('../config/database');
 const { ensureAdminSystemTables, logAdminAction } = require('../models/adminSystemModel');
 const { createNotification, getLandlordUserIdByPostId } = require('../models/notificationModel');
 const { emitToUser } = require('../services/realtimeService');
-const { computeImageHash } = require('../utils/imageHash');
+const {
+  DHASH_MAX_HAMMING_DISTANCE,
+  computeImageHash,
+  computePerceptualHash,
+  findPerceptualMatches,
+} = require('../utils/imageHash');
 const { ensureLandlordRecord } = require('../utils/userResolver');
 
 const AI_SERVICE_URL = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
@@ -154,13 +159,13 @@ async function getAdminAnalytics(req, res) {
       postStatusBreakdown: statusRows[0] || {},
       aiModelInfo: {
         version: 'RuleEngine-v5.0',
-        moderationMode: 'Bộ luật đa tầng (DB Heuristic + Regex + SHA-256)',
+        moderationMode: 'Bộ luật đa tầng (DB Heuristic + Regex + SHA-256 & Perceptual dHash)',
         chatbotModel: 'SelfTrained-NLP-v2.0 (Logistic Regression · Word+Char TF-IDF · 9 ý định)',
         meterOcrModel: liveMeterOcrModel,
         aiServiceOnline: aiHealth.online,
         meterOcrStatus: aiHealth.meterOcr,
         checks: [
-          'Kiểm tra trùng lặp ảnh theo nội dung (SHA-256 image_hash + URL)',
+          'Kiểm tra trùng lặp ảnh 2 lớp: tuyệt đối (SHA-256 + URL) và thị giác (Perceptual dHash 64-bit, Hamming ≤ 8)',
           'Phân tích giá thuê bất thường so với mặt bằng quận/huyện Đà Nẵng',
           'Phát hiện trùng địa chỉ giữa các tài khoản khác nhau',
           'Chống spam tần suất (10 phút) & trùng nội dung > 85% trong 24 giờ (Sørensen–Dice)',
@@ -519,7 +524,7 @@ async function getPostDetailAdmin(req, res) {
       }
     } catch {}
 
-    // 2. Kiểm tra ảnh trùng lặp với các bài đăng khác (SHA-256 image_hash + URL)
+    // 2. Kiểm tra ảnh trùng lặp 2 lớp với các bài đăng khác (SHA-256/URL + Perceptual dHash 64-bit)
     let duplicateImages = [];
     if (images.length > 0) {
       const imageHashes = Array.from(new Set(images.map(computeImageHash).filter(Boolean)));
@@ -537,7 +542,12 @@ async function getPostDetailAdmin(req, res) {
              LIMIT 5`,
             [...imageHashes, ...images, postId]
           );
-          duplicateImages = dupRows;
+          duplicateImages = dupRows.map((r) => ({
+            ...r,
+            match_type: 'exact',
+            similarity_percent: 100,
+            hamming_distance: 0,
+          }));
         } else {
           const [dupRows] = await pool.query(
             `SELECT p.id AS post_id, p.title, pi.image_url, COALESCE(p.contact_name, u.full_name) AS poster_name
@@ -549,7 +559,12 @@ async function getPostDetailAdmin(req, res) {
              LIMIT 5`,
             [...images, postId]
           );
-          duplicateImages = dupRows;
+          duplicateImages = dupRows.map((r) => ({
+            ...r,
+            match_type: 'exact',
+            similarity_percent: 100,
+            hamming_distance: 0,
+          }));
         }
       } catch {
         try {
@@ -563,7 +578,48 @@ async function getPostDetailAdmin(req, res) {
              LIMIT 5`,
             [...images, postId]
           );
-          duplicateImages = dupRows;
+          duplicateImages = dupRows.map((r) => ({
+            ...r,
+            match_type: 'exact',
+            similarity_percent: 100,
+            hamming_distance: 0,
+          }));
+        } catch {}
+      }
+
+      // Lớp 2: Bổ sung các bài trùng ảnh thị giác (Perceptual dHash) chưa có trong danh sách trùng tuyệt đối
+      if (duplicateImages.length < 5) {
+        try {
+          const computedDhashes = await Promise.all(images.map((img) => computePerceptualHash(img)));
+          const imageDhashes = Array.from(new Set(computedDhashes.filter(Boolean)));
+          if (imageDhashes.length > 0) {
+            const [candidateRows] = await pool.query(
+              `SELECT p.id AS post_id, p.title, pi.image_dhash, COALESCE(p.contact_name, u.full_name) AS poster_name
+               FROM post_images pi
+               JOIN posts p ON pi.post_id = p.id
+               LEFT JOIN landlords l ON p.landlord_id = l.id
+               LEFT JOIN users u ON l.user_id = u.id
+               WHERE pi.image_dhash IS NOT NULL AND p.id != ?`,
+              [postId]
+            );
+            const seenPostIds = new Set(duplicateImages.map((d) => String(d.post_id)));
+            const perceptualMatches = findPerceptualMatches(
+              imageDhashes,
+              candidateRows.filter((r) => !seenPostIds.has(String(r.post_id))),
+              DHASH_MAX_HAMMING_DISTANCE,
+              5 - duplicateImages.length
+            );
+            for (const m of perceptualMatches) {
+              duplicateImages.push({
+                post_id: m.row.post_id,
+                title: m.row.title,
+                poster_name: m.row.poster_name,
+                match_type: 'perceptual',
+                similarity_percent: m.similarityPercent,
+                hamming_distance: m.distance,
+              });
+            }
+          }
         } catch {}
       }
     }
@@ -600,7 +656,7 @@ async function getPostDetailAdmin(req, res) {
         flags: parsedFlags,
         priceAnalysis,
         duplicateImages,
-        modelVersion: 'RuleEngine-v5.0 (DB Heuristic + SHA-256 + Rate-Limit + Quality + Regex)',
+        modelVersion: 'RuleEngine-v5.0 (DB Heuristic + SHA-256 & Perceptual dHash + Rate-Limit + Quality + Regex)',
       },
       moderationHistory: history,
     });

@@ -39,6 +39,27 @@ export default function AdminDashboardPage() {
   const { user, isAuthenticated, logout } = useAuth()
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<TabType>('overview')
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMobileMenuOpen(false)
+    }
+    const onResize = () => {
+      if (window.innerWidth > 960) setIsMobileMenuOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [])
+
+  const handleSelectTab = (tab: TabType) => {
+    setActiveTab(tab)
+    setIsMobileMenuOpen(false)
+  }
 
   // Data states
   const [stats, setStats] = useState<AdminStats | null>(null)
@@ -363,16 +384,33 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* ================= FIXED LEFT SIDEBAR ================= */}
-      <aside className="admin-sidebar">
+      {/* Backdrop đóng menu khi mở trên điện thoại */}
+      <div
+        className={`admin-sidebar-backdrop ${isMobileMenuOpen ? 'open' : ''}`}
+        onClick={() => setIsMobileMenuOpen(false)}
+        aria-hidden="true"
+      />
+
+      {/* ================= FIXED LEFT SIDEBAR / MOBILE DRAWER ================= */}
+      <aside className={`admin-sidebar ${isMobileMenuOpen ? 'open' : ''}`}>
         <div>
           <div className="admin-sidebar-brand">
-            <div style={{ fontWeight: '800', fontSize: '1.05rem', letterSpacing: '0.04em', color: '#ffffff' }}>
-              ADMIN PORTAL
+            <div>
+              <div style={{ fontWeight: '800', fontSize: '1.05rem', letterSpacing: '0.04em', color: '#ffffff' }}>
+                ADMIN PORTAL
+              </div>
+              <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '3px', whiteSpace: 'nowrap' }}>
+                Quản trị hệ thống Đà Nẵng
+              </div>
             </div>
-            <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: '3px', whiteSpace: 'nowrap' }}>
-              Quản trị hệ thống Đà Nẵng
-            </div>
+            <button
+              type="button"
+              className="admin-sidebar-close"
+              onClick={() => setIsMobileMenuOpen(false)}
+              aria-label="Đóng menu"
+            >
+              ×
+            </button>
           </div>
 
           <nav style={{ padding: '14px 10px' }}>
@@ -387,7 +425,7 @@ export default function AdminDashboardPage() {
                   <li key={item.id}>
                     <button
                       type="button"
-                      onClick={() => setActiveTab(item.id)}
+                      onClick={() => handleSelectTab(item.id)}
                       style={{
                         width: '100%',
                         display: 'flex',
@@ -428,6 +466,7 @@ export default function AdminDashboardPage() {
         <div className="admin-sidebar-footer">
           <Link
             to="/"
+            onClick={() => setIsMobileMenuOpen(false)}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -446,7 +485,10 @@ export default function AdminDashboardPage() {
 
           <button
             type="button"
-            onClick={handleLogoutAdmin}
+            onClick={() => {
+              setIsMobileMenuOpen(false)
+              handleLogoutAdmin()
+            }}
             style={{
               padding: '9px 12px',
               background: '#334155',
@@ -466,7 +508,21 @@ export default function AdminDashboardPage() {
       {/* ================= MAIN CONTENT VIEWPORT ================= */}
       <main className="admin-main">
         <header className="admin-header">
-          <div>
+          <div className="admin-header-left">
+            <button
+              type="button"
+              className="admin-menu-toggle"
+              onClick={() => setIsMobileMenuOpen((open) => !open)}
+              aria-label="Mở menu quản trị"
+              aria-expanded={isMobileMenuOpen}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                <line x1="3" y1="6" x2="21" y2="6" />
+                <line x1="3" y1="12" x2="21" y2="12" />
+                <line x1="3" y1="18" x2="21" y2="18" />
+              </svg>
+            </button>
+
             <h2 className="admin-header-title">
               {activeTab === 'overview' && 'Tổng quan hệ thống'}
               {activeTab === 'notifications' && 'Trung tâm thông báo'}
@@ -479,14 +535,7 @@ export default function AdminDashboardPage() {
             </h2>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <AdminNotificationBell
-              refreshTrigger={notifRefreshTick}
-              onNavigateTab={(tab) => setActiveTab(tab)}
-              onOpenPost={(postId) => setDetailPostId(postId)}
-              onOpenAllNotifications={() => setActiveTab('notifications')}
-            />
-
+          <div className="admin-header-actions">
             <button
               type="button"
               className="admin-btn"
@@ -506,6 +555,13 @@ export default function AdminDashboardPage() {
             >
               Làm mới
             </button>
+
+            <AdminNotificationBell
+              refreshTrigger={notifRefreshTick}
+              onNavigateTab={(tab) => handleSelectTab(tab)}
+              onOpenPost={(postId) => setDetailPostId(postId)}
+              onOpenAllNotifications={() => handleSelectTab('notifications')}
+            />
           </div>
         </header>
 

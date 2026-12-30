@@ -248,12 +248,14 @@ export default function AdminPostDetailModal({
 
                     {/* 2. Phân tích hình ảnh trùng lặp */}
                     <div style={{ background: '#ffffff', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '10px', fontSize: '0.8rem' }}>
-                      <div style={{ fontWeight: '700', color: '#0f172a', marginBottom: '4px' }}>2. Kiểm tra trùng lặp hình ảnh (SHA-256)</div>
+                      <div style={{ fontWeight: '700', color: '#0f172a', marginBottom: '4px' }}>2. Kiểm tra trùng lặp hình ảnh (SHA-256 + Perceptual dHash)</div>
                       {ai?.duplicateImages && ai.duplicateImages.length > 0 ? (
                         <div style={{ color: '#dc2626', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                           {ai.duplicateImages.map((d: any, idx: number) => (
                             <div key={idx}>
-                              Trùng ảnh với bài đăng #{d.post_id} ({d.title}) — {d.poster_name}
+                              {d.match_type === 'perceptual'
+                                ? `Ảnh tương đồng thị giác ${d.similarity_percent ?? ''}% (dHash) với bài đăng #${d.post_id} (${d.title}) — ${d.poster_name}`
+                                : `Trùng ảnh tuyệt đối (SHA-256) với bài đăng #${d.post_id} (${d.title}) — ${d.poster_name}`}
                             </div>
                           ))}
                         </div>

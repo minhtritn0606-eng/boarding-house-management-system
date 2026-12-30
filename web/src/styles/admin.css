@@ -3,18 +3,24 @@
    Tập trung toàn bộ style dùng chung cho phân hệ Quản trị viên
    ============================================================================ */
 
-/* Layout chính: Sidebar cố định + Main content cuộn độc lập */
+/* Layout chính: Sidebar cố định trên Desktop + Drawer thu gọn trên Mobile/Tablet */
 .admin-shell {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: #f8fafc;
   font-family: Inter, system-ui, -apple-system, sans-serif;
 }
 
+.admin-sidebar-backdrop {
+  display: none;
+}
+
 .admin-sidebar {
   width: 236px;
   height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
   background: #0f172a;
   color: #f8fafc;
@@ -28,6 +34,32 @@
 .admin-sidebar-brand {
   padding: 22px 20px;
   border-bottom: 1px solid #1e293b;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-sidebar-close {
+  display: none;
+  background: transparent;
+  border: 1px solid #334155;
+  color: #cbd5e1;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  font-size: 1.1rem;
+  line-height: 1;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.admin-sidebar-close:hover {
+  background: #1e293b;
+  color: #ffffff;
 }
 
 .admin-sidebar-footer {
@@ -41,6 +73,7 @@
 .admin-main {
   flex: 1;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -59,6 +92,41 @@
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.admin-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.admin-menu-toggle {
+  display: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.admin-menu-toggle:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
 }
 
 .admin-header-title {
@@ -593,6 +661,72 @@
 }
 
 @media (max-width: 960px) {
+  .admin-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: rgba(15, 23, 42, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+
+  .admin-sidebar-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .admin-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 260px;
+    max-width: 82vw;
+    z-index: 100;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    box-shadow: none;
+  }
+
+  .admin-sidebar.open {
+    transform: translateX(0);
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.35);
+  }
+
+  .admin-sidebar-close,
+  .admin-menu-toggle {
+    display: inline-flex;
+  }
+
+  .admin-header {
+    padding: 12px 14px;
+    flex-wrap: nowrap;
+  }
+
+  .admin-header-title {
+    font-size: 0.98rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-content {
+    padding: 12px;
+  }
+
+  .admin-card {
+    padding: 14px;
+  }
+
+  .admin-toast {
+    top: 66px;
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+
   .admin-notif-shell {
     height: auto;
     min-height: 0;

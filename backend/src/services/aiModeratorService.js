@@ -1,10 +1,15 @@
 const { getPool } = require('../config/database');
-const { computeImageHash } = require('../utils/imageHash');
+const {
+  DHASH_MAX_HAMMING_DISTANCE,
+  computeImageHash,
+  computePerceptualHash,
+  findPerceptualMatches,
+} = require('../utils/imageHash');
 
 /**
  * Service Kiểm duyệt bài đăng phòng trọ (RuleEngine-v5.0)
  * Tập trung toàn diện vào Kiểm duyệt Tầng 1 không cần model ML nặng:
- *  1. Trùng lặp ảnh theo nội dung (SHA-256 image_hash + image_url)
+ *  1. Trùng lặp ảnh 2 lớp: tuyệt đối (SHA-256 + URL) và thị giác (Perceptual dHash 64-bit, Hamming <= 8)
  *  2. Trùng địa chỉ giữa các tài khoản khác nhau
  *  3. Lệch giá bất thường so với mặt bằng bài đăng thật trong CSDL
  *  4. Chống spam tần suất (đăng dồn dập trong 10 phút) & trùng nội dung > 85% trong 24h
@@ -89,9 +94,11 @@ async function moderatePost(postData) {
     } catch (e) {}
   }
 
-  // ================= 1. KIỂM TRA TRÙNG LẶP ẢNH THEO NỘI DUNG (SHA-256 HASH + URL) =================
+  // ================= 1. KIỂM TRA TRÙNG LẶP ẢNH 2 LỚP (LỚP 1: SHA-256/URL → LỚP 2: PERCEPTUAL dHash) =================
   if (Array.isArray(images) && images.length > 0) {
     const imageHashes = Array.from(new Set(images.map(computeImageHash).filter(Boolean)));
+    let exactImageMatched = false;
+
     try {
       const urlPlaceholders = images.map(() => '?').join(',');
       const hashPlaceholders = imageHashes.map(() => '?').join(',');
@@ -154,17 +161,71 @@ async function moderatePost(postData) {
       }
 
       if (dupImgRows.length > 0) {
+        exactImageMatched = true;
         dbRiskScore += 40;
         const dupItem = dupImgRows[0];
         const dupId = dupItem.id || dupItem.post_id || '?';
         const dupTitle = String(dupItem.title || '').slice(0, 40);
         const dupPoster = dupItem.poster_name || 'tài khoản khác';
         flags.push(
-          `Phát hiện hình ảnh trùng khớp nội dung (SHA-256) với bài đăng #${dupId} ("${dupTitle}...") của người đăng khác (${dupPoster})`
+          `Phát hiện hình ảnh trùng khớp tuyệt đối (SHA-256) với bài đăng #${dupId} ("${dupTitle}...") của người đăng khác (${dupPoster})`
         );
       }
     } catch (err) {
-      console.warn('Lỗi kiểm tra trùng lặp ảnh:', err.message);
+      console.warn('Lỗi kiểm tra trùng lặp ảnh (SHA-256):', err.message);
+    }
+
+    // Lớp 2: Perceptual dHash 64-bit (chạy khi Lớp 1 chưa phát hiện trùng tuyệt đối — bắt ảnh đã resize/nén lại/chỉnh sáng/cắt nhẹ)
+    if (!exactImageMatched) {
+      try {
+        const computedDhashes = await Promise.all(images.map((img) => computePerceptualHash(img)));
+        const imageDhashes = Array.from(new Set(computedDhashes.filter(Boolean)));
+
+        if (imageDhashes.length > 0) {
+          const dhashParams = [];
+          let dhashSql = `
+            SELECT p.id, p.title, u.full_name AS poster_name, pi.image_dhash
+            FROM post_images pi
+            JOIN posts p ON pi.post_id = p.id
+            JOIN landlords l ON p.landlord_id = l.id
+            JOIN users u ON l.user_id = u.id
+            WHERE pi.image_dhash IS NOT NULL
+          `;
+          if (currentUserId) {
+            dhashSql += ' AND l.user_id != ?';
+            dhashParams.push(currentUserId);
+          } else if (landlordId) {
+            dhashSql += ' AND p.landlord_id != ?';
+            dhashParams.push(landlordId);
+          }
+          if (id) {
+            dhashSql += ' AND p.id != ?';
+            dhashParams.push(id);
+          }
+
+          const [candidateRows] = await pool.query(dhashSql, dhashParams);
+          const perceptualMatches = findPerceptualMatches(
+            imageDhashes,
+            candidateRows,
+            DHASH_MAX_HAMMING_DISTANCE,
+            3
+          );
+
+          if (perceptualMatches.length > 0) {
+            dbRiskScore += 40;
+            const best = perceptualMatches[0];
+            const dupItem = best.row;
+            const dupId = dupItem.id || dupItem.post_id || '?';
+            const dupTitle = String(dupItem.title || '').slice(0, 40);
+            const dupPoster = dupItem.poster_name || 'tài khoản khác';
+            flags.push(
+              `Phát hiện hình ảnh tương đồng thị giác ${best.similarityPercent}% (Perceptual dHash, Hamming ${best.distance}/64) với bài đăng #${dupId} ("${dupTitle}...") của người đăng khác (${dupPoster})`
+            );
+          }
+        }
+      } catch (dhashErr) {
+        // Bỏ qua nhẹ nhàng nếu CSDL cũ chưa có cột image_dhash
+      }
     }
   }
 
@@ -388,7 +449,8 @@ async function moderatePost(postData) {
   // ================= 7. TỔNG HỢP KẾT QUẢ VÀ ĐƯA RA QUYẾT ĐỊNH (HUMAN-IN-THE-LOOP) =================
   const uniqueFlags = Array.from(new Set(flags));
   const totalRiskScore = Math.min(100, dbRiskScore);
-  const localModelVersion = 'RuleEngine-v5.0 (DB Heuristic + SHA-256 + Rate-Limit + Quality + Regex)';
+  const localModelVersion =
+    'RuleEngine-v5.0 (DB Heuristic + SHA-256 & Perceptual dHash + Rate-Limit + Quality + Regex)';
   let aiSummary = '';
 
   let reviewStatus = 'approved';
@@ -398,7 +460,7 @@ async function moderatePost(postData) {
     reviewStatus = 'pending_review';
     postStatus = 'needs_review';
     aiSummary =
-      'Phát hiện nhiều dấu hiệu rủi ro cao đồng thời (giá bất thường / trùng ảnh SHA-256 / spam / lừa đảo) — cần Admin kiểm duyệt ngay.';
+      'Phát hiện nhiều dấu hiệu rủi ro cao đồng thời (giá bất thường / trùng ảnh SHA-256 & dHash / spam / lừa đảo) — cần Admin kiểm duyệt ngay.';
   } else if (totalRiskScore >= 30 || uniqueFlags.length >= 1) {
     reviewStatus = 'pending_review';
     postStatus = 'pending';

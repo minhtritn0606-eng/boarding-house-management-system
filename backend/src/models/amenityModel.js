@@ -5,7 +5,7 @@ const DEFAULT_AMENITIES_LIST = [
   { id: 2, name: 'Điều hòa', code: 'ac', icon: 'wind' },
   { id: 3, name: 'Máy giặt', code: 'washing_machine', icon: 'disc' },
   { id: 4, name: 'Bình nóng lạnh', code: 'water_heater', icon: 'droplet' },
-  { id: 5, name: 'Nhà vệ sinh riêng', code: 'private_wc', icon: 'check-circle' },
+  { id: 5, name: 'Toilet riêng', code: 'private_wc', icon: 'check-circle' },
   { id: 6, name: 'Tủ lạnh', code: 'fridge', icon: 'box' },
   { id: 7, name: 'Gác lửng', code: 'mezzanine', icon: 'layers' },
   { id: 8, name: 'Chỗ để xe', code: 'parking', icon: 'shield' },

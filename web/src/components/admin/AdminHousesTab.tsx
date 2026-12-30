@@ -30,7 +30,7 @@ export default function AdminHousesTab({
   return (
     <div className="admin-card">
       <div className="admin-toolbar">
-        <div style={{ display: 'flex', gap: '10px', flex: 1, maxWidth: '420px', minWidth: '240px' }}>
+        <div style={{ display: 'flex', gap: '8px', flex: '1 1 260px', maxWidth: '420px', minWidth: 0 }}>
           <input
             type="text"
             className="admin-input"
@@ -39,13 +39,18 @@ export default function AdminHousesTab({
             value={houseSearch}
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && onSearchSubmit()}
-            style={{ flex: 1 }}
+            style={{ flex: 1, minWidth: 0 }}
           />
-          <button type="button" className="admin-btn-primary" onClick={onSearchSubmit} style={{ whiteSpace: 'nowrap' }}>
+          <button
+            type="button"
+            className="admin-btn-primary"
+            onClick={onSearchSubmit}
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
             Tìm kiếm
           </button>
         </div>
-        <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600' }}>
+        <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600', whiteSpace: 'nowrap' }}>
           Tổng số: <strong style={{ color: '#0f172a' }}>{housesList.length}</strong> cơ sở
         </span>
       </div>

@@ -44,7 +44,7 @@ export default function AdminUsersTab({
   return (
     <div className="admin-card">
       <div className="admin-toolbar">
-        <div style={{ display: 'flex', gap: '10px', flex: 1, minWidth: '260px' }}>
+        <div style={{ display: 'flex', gap: '8px', flex: '1 1 260px', minWidth: 0 }}>
           <input
             type="text"
             className="admin-input"
@@ -53,9 +53,9 @@ export default function AdminUsersTab({
             value={userSearch}
             onChange={(e) => onSearchChange(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && onSearchSubmit()}
-            style={{ flex: 1 }}
+            style={{ flex: 1, minWidth: 0 }}
           />
-          <button type="button" className="admin-btn-primary" onClick={onSearchSubmit}>
+          <button type="button" className="admin-btn-primary" onClick={onSearchSubmit} style={{ flexShrink: 0 }}>
             Tìm kiếm
           </button>
         </div>

@@ -20,6 +20,7 @@ const MyRoomsPage = lazy(() => import('./pages/MyRoomsPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'))
+const DefenseDocsPage = lazy(() => import('./pages/DefenseDocsPage'))
 const ChatBot = lazy(() => import('./components/ChatBot'))
 
 function PageFallback() {
@@ -74,6 +75,8 @@ function DocumentTitleManager() {
       document.title = 'Đăng nhập & Đăng ký | BoardingHouse'
     } else if (pathname.startsWith('/admin')) {
       document.title = 'Quản trị hệ thống | BoardingHouse'
+    } else if (pathname.startsWith('/docs')) {
+      return
     } else {
       document.title = 'BoardingHouse — Tìm Phòng Trọ Đà Nẵng Uy Tín'
     }
@@ -150,6 +153,24 @@ export default function App() {
                   element={
                     <Suspense fallback={<PageFallback />}>
                       <AdminDashboardPage />
+                    </Suspense>
+                  }
+                />
+
+                {/* Trang tài liệu ôn bảo vệ ẩn (chỉ truy cập qua link trực tiếp /docs) */}
+                <Route
+                  path="/docs"
+                  element={
+                    <Suspense fallback={<PageFallback />}>
+                      <DefenseDocsPage />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/docs/:slug"
+                  element={
+                    <Suspense fallback={<PageFallback />}>
+                      <DefenseDocsPage />
                     </Suspense>
                   }
                 />

@@ -110,6 +110,8 @@ CREATE TABLE rooms (
     water_rate DECIMAL(10, 2) DEFAULT NULL,
     internet_fee DECIMAL(10, 2) DEFAULT NULL,
     trash_fee DECIMAL(10, 2) DEFAULT NULL,
+    initial_electric_meter INT NOT NULL DEFAULT 0,
+    initial_water_meter INT NOT NULL DEFAULT 0,
     note TEXT DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -152,9 +154,11 @@ CREATE TABLE post_images (
     post_id BIGINT NOT NULL,
     image_url LONGTEXT NOT NULL,
     image_hash VARCHAR(64) DEFAULT NULL,
+    image_dhash CHAR(16) DEFAULT NULL,
     is_primary BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_post_images_hash (image_hash),
+    INDEX idx_post_images_dhash (image_dhash),
     CONSTRAINT fk_post_images_post FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -430,11 +434,11 @@ CREATE INDEX idx_posts_views ON posts(view_count);
 -- 4. DỮ LIỆU DANH MỤC TIỆN ÍCH CHUẨN (24 TIỆN ÍCH CƠ BẢN)
 -- ------------------------------------------------------------------------------
 INSERT IGNORE INTO amenities (id, name, code, icon) VALUES
-(1, 'Wifi tốc độ cao', 'wifi', 'wifi'),
+(1, 'Wifi', 'wifi', 'wifi'),
 (2, 'Điều hòa', 'ac', 'wind'),
 (3, 'Máy giặt', 'washing_machine', 'disc'),
 (4, 'Bình nóng lạnh', 'water_heater', 'droplet'),
-(5, 'Nhà vệ sinh riêng', 'private_wc', 'check-circle'),
+(5, 'Toilet riêng', 'private_wc', 'check-circle'),
 (6, 'Tủ lạnh', 'fridge', 'box'),
 (7, 'Gác lửng', 'mezzanine', 'layers'),
 (8, 'Chỗ để xe', 'parking', 'shield'),

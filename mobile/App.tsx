@@ -22,8 +22,8 @@ import NotificationsModal from './src/components/NotificationsModal'
 import LandlordAiModal from './src/components/LandlordAiModal'
 
 function MainApp() {
-  const { user, isAuthenticated } = useAuth()
-  const { getRoomsByOwner, branches, hasLoadedHouses, needsHouseSelection } = useRooms()
+  const { user, isAuthenticated, isRestoringSession } = useAuth()
+  const { getRoomsByOwner, hasLoadedHouses, needsHouseSelection } = useRooms()
   const { pendingCount: pendingAppointmentsCount } = useAppointments()
   const { isModalOpen, closeNotifications } = useNotifications()
   const [activeTab, setActiveTab] = useState<TabType>('dashboard')
@@ -49,6 +49,18 @@ function MainApp() {
     setActiveTab(tab)
   }
 
+  // Chờ đọc phiên đăng nhập từ bộ nhớ máy trước khi quyết định hiển thị màn hình
+  if (isRestoringSession) {
+    return (
+      <SafeAreaView style={styles.bootContainer}>
+        <StatusBar style="light" />
+        <Text style={styles.bootBrand}>BoardingHouse</Text>
+        <ActivityIndicator size="small" color="#60a5fa" style={{ marginTop: 16 }} />
+        <Text style={styles.bootSubtitle}>Đang khôi phục phiên đăng nhập...</Text>
+      </SafeAreaView>
+    )
+  }
+
   if (!isAuthenticated) {
     return (
       <>
@@ -58,7 +70,7 @@ function MainApp() {
     )
   }
 
-  // Chờ tải xong danh sách dãy trọ sau khi đăng nhập (tránh nhấp nháy HomeScreen trước trang chọn dãy)
+  // Chờ tải xong danh sách dãy trọ sau khi đăng nhập / mở lại ứng dụng
   if (!hasLoadedHouses) {
     return (
       <SafeAreaView style={styles.bootContainer}>
@@ -70,8 +82,8 @@ function MainApp() {
     )
   }
 
-  // Tài khoản có từ 2 dãy trọ trở lên -> hiển thị trang chọn dãy trọ trước khi vào màn hình chính
-  if (branches.length >= 2 && needsHouseSelection) {
+  // Đã đăng nhập -> sau khi đăng nhập hoặc tắt đa nhiệm mở lại ứng dụng luôn vào trang chọn dãy trọ
+  if (needsHouseSelection) {
     return (
       <>
         <StatusBar style="light" />

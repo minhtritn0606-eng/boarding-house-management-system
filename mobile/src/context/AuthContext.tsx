@@ -2,12 +2,19 @@ import React, { createContext, useContext, useEffect, useState } from 'react'
 import { Alert } from 'react-native'
 import type { LandlordUser } from '../types'
 import { mobileAuthApi, setMobileAuthToken, setMobileAuthRevokedListener } from '../services/api'
+import {
+  loadAuthSession,
+  saveAuthSession,
+  saveAuthUser,
+  clearAuthSession,
+} from '../services/authStorage'
 import { unregisterExpoPushNotifications } from '../services/pushNotifications'
 
 interface AuthContextType {
   user: LandlordUser | null
   isAuthenticated: boolean
   isLoading: boolean
+  isRestoringSession: boolean
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>
   register: (data: {
     name: string
@@ -29,9 +36,38 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<LandlordUser | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [isRestoringSession, setIsRestoringSession] = useState(true)
+
+  // Tự động khôi phục phiên đăng nhập từ bộ nhớ thiết bị khi mở lại ứng dụng
+  useEffect(() => {
+    let mounted = true
+    const restoreSession = async () => {
+      try {
+        const saved = await loadAuthSession()
+        if (mounted && saved && saved.token && saved.user) {
+          if (saved.user.role && saved.user.role !== 'landlord') {
+            await clearAuthSession()
+          } else {
+            // Nạp token vào api client trước khi setUser để các Context khác gọi API không bị 401
+            setMobileAuthToken(saved.token)
+            setUser(saved.user)
+          }
+        }
+      } finally {
+        if (mounted) {
+          setIsRestoringSession(false)
+        }
+      }
+    }
+    restoreSession()
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   useEffect(() => {
     setMobileAuthRevokedListener((reason, code) => {
+      clearAuthSession().catch(() => {})
       setUser(null)
       if (code === 'ACCOUNT_LOCKED') {
         Alert.alert(
@@ -77,14 +113,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             error: 'Vai trò tài khoản này không hỗ trợ đăng nhập trên ứng dụng Chủ trọ.',
           }
         }
-        setUser({
+        const nextUser: LandlordUser = {
           id: String(res.user.id),
           name: res.user.fullName || res.user.name || cleanEmail.split('@')[0],
           email: res.user.email,
           phone: res.user.phone || '',
           role: res.user.role || 'landlord',
           avatar: res.user.avatar || `https://api.dicebear.com/7.x/bottts/png?seed=${cleanEmail}`,
-        })
+        }
+        if (res.token) {
+          await saveAuthSession(res.token, nextUser)
+        }
+        setUser(nextUser)
         setIsLoading(false)
         return { success: true }
       }
@@ -162,14 +202,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (res && res.user && res.token) {
-        setUser({
+        const nextUser: LandlordUser = {
           id: String(res.user.id),
           name: res.user.fullName || cleanName,
           email: res.user.email,
           phone: cleanPhone,
           role: selectedRole,
           avatar: `https://api.dicebear.com/7.x/bottts/png?seed=${cleanEmail}`,
-        })
+        }
+        await saveAuthSession(res.token, nextUser)
+        setUser(nextUser)
         return { success: true, requiresApproval: false }
       }
 
@@ -189,15 +231,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         fullName: data.name?.trim(),
         phone: data.phone?.trim(),
       })
-      setUser((prev) =>
-        prev
-          ? {
-              ...prev,
-              name: res?.user?.fullName || data.name?.trim() || prev.name,
-              phone: res?.user?.phone !== undefined ? (res.user.phone || '') : (data.phone?.trim() ?? prev.phone),
-            }
-          : prev
-      )
+      setUser((prev) => {
+        if (!prev) return prev
+        const updated: LandlordUser = {
+          ...prev,
+          name: res?.user?.fullName || data.name?.trim() || prev.name,
+          phone: res?.user?.phone !== undefined ? (res.user.phone || '') : (data.phone?.trim() ?? prev.phone),
+        }
+        saveAuthUser(updated).catch(() => {})
+        return updated
+      })
       return { success: true, message: res?.message || 'Đã cập nhật thông tin hồ sơ!' }
     } catch (err: any) {
       return { success: false, error: err?.message || 'Không thể cập nhật thông tin hồ sơ' }
@@ -205,6 +248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const logout = () => {
+    clearAuthSession().catch(() => {})
     // Gửi lệnh gỡ Expo Push Token trước khi xóa JWT (tránh lỗi 401 khi hủy đăng ký push)
     unregisterExpoPushNotifications()
       .catch(() => {})
@@ -220,6 +264,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         isAuthenticated: !!user,
         isLoading,
+        isRestoringSession,
         login,
         register,
         updateProfile,

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "485385262909",
+    "project_id": "boarding-house-d2314",
+    "storage_bucket": "boarding-house-d2314.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:485385262909:android:e26c2405c27410554e5754",
+        "android_client_info": {
+          "package_name": "com.boardinghouse.landlord"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBZimExThb6xhp5Pgblfv4S8UwYDVLgHMY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -141,7 +141,7 @@ export const mobileAuthApi = {
   login: async (email: string, password: string) => {
     const res = await mobileRequest<{ user: any; token: string; message?: string }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, clientType: 'mobile' }),
     })
     if (res.token) {
       setMobileAuthToken(res.token)
@@ -162,7 +162,7 @@ export const mobileAuthApi = {
   }) => {
     const res = await mobileRequest<{ user: any; token?: string; requiresApproval?: boolean; message?: string }>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, clientType: 'mobile' }),
     })
     if (res.token) {
       setMobileAuthToken(res.token)

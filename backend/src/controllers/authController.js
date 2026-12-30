@@ -33,7 +33,7 @@ function validatePasswordPolicy(rawPassword, label = 'Mật khẩu') {
   return null;
 }
 
-function signToken(user) {
+function signToken(user, expiresIn = '7d') {
   return jwt.sign(
     {
       id: user.id,
@@ -43,7 +43,7 @@ function signToken(user) {
       fullName: user.full_name || user.fullName || '',
     },
     JWT_SECRET,
-    { expiresIn: '7d' }
+    { expiresIn }
   );
 }
 
@@ -128,7 +128,8 @@ async function register(req, res) {
       });
     }
 
-    const token = signToken(user);
+    const tokenTtl = req.body?.clientType === 'mobile' ? '365d' : '7d';
+    const token = signToken(user, tokenTtl);
     return res.status(201).json({
       message: 'Đăng ký tài khoản thành công',
       requiresApproval: false,
@@ -205,7 +206,8 @@ async function login(req, res) {
       }
     }
 
-    const token = signToken(user);
+    const tokenTtl = req.body?.clientType === 'mobile' ? '365d' : '7d';
+    const token = signToken(user, tokenTtl);
     return res.status(200).json({
       message: 'Đăng nhập thành công',
       user: toPublicUser(user),

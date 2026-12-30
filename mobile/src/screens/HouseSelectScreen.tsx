@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  RefreshControl,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '../context/AuthContext'
@@ -17,7 +18,17 @@ import { useRooms } from '../context/RoomContext'
 
 export default function HouseSelectScreen() {
   const { user, logout } = useAuth()
-  const { branches, selectHouse, addHouse } = useRooms()
+  const { branches, selectHouse, addHouse, refreshRooms, isLoading } = useRooms()
+  const [refreshing, setRefreshing] = useState(false)
+
+  const handleReloadHouses = async () => {
+    setRefreshing(true)
+    try {
+      await refreshRooms()
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   const [isCreating, setIsCreating] = useState(false)
   const [name, setName] = useState('')
@@ -62,6 +73,13 @@ export default function HouseSelectScreen() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing || isLoading}
+              onRefresh={handleReloadHouses}
+              tintColor="#60a5fa"
+            />
+          }
         >
           {/* Header Banner */}
           <View style={styles.header}>
@@ -155,37 +173,55 @@ export default function HouseSelectScreen() {
                   Danh sách cơ sở của bạn ({branches.length})
                 </Text>
 
-                <View style={styles.houseList}>
-                  {branches.map((branch) => {
-                    const monogram = (branch.name || 'N').trim().charAt(0).toUpperCase()
-                    return (
-                      <TouchableOpacity
-                        key={branch.id}
-                        style={styles.houseItem}
-                        onPress={() => selectHouse(branch.id)}
-                        activeOpacity={0.78}
-                      >
-                        <View style={styles.monogram}>
-                          <Text style={styles.monogramText}>{monogram}</Text>
-                        </View>
+                {branches.length === 0 ? (
+                  <View style={styles.emptyBox}>
+                    <Text style={styles.emptyText}>
+                      Chưa tải được danh sách cơ sở hoặc bạn chưa có dãy trọ nào.
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.reloadBtn}
+                      onPress={handleReloadHouses}
+                      disabled={refreshing || isLoading}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.reloadBtnText}>
+                        {refreshing || isLoading ? 'Đang tải lại...' : 'Tải lại danh sách'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={styles.houseList}>
+                    {branches.map((branch) => {
+                      const monogram = (branch.name || 'N').trim().charAt(0).toUpperCase()
+                      return (
+                        <TouchableOpacity
+                          key={branch.id}
+                          style={styles.houseItem}
+                          onPress={() => selectHouse(branch.id)}
+                          activeOpacity={0.78}
+                        >
+                          <View style={styles.monogram}>
+                            <Text style={styles.monogramText}>{monogram}</Text>
+                          </View>
 
-                        <View style={styles.houseInfo}>
-                          <Text style={styles.houseName} numberOfLines={1}>
-                            {branch.name}
-                          </Text>
-                          <Text style={styles.houseAddress} numberOfLines={1}>
-                            {branch.address}
-                          </Text>
-                          <Text style={styles.houseMeta}>
-                            {branch.totalRooms} phòng{branch.district ? ` · ${branch.district}` : ''}
-                          </Text>
-                        </View>
+                          <View style={styles.houseInfo}>
+                            <Text style={styles.houseName} numberOfLines={1}>
+                              {branch.name}
+                            </Text>
+                            <Text style={styles.houseAddress} numberOfLines={1}>
+                              {branch.address}
+                            </Text>
+                            <Text style={styles.houseMeta}>
+                              {branch.totalRooms} phòng{branch.district ? ` · ${branch.district}` : ''}
+                            </Text>
+                          </View>
 
-                        <Text style={styles.chevron}>›</Text>
-                      </TouchableOpacity>
-                    )
-                  })}
-                </View>
+                          <Text style={styles.chevron}>›</Text>
+                        </TouchableOpacity>
+                      )
+                    })}
+                  </View>
+                )}
 
                 <TouchableOpacity
                   style={styles.addBtn}
@@ -274,6 +310,34 @@ const styles = StyleSheet.create({
   },
   houseList: {
     gap: 10,
+  },
+  emptyBox: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 12,
+    padding: 16,
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyText: {
+    fontSize: 13,
+    color: '#64748b',
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  reloadBtn: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#ffffff',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  reloadBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0f172a',
   },
   houseItem: {
     flexDirection: 'row',

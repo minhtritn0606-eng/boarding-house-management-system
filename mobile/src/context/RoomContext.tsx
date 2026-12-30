@@ -174,20 +174,25 @@ export function RoomProvider({ children }: { children: React.ReactNode }) {
           return mappedHouses[0]?.id || null
         })
 
-        // Khi tài khoản có từ 2 dãy trọ trở lên, tự mở chọn dãy trọ 1 lần ngay khi vào ứng dụng
-        if (mappedHouses.length >= 2 && !hasPromptedSessionRef.current && !preferredHouseId) {
+        // Luôn hiển thị trang chọn dãy trọ 1 lần khi đăng nhập mới hoặc mở lại ứng dụng sau khi tắt đa nhiệm
+        if (!hasPromptedSessionRef.current && !preferredHouseId) {
           hasPromptedSessionRef.current = true
           setNeedsHouseSelection(true)
-        } else if (mappedHouses.length < 2) {
-          setNeedsHouseSelection(false)
         }
       } else {
         setBranches([])
         setActiveHouseId(null)
-        setNeedsHouseSelection(false)
+        if (!hasPromptedSessionRef.current && !preferredHouseId) {
+          hasPromptedSessionRef.current = true
+          setNeedsHouseSelection(true)
+        }
       }
     } catch (e: any) {
       setBranches([])
+      if (!hasPromptedSessionRef.current && !preferredHouseId) {
+        hasPromptedSessionRef.current = true
+        setNeedsHouseSelection(true)
+      }
     } finally {
       setHasLoadedHouses(true)
       setIsLoading(false)
